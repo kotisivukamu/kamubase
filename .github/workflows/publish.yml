@@ -127,6 +127,24 @@ jobs:
         with:
           node-version: 24
       - run: npm install -g pnpm@11.3.0
+      # npm takes a minute or two to serve a version it has just accepted.
+      # Without this wait the lockfile step below fails with "no matching
+      # version" right after a successful publish (it did on v0.1.1).
+      - name: Wait until the registry serves the new versions
+        run: |
+          VERSION="${TAG#v}"
+          for i in $(seq 1 40); do
+            missing=""
+            for name in @kamubase/core @kamubase/comments @kamubase/courses @kamubase/newsletter; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$VERSION")
+              [ "$code" = 200 ] || missing="$missing $name"
+            done
+            [ -z "$missing" ] && exit 0
+            echo "not served yet:$missing"
+            sleep 15
+          done
+          echo "the registry does not serve $VERSION of:$missing"
+          exit 1
       - name: Make the repo templates against the registry
         run: |
           VERSION="${TAG#v}"
