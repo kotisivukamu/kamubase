@@ -40,13 +40,12 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      # TODO(pin): replace each tag with the commit SHA of that release and
-      # keep the tag in a comment, e.g. actions/checkout@<40-hex sha> # v4.x.y
-      - uses: actions/checkout@v4
+      # Actions are pinned to the commit of a release, with its tag in a comment.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: npm install -g pnpm@11.3.0
@@ -84,11 +83,11 @@ jobs:
       # npm provenance: the OIDC token that signs where the tarball was built.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       # Trusted publishing needs npm 11.5.1 or later.
@@ -120,11 +119,11 @@ jobs:
       # Attaching the templates to the release of the tag.
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - run: npm install -g pnpm@11.3.0
