@@ -1,0 +1,12 @@
+/*
+ * This site's own look. Served at /site.css by src/routes.ts and loaded last
+ * on every page of the instance, so its rules win. Override the custom
+ * properties below (defined in @kamubase/core's front.css; the accent comes from
+ * KAMUBASE_SITE_ACCENT), or any .kb-* rule. As committed it changes nothing.
+ */
+:root {
+  /* --font: Georgia, "Times New Roman", serif; */
+  /* --radius: 0.25rem; */
+  /* --bg: #fbfaf7; */
+  /* --width: 46rem; */
+}

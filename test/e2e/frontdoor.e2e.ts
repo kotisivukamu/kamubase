@@ -1,0 +1,633 @@
+// Drives the front door at /, the control plane at /_/ and kamutalk's
+// moderator pages in a real Chromium: the superadmin signs in at /_/ by
+// emailed link and invites a moderator by address; the moderator signs in on
+// the normal sign-in and works in the admin area and in the widget on a site
+// page; the superadmin walks every section of the control plane.
+// Then every page of the design system's style guide, with its dialogs,
+// menus, confirm and toast.
+// Fails on any console error, page error or CSP violation. Screenshots of
+// every view at desktop and phone width, light and dark, go to
+// $KAMUBASE_E2E_SHOTS (default <tmp>/kamubase-e2e).
+import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
+import { createTalk, type Talk } from "../../apps/kamutalk/src/app.ts";
+
+const shots = process.env.KAMUBASE_E2E_SHOTS || join(tmpdir(), "kamubase-e2e");
+mkdirSync(shots, { recursive: true });
+const OWNER = "omistaja@example.fi";
+
+const freePort = () =>
+  new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as { port: number };
+      server.close(() => resolve(port));
+    });
+  });
+
+let app: Talk;
+let base: string;
+let browser: Browser;
+let dataDir: string;
+const mail: { to: string; subject: string; text: string }[] = [];
+const problems: string[] = [];
+
+before(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  dataDir = mkdtempSync(join(tmpdir(), "kamubase-e2e-"));
+  app = await createTalk({
+    config: {
+      dataDir,
+      port,
+      baseUrl: base,
+      authSecret: "",
+      trustedOrigins: ["https://example.com"],
+      instanceId: "",
+      ownerEmails: [OWNER],
+    },
+    env: {
+      KAMUBASE_SITE_NAME: "Kylätalon blogin kommentit",
+      KAMUBASE_SITE_INTRO: "Täällä hoidetaan example.com-blogin kommentit. Kirjoittajat kirjautuvat blogissa, ylläpito täällä.",
+    },
+    sendEmail: async (m) => void mail.push(m),
+  });
+  // A stand-in for a page on the customer's site with the widget on it.
+  app.routes.get("/blogi/:slug{eka|toka}", (c) =>
+    c.html(
+      '<!doctype html><html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Blogi</title></head>' +
+        '<body><main><h1>Ensimmäinen kirjoitus</h1><p>Tekstiä.</p><div id="kamutalk"></div></main><script src="/embed.js" defer></script></body></html>',
+      200,
+      { "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'" },
+    ),
+  );
+  // A scheduled job for the Schedules page (first due at the next full hour).
+  app.cron({ name: "tidy", title: { fi: "Siivous", en: "Tidy" }, schedule: { every: "1h" }, handler: () => {} });
+  app.listen();
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  app?.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+async function newContext(options: Parameters<Browser["newContext"]>[0] = {}): Promise<BrowserContext> {
+  const context = await browser.newContext({ baseURL: base, ...options });
+  await context.exposeFunction("__cspViolation", (text: string) => problems.push(`CSP: ${text}`));
+  await context.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) =>
+      (window as unknown as { __cspViolation(t: string): void }).__cspViolation(`${e.violatedDirective} ${e.blockedURI}`),
+    );
+  });
+  context.on("page", (page: Page) => {
+    page.on("console", (msg) => {
+      if (msg.type() === "error") problems.push(`console: ${msg.text()} (${page.url()})`);
+    });
+    // A view transition the browser gave up (a resize mid-navigation) is not a fault of the page.
+    page.on("pageerror", (err) => {
+      if (/Transition was (aborted|skipped)/.test(err.message)) return;
+      problems.push(`pageerror: ${err.message} (${page.url()})`);
+    });
+  });
+  return context;
+}
+
+const VIEWS = [
+  { name: "desktop", viewport: { width: 1280, height: 860 } },
+  { name: "phone", viewport: { width: 390, height: 844 } },
+] as const;
+
+/** Screenshots of the page as it is now, at both widths, light and dark. */
+async function shoot(page: Page, name: string) {
+  // From the top: a sticky top bar is drawn where the page was scrolled to.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const view of VIEWS) {
+      await page.setViewportSize(view.viewport);
+      // Animations off: a colour-scheme switch would catch transitions half-way.
+      await page.screenshot({ path: join(shots, `${name}-${view.name}-${scheme}.png`), fullPage: true, animations: "disabled" });
+    }
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize(VIEWS[0].viewport);
+}
+
+const linkFor = (email: string, path: string) => {
+  const m = [...mail].reverse().find((x) => x.to === email && x.text.includes(path));
+  assert.ok(m, `a ${path} link for ${email}`);
+  return /^(http:\/\/\S+)$/m.exec(m.text)![1]!;
+};
+
+test("the control plane: every section in a real browser", { timeout: 180_000 }, async () => {
+  // ---------- The front door leads the superadmin to the control panel, a door of its own ----------
+  const owner = await newContext();
+  const page = await owner.newPage();
+  await page.goto("/");
+  assert.equal(await page.title(), "Kylätalon blogin kommentit");
+  await page.getByRole("link", { name: "Hallintapaneeli" }).waitFor();
+  await shoot(page, "talk-door-signed-out");
+  await page.getByRole("link", { name: "Hallintapaneeli" }).click();
+  await page.waitForURL(`${base}/_/`);
+  await page.getByRole("heading", { level: 1, name: "Hallintapaneeli" }).waitFor();
+  await shoot(page, "cp-sign-in");
+  await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
+  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  const link = linkFor(OWNER, "/_/auth/magic-link/verify");
+  await page.goto(link);
+  await page.waitForURL(`${base}/_/`);
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  await page.getByText("Aloita näistä").waitFor();
+  await shoot(page, "cp-overview");
+
+  // ---------- Users and roles: a moderator by address ----------
+  await page.locator(".kb-sidebar").getByRole("link", { name: "Käyttäjät ja roolit" }).click();
+  await page.waitForURL(`${base}/_/users`);
+  await page.getByLabel("Sähköpostiosoite").fill("moderaattori@example.fi");
+  await page.getByRole("button", { name: "Kutsu", exact: true }).click();
+  await page.getByText("Kutsu on lähetetty.").waitFor();
+  await page.getByRole("heading", { name: "Odottavat kutsut" }).waitFor();
+  await shoot(page, "cp-users");
+
+  // ---------- A moderator, via the normal sign-in ----------
+  const mod = await newContext();
+  const mp = await mod.newPage();
+  await mp.goto("/admin");
+  await mp.waitForURL(`${base}/sign-in?next=%2Fadmin`);
+  await mp.getByLabel("Sähköpostiosoite").first().fill("moderaattori@example.fi");
+  await mp.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+  await mp.getByText("Kirjautumislinkki on lähetetty.").waitFor();
+  await mp.goto(linkFor("moderaattori@example.fi", "/auth/magic-link/verify"));
+  await mp.waitForURL(`${base}/admin`);
+  await mp.getByText("Kirjautuneena moderaattori@example.fi").waitFor();
+  await mp.locator(".kb-account .kb-badge", { hasText: "Moderaattori" }).waitFor();
+  assert.equal(await mp.getByRole("link", { name: "Moderointi" }).count(), 2);
+  await mp.getByText("Aloita näistä").waitFor();
+  await shoot(mp, "moderator-home");
+  await mp.goto("/");
+  await mp.getByRole("link", { name: "Siirry ylläpitoon" }).waitFor();
+  await shoot(mp, "moderator-door");
+
+  // ---------- A commenter on the site ----------
+  const reader = await newContext();
+  const rp = await reader.newPage();
+  await rp.goto("/blogi/eka");
+  await rp.getByText("Kommentointi vaatii kirjautumisen.").waitFor();
+  await rp.getByRole("button", { name: "Minulla ei ole tunnusta" }).click();
+  await rp.getByLabel("Nimi").fill("Anna");
+  await rp.getByLabel("Sähköposti").fill("anna@example.fi");
+  await rp.getByLabel("Salasana (vähintään 8 merkkiä)").fill("annan salasana");
+  await rp.getByRole("button", { name: "Luo tunnus" }).click();
+  await rp.getByLabel("Kirjoita kommentti").fill("Hyvä kirjoitus, kiitos.");
+  await rp.getByRole("button", { name: "Lähetä" }).click();
+  await rp.getByText("Kommentti näkyy, kun ylläpitäjä on hyväksynyt sen.").waitFor();
+  await rp.getByLabel("Kirjoita kommentti").fill("Lisää aiheesta: https://example.org/juttu");
+  await rp.getByRole("button", { name: "Lähetä" }).click();
+  await rp.getByText("Linkin sisältävä kommentti näkyy, kun ylläpitäjä on hyväksynyt sen.").waitFor();
+  await shoot(rp, "talk-widget-signed-in");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(mail.filter((m) => /odottaa hyväksyntää/.test(m.subject)).map((m) => m.to), ["moderaattori@example.fi"]);
+  await rp.goto("/");
+  await rp.getByText("Tällä tunnuksella ei ole täällä muuta.").waitFor();
+  await shoot(rp, "talk-door-signed-in");
+  // No role: the admin area says so.
+  await rp.goto("/admin/comments");
+  await rp.getByText("Ei ylläpito-oikeutta").waitFor();
+  // That 403 is the page working; the browser logs it as a failed load.
+  const expected403 = problems.findIndex((p) => /status of 403 .*\/admin\/comments\)$/.test(p));
+  if (expected403 >= 0) problems.splice(expected403, 1);
+  await reader.close();
+
+  // ---------- The moderator in place, in the widget on the site page ----------
+  await mp.goto("/blogi/eka");
+  await mp.getByText("Moderoit: odottavat ja piilotetut näkyvät vain sinulle.").waitFor();
+  await mp.getByText("Hyvä kirjoitus, kiitos.").waitFor();
+  await shoot(mp, "moderator-widget");
+  await mp.locator(".kt-comment", { hasText: "Hyvä kirjoitus" }).getByRole("button", { name: "Hyväksy" }).click();
+  await mp.locator(".kt-comment", { hasText: "Hyvä kirjoitus" }).getByText("Odottaa hyväksyntää").waitFor({ state: "detached" });
+  // ---------- ... and on the moderation page ----------
+  await mp.goto("/admin/comments");
+  await mp.getByRole("heading", { level: 1, name: "Moderointi" }).waitFor();
+  await mp.getByText("sisältää linkin").waitFor();
+  await shoot(mp, "moderator-queue");
+  await mp.getByRole("row", { name: /example\.org/ }).getByRole("button", { name: "Piilota" }).click();
+  await mp.getByText("Ei hyväksyttävää.").waitFor();
+  // The control panel is not the moderator's.
+  await mp.goto("/_/users");
+  await mp.waitForURL(`${base}/_/?next=%2F_%2Fusers`);
+  await mp.getByRole("heading", { level: 1, name: "Hallintapaneeli" }).waitFor();
+  await mod.close();
+
+  // ---------- Data: tables, rows, a row, structure, a new row ----------
+  await page.locator(".kb-sidebar").getByRole("link", { name: "Tiedot" }).click();
+  await page.waitForURL(`${base}/_/data`);
+  await page.getByRole("link", { name: "comments", exact: true }).waitFor();
+  await shoot(page, "cp-data");
+  await page.getByRole("link", { name: "comments", exact: true }).click();
+  await page.waitForURL(`${base}/_/data/comments`);
+  await page.getByText("Hyvä kirjoitus, kiitos.").waitFor();
+  await shoot(page, "cp-data-rows");
+  await page.getByRole("link", { name: "Rakenne" }).click();
+  await page.getByText("004_spam_and_notices.sql").first().waitFor();
+  await shoot(page, "cp-data-structure");
+  await page.goto("/_/data/comments/row/1");
+  // The save bar floats only while something differs from what was loaded.
+  const bar = page.locator(".kb-savebar");
+  assert.equal(await bar.getAttribute("data-dirty"), null);
+  const body = page.getByLabel("body");
+  await body.fill("Hyvä kirjoitus, kiitos!");
+  await page.waitForFunction(() => document.querySelector(".kb-savebar")?.hasAttribute("data-dirty"));
+  await shoot(page, "cp-data-row-dirty");
+  await body.fill("Hyvä kirjoitus, kiitos.");
+  await page.waitForFunction(() => !document.querySelector(".kb-savebar")?.hasAttribute("data-dirty"));
+  await body.fill("Hyvä kirjoitus, kiitos!");
+  await page.getByRole("button", { name: "Tallenna" }).click();
+  await page.getByText("Tallennettu.").waitFor();
+  await shoot(page, "cp-data-row");
+  await page.getByRole("button", { name: "Poista rivi" }).click();
+  await page.getByRole("dialog").getByText("Poistetaanko taulun comments rivi 1 pysyvästi?").waitFor();
+  await shoot(page, "cp-data-row-confirm");
+  await page.getByRole("dialog").getByRole("button", { name: "Peruuta" }).click();
+
+  // ---------- SQL: a read, a refused write ----------
+  await page.locator(".kb-sidebar").getByRole("link", { name: "SQL" }).click();
+  await page.waitForURL(`${base}/_/sql`);
+  await page.getByLabel("Kysely").fill("SELECT page, status, count(*) AS n FROM comments GROUP BY page, status");
+  await page.getByRole("button", { name: "Suorita" }).click();
+  await page.getByText(/2 riviä, \d+ ms/).waitFor();
+  await shoot(page, "cp-sql");
+  await page.getByLabel("Kysely").fill("SELECT actor FROM _kamubase_audit");
+  await page.getByRole("button", { name: "Suorita" }).click();
+  await page.getByText("access to _kamubase_audit.actor is prohibited").waitFor();
+  await shoot(page, "cp-sql-refused");
+
+  // ---------- Audit, usage, logs, files, backups, settings, account ----------
+  for (const [nav, path, heading, shot] of [
+    ["Tapahtumaloki", "/_/audit", "Tapahtumaloki", "cp-audit"],
+    ["Käyttö", "/_/usage", "Käyttö", "cp-usage"],
+    ["Lokit", "/_/logs", "Lokit", "cp-logs"],
+    ["Tiedostot", "/_/files", "Tiedostot", "cp-files"],
+    ["Ajastukset", "/_/cron", "Ajastukset", "cp-cron"],
+    ["Varmuuskopiot", "/_/backup", "Varmuuskopiot", "cp-backup"],
+    ["Asetukset", "/_/settings", "Asetukset", "cp-settings"],
+  ] as const) {
+    await page.locator(".kb-sidebar").getByRole("link", { name: nav }).click();
+    await page.waitForURL(`${base}${path}`);
+    await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+    await shoot(page, shot);
+  }
+  await page.getByText("env KAMUBASE_SITE_NAME").waitFor();
+  // A scheduled job: its page, run now (confirmed), its result in the history.
+  await page.locator(".kb-sidebar").getByRole("link", { name: "Ajastukset" }).click();
+  await page.waitForURL(`${base}/_/cron`);
+  await page.getByText("Tunnin välein").waitFor();
+  await page.getByRole("link", { name: "Siivous" }).click();
+  await page.waitForURL(`${base}/_/cron/tidy`);
+  await page.getByRole("button", { name: "Aja nyt" }).click();
+  await page.getByRole("dialog").getByText("Ajetaanko tidy nyt?", { exact: false }).waitFor();
+  await page.getByRole("dialog").getByRole("button", { name: "Aja nyt" }).click();
+  await page.waitForURL(`${base}/_/cron/tidy?done=cronStarted`);
+  await page.getByText("Työ on käynnissä.", { exact: false }).waitFor();
+  await page.reload();
+  await page.locator(".kb-table").getByText("Valmis").waitFor();
+  await shoot(page, "cp-cron-job");
+  await page.locator(".kb-user-menu summary").click();
+  await page.getByRole("menuitem", { name: "Pääkäyttäjätunnuksesi" }).click();
+  await page.waitForURL(`${base}/_/account`);
+  await page.getByLabel("Uusi salasana").fill("omistajan salasana");
+  await page.getByRole("button", { name: "Aseta salasana" }).click();
+  await page.getByText("Salasana on asetettu.").waitFor();
+  await shoot(page, "cp-account");
+  // The agent's description, one call.
+  const described = await page.evaluate(async () => (await fetch("/_/api/describe")).json());
+  assert.ok((described as { tables: { name: string }[] }).tables.some((t) => t.name === "comments"));
+
+  // ---------- Signed out, back with the password ----------
+  await page.locator(".kb-user-menu summary").click();
+  await shoot(page, "cp-user-menu");
+  await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
+  await page.waitForURL(`${base}/_/`);
+  await page.getByText("Kirjaudu salasanalla").click();
+  const pw = page.locator("form[data-kb=password]");
+  await pw.getByLabel("Sähköpostiosoite").fill(OWNER);
+  await pw.getByLabel("Salasana").fill("omistajan salasana");
+  await pw.getByRole("button", { name: "Kirjaudu" }).click();
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  assert.match(mail.at(-1)!.subject, /Uusi kirjautuminen hallintapaneeliin/);
+
+  // A used link lands on the door with a notice.
+  const anon = await newContext();
+  const ap = await anon.newPage();
+  await ap.goto(link);
+  await ap.getByText("Kirjautumislinkki ei ole voimassa.").waitFor();
+  assert.equal(new URL(ap.url()).search, "", "the error query is dropped from the address");
+  await shoot(ap, "cp-link-invalid");
+  await ap.goto("/blogi/eka");
+  await ap.getByText("Hyvä kirjoitus, kiitos!").waitFor();
+  await shoot(ap, "talk-widget-signed-out");
+
+  await owner.close();
+  await anon.close();
+  assert.deepEqual(problems, []);
+});
+
+// A TOTP code (RFC 6238) for a base32 key, as an authenticator app makes it; each used once (the library refuses a replay).
+const usedCodes = new Set<string>();
+function appCode(key: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of key.replace(/\s+/g, "")) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  for (const step of [0, 1, -1]) {
+    const counter = Buffer.alloc(8);
+    counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + step));
+    const h = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+    const o = h[h.length - 1]! & 15;
+    const code = String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+    if (!usedCodes.has(code)) {
+      usedCodes.add(code);
+      return code;
+    }
+  }
+  throw new Error("no unused code");
+}
+
+test("two-step sign-in: turned on with the QR code and a code, then asked for after a link and after a password", { timeout: 90_000 }, async () => {
+  const context = await newContext();
+  const page = await context.newPage();
+  await page.goto("/_/");
+  await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
+  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  // The settings recommend it; the account page turns it on.
+  await page.goto("/_/settings");
+  await page.getByText("Suosittelemme kaksivaiheista kirjautumista").waitFor();
+  await page.getByRole("link", { name: "Oma tunnus" }).click();
+  await page.waitForURL(`${base}/_/account#two-factor`);
+  await page.getByRole("heading", { level: 1, name: "Pääkäyttäjätunnuksesi" }).waitFor();
+  await page.getByText("Suosittelemme ottamaan sen käyttöön").waitFor();
+  await shoot(page, "cp-account-two-factor-off");
+  // The owner set a password in the control plane test above, so the plugin asks for it.
+  await page.locator("#two-factor").getByLabel("Salasanasi").fill("omistajan salasana");
+  await page.getByRole("button", { name: "Ota käyttöön" }).click();
+  await page.getByRole("heading", { level: 1, name: "Kaksivaiheisen kirjautumisen käyttöönotto" }).waitFor();
+  await page.getByRole("img", { name: "QR-koodi todennussovellukselle" }).waitFor();
+  await shoot(page, "cp-two-factor-setup");
+  const key = (await page.locator(".kb-tf-setup .kb-code").first().textContent())!.trim();
+  assert.match(key, /^[A-Z2-7 ]+$/);
+  await page.getByLabel("Koodi", { exact: true }).fill(appCode(key));
+  await page.getByRole("button", { name: "Vahvista ja ota käyttöön" }).click();
+  await page.getByRole("heading", { level: 1, name: "Tallenna varakoodit" }).waitFor();
+  const codes = (await page.locator(".kb-code").first().textContent())!.trim().split("\n");
+  assert.equal(codes.length, 10);
+  await shoot(page, "cp-two-factor-codes");
+  await page.getByRole("link", { name: "Olen tallentanut ne" }).click();
+  await page.getByText("Kaksivaiheinen kirjautuminen on käytössä.").waitFor();
+  await page.getByText("Varakoodeja jäljellä: 10.").waitFor();
+
+  // Signed out; back by link: the step page before anything else.
+  await page.locator(".kb-user-menu summary").click();
+  await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
+  await page.waitForURL(`${base}/_/`);
+  await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
+  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
+  await page.waitForURL(`${base}/_/two-factor?next=%2F_%2F`);
+  await page.getByRole("heading", { level: 1, name: "Kaksivaiheinen kirjautuminen" }).waitFor();
+  await shoot(page, "cp-two-factor-step");
+  await page.getByLabel("Koodi", { exact: true }).fill("000000" === appCode(key) ? "111111" : "000000");
+  await page.getByRole("button", { name: "Jatka" }).first().click();
+  await page.getByText("Koodi ei ole oikein.").waitFor();
+  await page.getByLabel("Koodi", { exact: true }).fill(appCode(key));
+  await page.getByRole("button", { name: "Jatka" }).first().click();
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+
+  // Signed out; back with the password: the same step, here with a backup code.
+  await page.locator(".kb-user-menu summary").click();
+  await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
+  await page.waitForURL(`${base}/_/`);
+  await page.getByText("Kirjaudu salasanalla").click();
+  const pw = page.locator("form[data-kb=password]");
+  await pw.getByLabel("Sähköpostiosoite").fill(OWNER);
+  await pw.getByLabel("Salasana").fill("omistajan salasana");
+  await pw.getByRole("button", { name: "Kirjaudu" }).click();
+  await page.waitForURL(`${base}/_/two-factor?next=%2F_%2F`);
+  await page.getByText("Käytä varakoodia").click();
+  await page.getByLabel("Varakoodi").fill(codes[0]!);
+  await page.getByRole("button", { name: "Jatka" }).last().click();
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+
+  // Off again (this sign-in is fresh), so the tests after this one see the plain sign-in.
+  await page.goto("/_/account");
+  await page.getByText("Varakoodeja jäljellä: 9.").waitFor();
+  await shoot(page, "cp-account-two-factor-on");
+  await page.locator("form[action='/_/account/two-factor/disable']").getByLabel("Salasanasi").fill("omistajan salasana");
+  await page.locator("form[action='/_/account/two-factor/disable']").getByRole("button", { name: "Poista käytöstä" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Poista käytöstä" }).click();
+  await page.getByText("Kaksivaiheinen kirjautuminen on poistettu käytöstä.").waitFor();
+  await context.close();
+  assert.deepEqual(problems, []);
+});
+
+test("the widget: a deleted comment with replies shows as a placeholder; a long page loads more on request", { timeout: 60_000 }, async () => {
+  const db = app.db;
+  db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('e2e-u', 'Lukija', 'lukija@example.fi', 1, 0, 0)").run();
+  const add = db.prepare("INSERT INTO comments (page, parent_id, user_id, body, status, deleted_at) VALUES ('/blogi/toka', ?, 'e2e-u', ?, 'visible', ?)");
+  const top = Number(add.run(null, "", "2026-12-01T00:00:00Z").lastInsertRowid);
+  add.run(top, "Vastaus poistettuun.", null);
+  for (let i = 1; i <= 60; i++) add.run(null, `Kommentti numero ${i}.`, null);
+  const context = await newContext();
+  const page = await context.newPage();
+  await page.goto("/blogi/toka");
+  await page.getByText("Kommentti on poistettu.").waitFor();
+  await page.getByText("Vastaus poistettuun.").waitFor();
+  // 50 rows: the placeholder, its reply and 48 comments.
+  assert.equal(await page.locator(".kt-comment").count(), 50);
+  await shoot(page, "talk-widget-more");
+  await page.getByRole("button", { name: "Näytä lisää kommentteja" }).click();
+  await page.getByText("Kommentti numero 60.").waitFor();
+  assert.equal(await page.locator(".kt-comment").count(), 62);
+  assert.equal(await page.getByRole("button", { name: "Näytä lisää kommentteja" }).count(), 0);
+  await context.close();
+  assert.deepEqual(problems, []);
+});
+
+test("an agent: a moderator connects it in the browser (link sign-in, approval), it moderates, and the account page removes it", { timeout: 90_000 }, async () => {
+  const email = "agentti.moderaattori@example.fi";
+  // As a superadmin's invite would: the role lands at this address's first link sign-in.
+  app.db.prepare("INSERT OR REPLACE INTO _kamubase_role_invites (email, role, invited_by) VALUES (?, 'moderator', ?)").run(email, OWNER);
+  // The agent's loopback redirect (Claude Code listens on a port of its own).
+  const seen: string[] = [];
+  const callback = createHttpServer((req, res) => {
+    seen.push(req.url ?? "");
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<!doctype html><title>ok</title><p>ok</p>");
+  });
+  const cbPort = await freePort();
+  await new Promise<void>((resolve) => callback.listen(cbPort, "127.0.0.1", resolve));
+  try {
+    const reg = (await (
+      await fetch(`${base}/auth/oauth2/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_name: "Claude Code", redirect_uris: ["http://127.0.0.1/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }),
+      })
+    ).json()) as { client_id: string };
+    const verifier = "v".repeat(20) + Math.random().toString(36).slice(2).padEnd(30, "x");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const redirect = `http://127.0.0.1:${cbPort}/callback`;
+    const q = new URLSearchParams({ response_type: "code", client_id: reg.client_id, redirect_uri: redirect, scope: "read write offline_access", state: "e2e", code_challenge: challenge, code_challenge_method: "S256", resource: `${base}/mcp` });
+
+    const context = await newContext();
+    const page = await context.newPage();
+    await page.goto(`/auth/oauth2/authorize?${q}`);
+    await page.waitForURL(`${base}/sign-in?next=%2Fmcp%2Fcontinue`);
+    await page.getByLabel("Sähköpostiosoite").first().fill(email);
+    await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+    await page.getByText("Kirjautumislinkki on lähetetty.").waitFor();
+    await page.goto(linkFor(email, "/auth/magic-link/verify"));
+    await page.waitForURL(/\/mcp\/approve\?/);
+    await page.getByText("Claude Code pyytää pääsyä").waitFor();
+    await page.getByText("Hyväksy kommentti").waitFor();
+    await shoot(page, "agent-approve");
+    await page.getByLabel("Katsoa ja toimia").check();
+    await page.getByRole("button", { name: "Hyväksy" }).click();
+    await page.waitForURL((u) => u.href.startsWith(redirect));
+    const back = new URL(seen.at(-1)!, redirect);
+    assert.equal(back.searchParams.get("state"), "e2e");
+    const token = (await (
+      await fetch(`${base}/auth/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: redirect, client_id: reg.client_id, code_verifier: verifier, resource: `${base}/mcp` }),
+      })
+    ).json()) as { access_token: string; scope: string };
+    assert.equal(token.scope, "read write offline_access");
+    const mcp = (method: string, params: Record<string, unknown> = {}) =>
+      fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token.access_token}`, "mcp-protocol-version": "2025-06-18" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+    const tools = (await (await mcp("tools/list")).json()) as { result: { tools: { name: string }[] } };
+    assert.ok(tools.result.tools.some((t) => t.name === "approve_comment"));
+    const who = (await (await mcp("tools/call", { name: "whoami", arguments: {} })).json()) as { result: { structuredContent: { person: { email: string } } } };
+    assert.equal(who.result.structuredContent.person.email, email);
+
+    await page.goto("/auth-account");
+    const row = page.locator(".kb-agent", { hasText: "Claude Code" });
+    await row.getByText("Katsoo ja toimii").waitFor();
+    await row.getByText(/asti$/).waitFor();
+    // The row fits the card: nothing to scroll sideways, the remove button inside the card.
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 860 });
+      const card = (await page.locator(".kb-card", { hasText: "Agentit, joille" }).boundingBox())!;
+      const button = (await row.getByRole("button", { name: "Poista pääsy" }).boundingBox())!;
+      assert.ok(button.x >= card.x && button.x + button.width <= card.x + card.width, `remove button inside the card at ${width}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+    // The command wraps instead of being cut off, and the copy button copies all of it.
+    const command = `claude mcp add --transport http kylatalon-blogin-kommentit ${base}/mcp`;
+    const block = page.locator(".kb-codeblock", { hasText: "claude mcp add" });
+    const pre = block.locator("pre");
+    assert.equal(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth), true, "the command is not clipped");
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+    await block.getByRole("button", { name: "Kopioi" }).click();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command);
+    await shoot(page, "agent-account");
+    await page.getByRole("button", { name: "Poista pääsy" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Poista pääsy" }).click();
+    await page.getByText("Agentin pääsy poistettu.").waitFor();
+    assert.equal((await mcp("tools/list")).status, 401);
+    await context.close();
+  } finally {
+    callback.close();
+  }
+  assert.deepEqual(problems, []);
+});
+
+test("the style guide: every component and blueprint, without console or CSP errors", { timeout: 120_000 }, async () => {
+  const context = await newContext();
+  const page = await context.newPage();
+  for (const [name, path] of [
+    ["styleguide", "/_kamubase/styleguide"],
+    ["blueprint-list", "/_kamubase/styleguide/list"],
+    ["blueprint-form", "/_kamubase/styleguide/form"],
+    ["blueprint-partial", "/_kamubase/styleguide/partial"],
+    ["blueprint-settings", "/_kamubase/styleguide/settings"],
+    ["blueprint-public", "/_kamubase/styleguide/public"],
+    ["blueprint-focus", "/_kamubase/styleguide/focus"],
+  ] as const) {
+    await page.goto(path);
+    await page.locator("h1").first().waitFor();
+    await shoot(page, name);
+  }
+
+  // List: search and the status tabs keep their state in the address.
+  await page.goto("/_kamubase/styleguide/list");
+  await page.getByRole("searchbox").fill("virtanen");
+  await page.getByRole("searchbox").press("Enter");
+  await page.waitForURL(/q=virtanen/);
+  await page.getByRole("link", { name: /Pending/ }).click();
+  await page.waitForURL(/status=pending/);
+  await page.getByRole("searchbox").fill("nobody-at-all");
+  await page.getByRole("searchbox").press("Enter");
+  await page.getByText("No subscribers match").waitFor();
+
+  // A row menu inside the scrolling table opens in full, not clipped.
+  await page.goto("/_kamubase/styleguide/list");
+  await page.locator("tbody .kb-menu summary").first().click();
+  const item = page.getByRole("menuitem", { name: "Resend confirmation" }).first();
+  await item.waitFor();
+  const box = (await item.boundingBox())!;
+  const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest(".kb-menu-item")?.textContent, [box.x + box.width / 2, box.y + box.height / 2]);
+  assert.equal(atPoint, "Resend confirmation");
+  await shoot(page, "blueprint-list-menu");
+  await page.keyboard.press("Escape");
+
+  // Form: editing shows the unsaved state.
+  await page.goto("/_kamubase/styleguide/form");
+  await page.getByLabel("Title").fill("Leivonnan jatkokurssi");
+  await page.getByText("Unsaved changes").waitFor();
+
+  // Components: dialog, confirm, toast, tabs by keyboard, copy.
+  await page.goto("/_kamubase/styleguide");
+  await page.getByRole("button", { name: "Invite a teacher" }).click();
+  await page.getByRole("dialog", { name: "Invite a teacher" }).waitFor();
+  await shoot(page, "styleguide-dialog");
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Delete course" }).click();
+  await page.getByRole("dialog", { name: "Delete the course?" }).getByRole("button", { name: "Peruuta" }).click();
+  await page.getByRole("button", { name: "Show a toast" }).click();
+  await page.getByText("Saved. Students see the change at once.").waitFor();
+  await page.getByRole("tab", { name: "HTML" }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await page.getByRole("tab", { name: "Astro" }).getAttribute("aria-selected"), "true");
+  await page.getByRole("tabpanel").getByText("is:inline").waitFor();
+
+  // Keyboard focus is visible: the focused button gets an outline.
+  await page.goto("/_kamubase/styleguide/settings");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
+  assert.notEqual(outline, "none");
+
+  await context.close();
+  assert.deepEqual(problems, []);
+});

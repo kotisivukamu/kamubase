@@ -1,0 +1,27 @@
+# @kamubase/core
+
+A small backend library for Node 24 and TypeScript. One app is one process
+with one SQLite database, and comes with:
+
+- SQL migrations, applied at every boot
+- user accounts (email link or password) and roles, kept apart from the
+  superadmins of the admin panel
+- an admin panel at `/_/`: data, users and roles, read-only SQL, audit,
+  usage, files, scheduled jobs, backups and settings
+- mail, file storage (local or S3), scheduled jobs and rate limits
+- an MCP endpoint at `/mcp`, so people can use the app from their own agents
+
+```ts
+import { createApp } from "@kamubase/core";
+
+const app = await createApp({ migrations: new URL("../migrations", import.meta.url) });
+app.routes.get("/hello", (c) => c.text("hello"));
+app.listen();
+```
+
+The full contract (configuration, security model, platform interface) is in
+[AGENTS.md](https://github.com/kotisivukamu/kamubase/blob/main/AGENTS.md) in
+the repository. Ready apps built on it: `@kamubase/comments` (comments),
+`@kamubase/courses` (courses) and `@kamubase/newsletter` (a newsletter).
+
+MIT licence.

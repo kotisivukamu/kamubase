@@ -1,0 +1,32 @@
+/* The teachers' pages in the admin shell: only what the design system has no part for. */
+:where(.kb) a.lms-row-link { display: block; color: var(--text); font-weight: 600; text-decoration: none; }
+:where(.kb) a.lms-row-link:hover { color: var(--accent-text); text-decoration: underline; }
+.lms-slug { display: block; color: var(--muted); font-size: var(--fs-xs); margin-top: 0.125rem; overflow-wrap: anywhere; }
+.lms-inline { display: inline-flex; margin: 0; }
+.lms-badges { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.lms-badges .kb-icon { width: 0.875rem; height: 0.875rem; }
+.lms-add { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
+.lms-add > .kb-field { flex: 1 1 16rem; margin: 0; }
+.lms-switches { display: grid; gap: var(--sp-4); }
+.lms-body { font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.6; min-height: 18rem; }
+.lms-student { display: grid; gap: 0.125rem; overflow-wrap: anywhere; }
+.lms-student .kb-muted { font-size: var(--fs-sm); }
+.kb-table .kb-progress { min-width: 8rem; }
+.kb-tabs + .kb-alert, .kb-tabs + .kb-form, .kb-tabs + .kb-card, .kb-tabs + .kb-table-wrap { margin-top: var(--sp-4); }
+.kb-card + .kb-table-wrap, .kb-table-wrap + .kb-card, .kb-alert + .kb-card { margin-top: var(--sp-5); }
+.lms-form + .lms-danger { margin-top: var(--sp-8); }
+.lms-video-state { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.lms-video-state .kb-icon { color: var(--success); }
+.lms-upload { display: grid; gap: var(--sp-3); }
+.lms-upload .kb-progress { display: none; }
+.lms-upload[data-busy] .kb-progress { display: grid; }
+.lms-upload-status:empty { display: none; }
+.lms-upload > .kb-btn { justify-self: start; }
+.lms-embed { margin-bottom: var(--sp-4); }
+.lms-embed iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius); background: #000; }
+.lms-embed-form { margin: 0 0 var(--sp-5); }
+.lms-embed-form .kb-alert { margin-bottom: var(--sp-3); }
+.lms-files { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; gap: var(--sp-1); }
+.lms-files li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
+.lms-files .kb-muted { font-size: var(--fs-sm); }
+.lms-files form { margin-left: auto; }

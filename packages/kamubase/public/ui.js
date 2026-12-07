@@ -1,0 +1,703 @@
+// kamubase UI behaviours, loaded on every library page from the instance
+// itself (script-src 'self', no inline script). Everything is wired by data
+// attributes the server writes, and builds nodes with textContent only.
+//   data-kb="sign-out"           signs out (data-kb-auth: the pool's base path, default /auth),
+//                                then to data-kb-home (default /)
+//   data-kb-copy[="text"]        copies the text, or the nearest code block
+//   data-kb-open="dialog-id"     opens a <dialog class="kb-dialog">; data-kb-close closes it
+//   data-kb-confirm="question"   asks first (on a button, link or form)
+//   form[data-kb-autosubmit]     submits when a select in it changes
+//   [data-kb-savebar="form-id"]  shows "unsaved changes" once that form is edited
+//   details.kb-menu              closes on Escape and outside clicks; arrow keys move
+//   [role=tablist]               in-page tabs with arrow keys
+//   form|a[data-kb-target="name"] a partial update: sent in the background, the
+//                                named [data-kb-region]s of the answer replace this page's
+//                                (data-kb-done: what to say after a successful post)
+//   links                        prefetched on hover (65 ms), touch and focus (body[data-kb-prefetch])
+// For page scripts: window.kb.toast(text, tone), kb.toastAfterReload(text, tone), kb.confirm(options),
+// kb.flushPrefetch() after a change made by a script of its own.
+// Under /_/ every fetch carries the KB-CSRF header from <meta name="kb-csrf">.
+// Page-to-page view transitions (ui.css): the browser rejects a transition's
+// promises when it gives one up (the window was resized mid-navigation, the
+// tab was hidden). Nothing is wrong then, so the rejection is taken here
+// and does not surface as an uncaught error.
+for (const type of ["pageswap", "pagereveal"]) {
+  window.addEventListener(type, (e) => {
+    const t = e.viewTransition;
+    if (!t) return;
+    for (const p of [t.ready, t.finished, t.updateCallbackDone]) if (p) p.catch(() => {});
+  });
+}
+
+(() => {
+  const body = document.body;
+  // The control plane's form token (<meta name="kb-csrf">), sent with every fetch a page makes; other pages have none.
+  const csrfHeader = () => {
+    const token = document.querySelector('meta[name="kb-csrf"]')?.getAttribute("content");
+    return token ? { "KB-CSRF": token } : {};
+  };
+  const texts = {
+    copied: body.dataset.kbCopied || "Copied",
+    cancel: body.dataset.kbCancel || "Cancel",
+    confirm: body.dataset.kbConfirmLabel || "Confirm",
+    close: body.dataset.kbClose || "Close",
+    updated: body.dataset.kbUpdated || "Updated",
+    failed: body.dataset.kbFailed || "That did not work. Try again.",
+  };
+  const SVG = "http://www.w3.org/2000/svg";
+  const ICON_PATHS = {
+    success: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "m8.3 12.3 2.6 2.6 4.9-5.4"],
+    danger: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "m9 9 6 6M15 9l-6 6"],
+    accent: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 11v5.5M12 7.5v.5"],
+  };
+  const svgIcon = (tone) => {
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("class", "kb-icon");
+    svg.setAttribute("aria-hidden", "true");
+    for (const d of ICON_PATHS[tone] || ICON_PATHS.accent) {
+      const path = document.createElementNS(SVG, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  };
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  // ---------- Toasts ----------
+  const toaster = () => {
+    let region = document.querySelector(".kb-toaster");
+    if (!region) {
+      region = el("div", "kb-toaster");
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      body.append(region);
+    }
+    return region;
+  };
+  /** A short message in the corner. tone: "success" | "danger" | "accent". */
+  const toast = (text, tone = "success", timeout = 4000) => {
+    const node = el("div", `kb-toast kb-tone-${tone}`);
+    node.append(svgIcon(tone), el("p", "kb-toast-text", text));
+    toaster().append(node);
+    setTimeout(() => {
+      node.dataset.leaving = "";
+      setTimeout(() => node.remove(), 250);
+    }, timeout);
+    return node;
+  };
+  const PENDING = "kb-toast";
+  const toastAfterReload = (text, tone = "success") => {
+    try {
+      sessionStorage.setItem(PENDING, JSON.stringify({ text, tone }));
+    } catch {}
+  };
+  try {
+    const pending = sessionStorage.getItem(PENDING);
+    if (pending) {
+      sessionStorage.removeItem(PENDING);
+      const { text, tone } = JSON.parse(pending);
+      if (typeof text === "string") toast(text, tone);
+    }
+  } catch {}
+
+  // ---------- Dialogs and confirm ----------
+  const openDialog = (dialog) => {
+    if (dialog && !dialog.open) dialog.showModal();
+  };
+  let confirmDialog = null;
+  /** Asks a question in a modal. Resolves true on confirm. */
+  const confirm = ({ text, title, confirmLabel, danger } = {}) =>
+    new Promise((resolve) => {
+      if (!confirmDialog) {
+        confirmDialog = el("dialog", "kb-dialog kb-dialog-sm");
+        confirmDialog.setAttribute("aria-labelledby", "kb-confirm-title");
+        confirmDialog.setAttribute("aria-describedby", "kb-confirm-text");
+        body.append(confirmDialog);
+      }
+      const d = confirmDialog;
+      const content = el("div", "kb-dialog-body");
+      const heading = el("h2", "kb-dialog-title", title || text);
+      heading.id = "kb-confirm-title";
+      content.append(heading);
+      const p = el("p", "kb-dialog-text", title ? text : "");
+      p.id = "kb-confirm-text";
+      if (title) content.append(p);
+      const footer = el("div", "kb-dialog-footer");
+      const cancel = el("button", "kb-btn kb-btn-secondary", texts.cancel);
+      cancel.type = "button";
+      const ok = el("button", `kb-btn ${danger ? "kb-btn-danger" : "kb-btn-primary"}`, confirmLabel || texts.confirm);
+      ok.type = "button";
+      footer.append(cancel, ok);
+      d.replaceChildren(content, footer);
+      let answer = false;
+      cancel.addEventListener("click", () => d.close());
+      ok.addEventListener("click", () => {
+        answer = true;
+        d.close();
+      });
+      d.addEventListener("close", () => resolve(answer), { once: true });
+      d.showModal();
+      (danger ? cancel : ok).focus();
+    });
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      const asking = target.closest("[data-kb-confirm]:not(form)");
+      if (asking) {
+        if (asking.dataset.kbConfirmed) {
+          delete asking.dataset.kbConfirmed;
+        } else {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          confirm({
+            text: asking.dataset.kbConfirm,
+            title: asking.dataset.kbConfirmTitle,
+            confirmLabel: asking.dataset.kbConfirmLabel,
+            danger: asking.hasAttribute("data-kb-confirm-danger"),
+          }).then((yes) => {
+            if (!yes) return asking.focus();
+            asking.dataset.kbConfirmed = "1";
+            asking.click();
+          });
+          return;
+        }
+      }
+      const opener = target.closest("[data-kb-open]");
+      if (opener) {
+        event.preventDefault();
+        openDialog(document.getElementById(opener.dataset.kbOpen));
+      }
+      const closer = target.closest("[data-kb-close]");
+      if (closer) closer.closest("dialog")?.close();
+      // A click on the backdrop (the dialog element itself) closes it.
+      if (target instanceof HTMLDialogElement && target.classList.contains("kb-dialog")) {
+        const r = target.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) target.close();
+      }
+    },
+    true,
+  );
+  document.addEventListener(
+    "submit",
+    (event) => {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement) || !form.hasAttribute("data-kb-confirm")) return;
+      if (form.dataset.kbConfirmed) return void delete form.dataset.kbConfirmed;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const submitter = event.submitter;
+      confirm({
+        text: form.dataset.kbConfirm,
+        title: form.dataset.kbConfirmTitle,
+        confirmLabel: form.dataset.kbConfirmLabel,
+        danger: form.hasAttribute("data-kb-confirm-danger"),
+      }).then((yes) => {
+        if (!yes) return;
+        form.dataset.kbConfirmed = "1";
+        form.requestSubmit(submitter || undefined);
+      });
+    },
+    true,
+  );
+
+  // ---------- Sign out ----------
+  document.addEventListener("click", async (event) => {
+    const button = event.target instanceof Element && event.target.closest('[data-kb="sign-out"]');
+    if (!button) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    try {
+      await fetch(`${button.dataset.kbAuth || "/auth"}/sign-out`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json", ...csrfHeader() },
+        body: "{}",
+      });
+    } finally {
+      location.assign(button.dataset.kbHome || "/");
+    }
+  });
+
+  // ---------- Copy ----------
+  document.addEventListener("click", async (event) => {
+    const button = event.target instanceof Element && event.target.closest("[data-kb-copy]");
+    if (!button) return;
+    const text = button.dataset.kbCopy || button.closest(".kb-codeblock")?.querySelector("pre")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // No clipboard (an http page, an old browser): select the text instead.
+      const pre = button.closest(".kb-codeblock")?.querySelector("pre");
+      if (pre) getSelection()?.selectAllChildren(pre);
+      return;
+    }
+    const label = button.querySelector("span:not(.kb-sr-only)") || button;
+    const before = label.textContent;
+    label.textContent = texts.copied;
+    setTimeout(() => (label.textContent = before), 1600);
+  });
+
+  // ---------- Menus ----------
+  const menus = () => document.querySelectorAll("details.kb-menu[open]");
+  const items = (menu) => [...menu.querySelectorAll(".kb-menu-item")];
+  document.addEventListener("click", (event) => {
+    for (const menu of menus()) {
+      const inside = menu.contains(event.target);
+      // Choosing an item closes the menu too.
+      if (!inside || (event.target instanceof Element && event.target.closest(".kb-menu-item"))) menu.open = false;
+    }
+  });
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      const menu = event.target;
+      if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains("kb-menu") || !menu.open) return;
+      for (const other of menus()) if (other !== menu) other.open = false;
+      // Inside a scrolling table the list would be clipped: pin it to the
+      // viewport instead (CSSOM, which the CSP allows; no style attribute).
+      const list = menu.querySelector(".kb-menu-list");
+      if (list && menu.closest(".kb-table-wrap")) {
+        const r = menu.querySelector("summary").getBoundingClientRect();
+        list.style.position = "fixed";
+        list.style.right = "auto";
+        const width = list.offsetWidth;
+        const left = menu.classList.contains("kb-menu-start") ? r.left : r.right - width;
+        list.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+        const below = r.bottom + 6;
+        list.style.top = `${below + list.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - list.offsetHeight - 6) : below}px`;
+      }
+    },
+    true,
+  );
+  // A pinned list would drift from its button on scroll: close it.
+  addEventListener("scroll", () => {
+    for (const open of menus()) if (open.closest(".kb-table-wrap")) open.open = false;
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    const menu = event.target instanceof Element && event.target.closest("details.kb-menu");
+    if (event.key === "Escape") {
+      for (const open of menus()) {
+        open.open = false;
+        open.querySelector("summary")?.focus();
+      }
+      return;
+    }
+    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    if (!menu.open) menu.open = true;
+    const list = items(menu);
+    const i = list.indexOf(document.activeElement);
+    const next =
+      event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : event.key === "ArrowDown" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
+    list[next]?.focus();
+  });
+
+  // ---------- In-page tabs ----------
+  const tablists = (root) => {
+  for (const list of root.querySelectorAll('[role="tablist"]')) {
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    const select = (tab) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        const panel = document.getElementById(t.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !on;
+      }
+    };
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => select(tab));
+      tab.addEventListener("keydown", (event) => {
+        const i = tabs.indexOf(tab);
+        const to = event.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : event.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
+        if (!to) return;
+        event.preventDefault();
+        select(to);
+        to.focus();
+      });
+    }
+  }
+  };
+
+  // ---------- Forms ----------
+  document.addEventListener("change", (event) => {
+    const form = event.target instanceof HTMLSelectElement && event.target.closest("form[data-kb-autosubmit]");
+    if (form) form.requestSubmit();
+  });
+  const savebars = (root) => {
+  for (const bar of root.querySelectorAll("[data-kb-savebar]")) {
+    const form = document.getElementById(bar.dataset.kbSavebar);
+    const status = bar.querySelector(".kb-savebar-status");
+    if (!form || !status) continue;
+    // Dirty only while the form differs from what the page loaded with:
+    // typing a change and taking it back leaves the bar quiet again.
+    const initial = status.textContent;
+    const state = () => new URLSearchParams(new FormData(form)).toString();
+    let loaded = state();
+    const update = () => {
+      if (state() === loaded) {
+        delete bar.dataset.dirty;
+        status.textContent = initial;
+      } else {
+        bar.dataset.dirty = "";
+        status.textContent = status.dataset.unsaved || "";
+      }
+    };
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+    form.addEventListener("reset", () => setTimeout(update));
+    // Browsers may restore typed values on back/forward; take them as the baseline only on a fresh load.
+    window.addEventListener("pageshow", (e) => (e.persisted ? update() : (loaded = state())));
+  }
+  };
+
+  /** What needs wiring in a piece of page: the whole page at load, a region after an update. */
+  const wire = (root) => {
+    tablists(root);
+    savebars(root);
+  };
+  wire(document);
+
+  // ---------- Prefetch ----------
+  // Same-origin links are fetched ahead when the pointer rests on them
+  // (65 ms), on touchstart and on keyboard focus, by a speculation rule
+  // (Chromium): the browser keeps the answer in memory for this page only
+  // and uses it once. No HTTP cache is involved, so the pages stay no-store.
+  // A rule is dropped after 30 s and every rule is dropped after a change
+  // made here (a partial post), so a prefetched page is never older than
+  // the last change. Never: other origins, targets, downloads, sign-out and
+  // confirm links, data-no-prefetch, the server's list of paths that do
+  // something on GET (body[data-kb-prefetch]), Save-Data.
+  let noPrefetch = null;
+  try {
+    noPrefetch = JSON.parse(body.dataset.kbPrefetch || "null");
+  } catch {}
+  const prefetchOn = Array.isArray(noPrefetch) && !navigator.connection?.saveData;
+  const speculation = prefetchOn && typeof HTMLScriptElement.supports === "function" && HTMLScriptElement.supports("speculationrules");
+  const RULE_TTL = 30_000;
+  const PARTIAL_TTL = 10_000;
+  const MAX_RULES = 20;
+  const rules = new Map(); // url -> rule script
+  const partialCache = new Map(); // targets + url -> { promise, at }
+  const dropRule = (href) => {
+    rules.get(href)?.remove();
+    rules.delete(href);
+  };
+  const flushPrefetch = () => {
+    for (const href of [...rules.keys()]) dropRule(href);
+    partialCache.clear();
+  };
+  const prefetchUrl = (a) => {
+    if (!(a instanceof HTMLAnchorElement) || !a.href) return null;
+    if (a.hasAttribute("download") || (a.target && a.target !== "_self") || a.closest("[data-no-prefetch]")) return null;
+    if (a.hasAttribute("data-kb") || a.hasAttribute("data-kb-confirm") || a.hasAttribute("data-kb-open") || a.getAttribute("aria-disabled") === "true") return null;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || (url.protocol !== "https:" && url.protocol !== "http:")) return null;
+    // This page itself, or a #part of it.
+    if (url.pathname === location.pathname && url.search === location.search) return null;
+    if (noPrefetch.some((prefix) => url.pathname.startsWith(prefix))) return null;
+    url.hash = "";
+    return url;
+  };
+  const prefetch = (a) => {
+    if (!prefetchOn) return;
+    const url = prefetchUrl(a);
+    if (!url) return;
+    if (a.dataset.kbTarget) return void partialGet(url.href, a.dataset.kbTarget.split(/\s+/), { prefetch: true });
+    if (!speculation || rules.has(url.href)) return;
+    if (rules.size >= MAX_RULES) dropRule(rules.keys().next().value);
+    const rule = document.createElement("script");
+    rule.type = "speculationrules";
+    rule.textContent = JSON.stringify({ prefetch: [{ source: "list", urls: [url.href], referrer_policy: "same-origin" }] });
+    document.head.append(rule);
+    rules.set(url.href, rule);
+    setTimeout(() => rules.get(url.href) === rule && dropRule(url.href), RULE_TTL);
+  };
+  const linkOf = (target) => (target instanceof Element ? target.closest("a[href]") : null);
+  let hovered = null;
+  let dwell = 0;
+  document.addEventListener("pointerover", (event) => {
+    const a = linkOf(event.target);
+    if (!a || a === hovered) return;
+    hovered = a;
+    clearTimeout(dwell);
+    dwell = setTimeout(() => prefetch(a), 65);
+  }, { passive: true });
+  document.addEventListener("pointerout", (event) => {
+    if (!hovered || (event.relatedTarget instanceof Node && hovered.contains(event.relatedTarget))) return;
+    clearTimeout(dwell);
+    hovered = null;
+  }, { passive: true });
+  document.addEventListener("touchstart", (event) => {
+    const a = linkOf(event.target);
+    if (a) prefetch(a);
+  }, { passive: true, capture: true });
+  document.addEventListener("focusin", (event) => {
+    const a = linkOf(event.target);
+    if (a) prefetch(a);
+  });
+  // Back to this page from the back/forward cache: what was fetched ahead may be old.
+  window.addEventListener("pageshow", (event) => event.persisted && flushPrefetch());
+
+  // ---------- Partial updates ----------
+  // A form or link with data-kb-target="name ..." is sent with fetch and the
+  // header KB-Partial; the answer's [data-kb-region] elements of those names
+  // replace this page's. The server (partial.ts) follows a redirect back to
+  // this page itself and answers KB-Redirect for any other, which is
+  // followed as a navigation. 4xx with the regions (a form with its errors)
+  // is swapped in like a success; 5xx, no network or an answer without them
+  // leave the page as it was, with a toast. Without JS the same form posts.
+  const announcer = el("div", "kb-sr-only");
+  announcer.setAttribute("aria-live", "polite");
+  body.append(announcer);
+  const announce = (text) => {
+    announcer.textContent = "";
+    setTimeout(() => (announcer.textContent = text), 50);
+  };
+  const regionSelector = (name) => `[data-kb-region="${CSS.escape(name)}"]`;
+  const regionsOf = (names) => names.map((name) => document.querySelector(regionSelector(name))).filter(Boolean);
+  const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
+  const signature = (node) =>
+    [node.tagName, node.getAttribute("name") || "", node.getAttribute("type") || "", (node.textContent || "").trim().slice(0, 80)].join("|");
+  const ownerKey = (node) => node.closest("form")?.getAttribute("action") ?? node.getAttribute("href") ?? "";
+  /** The control in use, described so its counterpart can be found in the new content. */
+  const rememberFocus = (regions, trigger) => {
+    const active = document.activeElement;
+    const inside = (node) => node instanceof Element && regions.some((r) => r.contains(node));
+    const node = inside(active) ? active : (!active || active === body || active === trigger) && inside(trigger) ? trigger : null;
+    if (!node) return null;
+    const region = regions.find((r) => r.contains(node));
+    const sig = signature(node);
+    const same = [...region.querySelectorAll(FOCUSABLE)].filter((x) => signature(x) === sig);
+    return {
+      region: region.dataset.kbRegion,
+      sig,
+      key: ownerKey(node),
+      index: Math.max(0, same.indexOf(node)),
+      selection: typeof node.selectionStart === "number" ? [node.selectionStart, node.selectionEnd] : null,
+    };
+  };
+  /** The same control again (same form or link), else the same kind at the same place (the next row's), else the region. */
+  const restoreFocus = (memo) => {
+    if (!memo || (document.activeElement && document.activeElement !== body && document.activeElement.isConnected)) return;
+    const region = document.querySelector(regionSelector(memo.region));
+    if (!region) return;
+    const same = [...region.querySelectorAll(FOCUSABLE)].filter((x) => signature(x) === memo.sig && !x.disabled);
+    const next = same.find((x) => ownerKey(x) === memo.key) || same[Math.min(memo.index, same.length - 1)] || region;
+    next.focus({ preventScroll: true });
+    if (memo.selection && typeof next.setSelectionRange === "function") {
+      try {
+        next.setSelectionRange(...memo.selection);
+      } catch {}
+    }
+  };
+  const failed = (message) => toast(message || texts.failed, "danger", 6000);
+  const latest = new Map(); // region name -> number of the newest request for it
+  let requests = 0;
+
+  /** Sends the request; resolves to { res, text }, rejects on no network. */
+  const send = (url, init, names) =>
+    fetch(url, {
+      credentials: "same-origin",
+      ...init,
+      headers: { "KB-Partial": names.join(" "), "KB-From": location.pathname, Accept: "text/html", ...csrfHeader() },
+    }).then(async (res) => ({ res, text: await res.text() }));
+
+  /** Puts the answer in place. Resolves true when the page was updated or a navigation started. */
+  const apply = async (pending, names, ctx) => {
+    const n = ++requests;
+    for (const name of names) latest.set(name, n);
+    const current = () => names.every((name) => latest.get(name) === n);
+    const regions = regionsOf(names);
+    const memo = rememberFocus(regions, ctx.trigger);
+    // What each text field held when the request left, to tell what was typed while waiting.
+    const TEXTUAL = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="number"]';
+    const before = new Map(regions.flatMap((r) => [...r.querySelectorAll(TEXTUAL)]).map((f) => [f, f.value]));
+    for (const r of regions) r.setAttribute("aria-busy", "true");
+    // A dim only when it takes a while: a quick answer should not flash.
+    const slow = setTimeout(() => regions.forEach((r) => r.setAttribute("data-kb-loading", "")), 150);
+    const settle = () => {
+      clearTimeout(slow);
+      for (const r of regions) {
+        r.removeAttribute("aria-busy");
+        r.removeAttribute("data-kb-loading");
+      }
+    };
+    let res;
+    let text;
+    try {
+      ({ res, text } = await pending);
+    } catch {
+      settle();
+      if (current()) failed();
+      return false;
+    } finally {
+      settle();
+    }
+    if (!current()) return false; // a newer request for the same regions won
+    if (ctx.method !== "GET") flushPrefetch();
+    const redirect = res.headers.get("kb-redirect");
+    if (redirect) return location.assign(redirect), true;
+    if (res.status === 401) return location.reload(), true;
+    if (res.status >= 500) return failed(), false;
+    const finalUrl = res.headers.get("kb-location") || (ctx.method === "GET" ? ctx.url : null);
+    const html = (res.headers.get("content-type") || "").includes("text/html");
+    const doc = html ? new DOMParser().parseFromString(text, "text/html") : null;
+    const fresh = doc ? names.map((name) => doc.querySelector(regionSelector(name))) : [];
+    if (!doc || fresh.some((f) => !f)) {
+      if (res.ok && ctx.method === "GET") return location.assign(finalUrl || ctx.url), true;
+      let message = "";
+      try {
+        message = JSON.parse(text).error || "";
+      } catch {}
+      failed(res.ok ? "" : message);
+      return false;
+    }
+    // Someone typing in a field while its region was on the way keeps what
+    // they typed, the caret and the focus: the swap must not eat keystrokes.
+    const typing = document.activeElement;
+    const typed =
+      before.has(typing) && before.get(typing) !== typing.value
+        ? {
+            region: typing.closest("[data-kb-region]")?.dataset.kbRegion,
+            sig: signature(typing),
+            key: ownerKey(typing),
+            value: typing.value,
+            selection: [typing.selectionStart, typing.selectionEnd],
+          }
+        : null;
+    names.forEach((name, i) => {
+      const old = document.querySelector(regionSelector(name));
+      if (!old) return;
+      const node = document.importNode(fresh[i], true);
+      old.replaceWith(node);
+      wire(node);
+    });
+    if (typed) {
+      const region = document.querySelector(regionSelector(typed.region));
+      const same = region ? [...region.querySelectorAll(TEXTUAL)].filter((x) => signature(x) === typed.sig) : [];
+      const field = same.find((x) => ownerKey(x) === typed.key) || same[0];
+      if (field) {
+        field.value = typed.value;
+        field.focus({ preventScroll: true });
+        try {
+          field.setSelectionRange(...typed.selection);
+        } catch {}
+      }
+    }
+    const samePage = !finalUrl || new URL(finalUrl, location.href).pathname === location.pathname;
+    if (doc.title && samePage) document.title = doc.title;
+    if (ctx.method === "GET" && ctx.push) pushHistory(finalUrl, names);
+    else if (finalUrl && finalUrl !== location.pathname + location.search) history.replaceState(history.state, "", finalUrl);
+    const updated = regionsOf(names);
+    if (!res.ok) {
+      // A form came back with its errors: to the first field that has one, else the message.
+      const invalid = updated.map((r) => r.querySelector('[aria-invalid="true"]')).find(Boolean);
+      const alert = updated.map((r) => r.querySelector('[role="alert"]')).find(Boolean);
+      if (invalid) invalid.focus();
+      else if (alert) {
+        alert.tabIndex = -1;
+        alert.focus();
+      } else restoreFocus(memo);
+      announce((alert?.textContent || "").trim() || texts.failed);
+    } else {
+      restoreFocus(memo);
+      const flash = updated.map((r) => r.querySelector(".kb-alert, .kb-banner")).find(Boolean);
+      if (ctx.done && !flash) toast(ctx.done);
+      else announce((flash?.textContent || "").trim() || texts.updated);
+    }
+    if (ctx.method === "GET" && ctx.push) {
+      const top = updated[0]?.getBoundingClientRect().top;
+      if (top !== undefined && top < 0) updated[0].scrollIntoView({ block: "start" });
+    }
+    document.dispatchEvent(new CustomEvent("kb:updated", { detail: { regions: names, status: res.status } }));
+    return true;
+  };
+
+  /** A GET into regions: from a link, a GET form, back/forward, or ahead of a click (prefetch). */
+  const partialGet = (url, names, o = {}) => {
+    const key = `${names.join(" ")} ${url}`;
+    const cached = partialCache.get(key);
+    let pending = cached && Date.now() - cached.at < PARTIAL_TTL ? cached.promise : null;
+    if (!pending) {
+      pending = send(url, { method: "GET" }, names);
+      partialCache.set(key, { promise: pending, at: Date.now() });
+      pending.catch(() => partialCache.delete(key));
+    }
+    if (o.prefetch) return Promise.resolve(false);
+    partialCache.delete(key);
+    return apply(pending, names, { method: "GET", url, trigger: o.trigger, push: o.push !== false });
+  };
+
+  const pushHistory = (url, names) => {
+    if (new URL(url, location.href).href === location.href) return;
+    const state = history.state && typeof history.state === "object" ? history.state : {};
+    // This entry learns which regions to load when it is come back to, and where it was scrolled.
+    history.replaceState({ ...state, kbTargets: [...new Set([...(state.kbTargets || []), ...names])], kbScroll: scrollY }, "");
+    history.pushState({ kbTargets: names, kbScroll: 0 }, "", url);
+    history.scrollRestoration = "manual";
+  };
+  window.addEventListener("popstate", (event) => {
+    const names = event.state?.kbTargets;
+    if (!Array.isArray(names)) return;
+    const y = event.state.kbScroll || 0;
+    partialGet(location.href, names, { push: false }).then((ok) => ok && scrollTo(0, y));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const a = event.target instanceof Element ? event.target.closest("a[data-kb-target]") : null;
+    if (!a || !a.href || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin) return;
+    event.preventDefault();
+    url.hash = "";
+    partialGet(url.href, a.dataset.kbTarget.split(/\s+/), { trigger: a });
+  });
+
+  const inflight = new WeakSet();
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
+    const target = submitter?.dataset.kbTarget || form.dataset.kbTarget;
+    if (!target || (form.target && form.target !== "_self") || submitter?.hasAttribute("formtarget")) return;
+    const method = (submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
+    if (method === "dialog") return;
+    event.preventDefault();
+    // A second click while the first is on its way does nothing.
+    if (inflight.has(form)) return;
+    const names = target.split(/\s+/);
+    const action = new URL(submitter?.getAttribute("formaction") || form.getAttribute("action") || location.href, location.href);
+    const data = new FormData(form, submitter || undefined);
+    if (method === "get") {
+      action.search = new URLSearchParams(data).toString();
+      action.hash = "";
+      return void partialGet(action.href, names, { trigger: submitter || document.activeElement });
+    }
+    const multipart = (submitter?.getAttribute("formenctype") || form.enctype) === "multipart/form-data";
+    const button = submitter || form.querySelector('[type="submit"], button:not([type])');
+    inflight.add(form);
+    form.setAttribute("aria-busy", "true");
+    button?.setAttribute("aria-busy", "true");
+    button?.setAttribute("aria-disabled", "true");
+    const pending = send(action.href, { method: "POST", body: multipart ? data : new URLSearchParams(data) }, names);
+    apply(pending, names, { method: "POST", trigger: button || form, done: (submitter?.dataset.kbDone || form.dataset.kbDone) }).finally(() => {
+      inflight.delete(form);
+      form.removeAttribute("aria-busy");
+      button?.removeAttribute("aria-busy");
+      button?.removeAttribute("aria-disabled");
+    });
+  });
+
+  window.kb = { toast, toastAfterReload, confirm, openDialog, flushPrefetch };
+})();

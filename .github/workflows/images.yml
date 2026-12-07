@@ -1,0 +1,96 @@
+# On every push to main: tests, then one image per app plus the publish
+# builder and runtime images, pushed to the Fly.io registry under the app
+# named by the repository variable IMAGES_APP (an app that holds images only
+# and never runs a machine). Tags are <app>-<sha12>: a hosting platform pins
+# one tag per app, so rolling an app forward is a visible change there, never
+# a moving "latest".
+#
+# Runs only on pushes to main of this repository, never on pull requests
+# (ci.yml tests those without secrets). Secret: FLY_API_TOKEN, a token that
+# may push to the IMAGES_APP registry.
+name: images
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # TODO(pin): replace each tag with the commit SHA of that release and
+      # keep the tag in a comment, e.g. actions/checkout@<40-hex sha> # v4.x.y
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  publish:
+    if: github.repository_owner == 'kotisivukamu' && vars.IMAGES_APP != ''
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      IMAGES_APP: ${{ vars.IMAGES_APP }}
+    strategy:
+      matrix:
+        include:
+          - app: talk
+            package: "@kamubase/comments"
+          - app: lms
+            package: "@kamubase/courses"
+          - app: news
+            package: "@kamubase/newsletter"
+          # The empty app (templates/base): accounts, control panel, /mcp
+          # with whoami, a front page; the fourth app type.
+          - app: base
+            package: kamubase-template
+          # Publishing from a customer repo: the builder runs build/build.sh
+          # in a throwaway machine, and the platform puts the built /app as
+          # one layer on the runtime base. Single-platform manifests (no
+          # provenance index), which a platform's image assembly can read
+          # directly.
+          - app: builder
+            context: build
+            file: build/Dockerfile
+          - app: runtime
+            context: build
+            file: build/runtime.Dockerfile
+    steps:
+      # TODO(pin): as above, for the actions/ and docker/ actions here.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: registry.fly.io
+          username: x
+          password: ${{ secrets.FLY_API_TOKEN }}
+      - name: Tag
+        run: echo "TAG=${{ matrix.app }}-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context || '.' }}
+          file: ${{ matrix.file || 'Dockerfile' }}
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          build-args: APP=${{ matrix.package || 'kamubase-template' }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          tags: registry.fly.io/${{ env.IMAGES_APP }}:${{ env.TAG }}
+      - name: Image
+        run: echo "registry.fly.io/$IMAGES_APP:$TAG" >> "$GITHUB_STEP_SUMMARY"

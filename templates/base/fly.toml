@@ -1,0 +1,42 @@
+# An example for running the empty app by hand on Fly.io; a hosting platform
+# that creates instances through an API does not read this file. One app per
+# instance, on its own private network:
+#   fly apps create <app-name> --org <your-org> --network <app-name>
+#   fly deploy . --config templates/base/fly.toml --dockerfile Dockerfile --ha=false
+app = "<app-name>"
+primary_region = "fra"
+
+[build]
+  dockerfile = "../../Dockerfile"
+
+[env]
+  # The only hostname the instance answers on.
+  KAMUBASE_URL = "https://<hostname>"
+  KAMUBASE_INSTANCE_ID = "<app-name>"
+  # Sites allowed to call this backend from the browser, comma separated.
+  KAMUBASE_TRUSTED_ORIGINS = ""
+
+# SQLite lives here. One volume means exactly one machine.
+[mounts]
+  source = "data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  max_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

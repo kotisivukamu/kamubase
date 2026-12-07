@@ -1,0 +1,4 @@
+CREATE TABLE rows (
+  id INTEGER PRIMARY KEY,
+  label TEXT NOT NULL
+);

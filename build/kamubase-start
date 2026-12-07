@@ -1,0 +1,52 @@
+#!/bin/bash
+# The runtime image's entrypoint; the image's command (node src/server.ts)
+# arrives as the arguments.
+#
+# Without the backup add-on (no KAMUBASE_REPLICA_BUCKET): the command
+# replaces this script, exactly as when it was the image's command itself.
+#
+# With it: kamubase-prestart.mjs checks the settings, does a restore the
+# platform asked for (KAMUBASE_RESTORE_ID) and prints Litestream's config;
+# then Litestream replaces this script and runs the command as its child
+# (`replicate -exec`). It passes SIGINT/SIGTERM on to the app, waits for it
+# to exit, syncs the last writes to the replica and exits (0 when the app
+# exited 0, else 1). Settings that do not work never keep the app from
+# starting: it starts without replication and the log says why.
+#
+# The replica's key reaches Litestream through its stdin only: it is not in
+# a file, not in Litestream's environment and not in the app's.
+# See AGENTS.md, "Continuous backup".
+set -uo pipefail
+
+data="${KAMUBASE_DATA_DIR:-./data}"
+here=$(dirname "$(readlink -f "$0")")
+
+if [ -z "${KAMUBASE_REPLICA_BUCKET:-}" ] && [ -z "${KAMUBASE_REPLICA_FILE_DIR:-}" ]; then
+  # Replication is off: its local state goes stale from now on, so the next
+  # start with replication must begin with a fresh snapshot.
+  [ -e "$data/.kamubase-replica" ] && rm -f -- "$data/.kamubase-replica"
+  exec "$@"
+fi
+
+without_replication() {
+  echo "kamubase-start: REPLICATION IS OFF for this run: $1. The app starts without it." >&2
+  shift
+  unset KAMUBASE_REPLICATION_SOCKET KB_SECRET_KAMUBASE_REPLICA_ACCESS_KEY_ID KB_SECRET_KAMUBASE_REPLICA_SECRET_ACCESS_KEY
+  exec "$@"
+}
+
+if ! command -v litestream >/dev/null; then
+  without_replication "litestream is not installed" "$@"
+fi
+
+# The control socket, through which the app reads the time of the last sync
+# for /healthz. A private folder of this run (mode 0700).
+runtime=$(mktemp -d "${TMPDIR:-/tmp}/kamubase.XXXXXX") || without_replication "no temporary folder" "$@"
+export KAMUBASE_REPLICATION_SOCKET="$runtime/litestream.sock"
+
+if ! config=$(node "$here/kamubase-prestart.mjs"); then
+  without_replication "the settings above are not usable" "$@"
+fi
+unset KB_SECRET_KAMUBASE_REPLICA_ACCESS_KEY_ID KB_SECRET_KAMUBASE_REPLICA_SECRET_ACCESS_KEY
+
+exec litestream replicate -no-expand-env -config - -exec "$(printf '%q ' "$@")" <<<"$config"

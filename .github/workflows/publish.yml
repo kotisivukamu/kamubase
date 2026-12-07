@@ -1,0 +1,154 @@
+# A release: on a tag vX.Y.Z, publishes @kamubase/core, @kamubase/comments,
+# @kamubase/courses and @kamubase/newsletter at X.Y.Z to the public npm registry (with
+# provenance), then attaches the customer repo template of each app at the
+# same version (talk.json, lms.json, news.json, base.json) to the GitHub
+# release of the tag, where a hosting platform fetches them.
+#
+# Cut a release: `node scripts/set-version.ts X.Y.Z`, commit, push, then tag
+# that commit `vX.Y.Z` (or create a GitHub release with that tag). The four
+# packages always share one version. A version is immutable: npm refuses to
+# publish one twice, and a re-run after a partial failure only adds what is
+# missing. Ordinary pushes and pull requests never publish.
+#
+# Secret: NPM_TOKEN, an npm token that may publish the @kamubase packages.
+# It exists only in the publish step; installs and tests run without it.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # TODO(pin): replace each tag with the commit SHA of that release and
+      # keep the tag in a comment, e.g. actions/checkout@<40-hex sha> # v4.x.y
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - name: The tag is the version of every package
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
+          for p in packages/kamubase apps/kamutalk apps/kamulms apps/kamunews; do
+            v=$(node -p "require('./$p/package.json').version")
+            [ "$v" = "$VERSION" ] || { echo "$p is $v, the tag says $VERSION"; exit 1; }
+          done
+      - run: pnpm install --frozen-lockfile
+      # The Litestream the runtime image pins, for test/backup.test.ts.
+      - name: Litestream
+        run: |
+          v=$(sed -n 's/^ARG LITESTREAM_VERSION=//p' build/runtime.Dockerfile)
+          sum=$(sed -n 's/^ARG LITESTREAM_SHA256_AMD64=//p' build/runtime.Dockerfile)
+          curl -fsSL -o "$RUNNER_TEMP/litestream.tar.gz" \
+            "https://github.com/benbjohnson/litestream/releases/download/v$v/litestream-$v-linux-x86_64.tar.gz"
+          echo "$sum  $RUNNER_TEMP/litestream.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP/bin" litestream
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm typecheck
+      - run: pnpm test
+      # The generated repos against the packages as they will be published
+      # (pnpm pack tarballs on a local registry): local work, then the
+      # platform's publish build (build/build.sh) with the builder and
+      # runtime images.
+      - run: pnpm test:repo
+        env:
+          KAMUBASE_TEST_DOCKER: "1"
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm provenance: the OIDC token that signs where the tarball was built.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # pnpm pack turns workspace:* into the exact version; npm publishes the
+      # tarball with a provenance statement. In dependency order; a version
+      # already there (a re-run) is skipped, never replaced. The token is in
+      # a config file of this step only, removed when it ends.
+      - name: Publish the packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"
+          trap 'rm -f "$NPM_CONFIG_USERCONFIG"' EXIT
+          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          for name in @kamubase/core @kamubase/comments @kamubase/courses @kamubase/newsletter; do
+            if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+              echo "$name@$VERSION is already published"
+              continue
+            fi
+            pnpm --filter "$name" pack --pack-destination "$RUNNER_TEMP/tarballs"
+            npm publish "$RUNNER_TEMP/tarballs/$(echo "${name#@}" | tr / -)-$VERSION.tgz" --access public --provenance
+          done
+
+  templates:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      # Attaching the templates to the release of the tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - name: Make the repo templates against the registry
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p out
+          for app in talk lms news base; do
+            node scripts/repo-template/generate.ts template --app "$app" --version "$VERSION" --out "out/$app.json"
+          done
+      # What a developer does in a customer repo, against the real registry.
+      - name: The talk template installs, typechecks and boots from the registry
+        run: |
+          node scripts/repo-template/generate.ts render out/talk.json repo --site-name "Release check" --repo-name release-check
+          cd repo
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+      - name: Attach the repo templates to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes "Packages @kamubase/* ${TAG#v} on npm."
+          have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          for app in talk lms news base; do
+            if echo "$have" | grep -qx "$app.json"; then
+              echo "$app.json is already attached (immutable), kept"
+            else
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "out/$app.json"
+            fi
+          done
+          echo "Released ${TAG#v}: a platform pins this version for new customer repos" >> "$GITHUB_STEP_SUMMARY"

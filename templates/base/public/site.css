@@ -1,0 +1,16 @@
+/*
+ * This site's own look. Served at /site.css by src/routes.ts and loaded last
+ * on every page of the instance, so its rules win. Override the custom
+ * design tokens below (defined in @kamubase/core's ui.css, the design system;
+ * the accent comes from KAMUBASE_SITE_ACCENT), or any .kb-* rule. The style
+ * guide at /_kamubase/styleguide (local, or KAMUBASE_STYLEGUIDE=1) lists them
+ * all. As committed it changes nothing.
+ */
+:root {
+  /* --font: Georgia, "Times New Roman", serif; */
+  /* --radius: 0.25rem; */
+  /* --bg: #fbfaf7; */
+  /* --width: 46rem; */
+  /* --radius-lg: 8px; */
+  /* --surface-muted: #f3f1ec; */
+}

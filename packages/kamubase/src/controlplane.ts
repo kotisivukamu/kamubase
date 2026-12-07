@@ -1,0 +1,1687 @@
+import { once } from "node:events";
+import { closeSync, createReadStream, openSync, statSync, writeSync } from "node:fs";
+import { unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { Readable } from "node:stream";
+import { isAPIError } from "better-auth/api";
+import type { Context, Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { randomToken } from "./crypto.ts";
+import { secretEnvName } from "./secrets.ts";
+import { describeTables, quote, type TableInfo } from "./tables.ts";
+import type { Audit, AuditPool } from "./audit.ts";
+import type { Config } from "./config.ts";
+import { type CpTexts, cpTexts } from "./cptext.ts";
+import { csvChunks, type DataExport, toCsv } from "./datapages.ts";
+import { listMigrations, type SchemaSources } from "./db.ts";
+import type { SendEmail } from "./email.ts";
+import type { MailServers } from "./mailservers.ts";
+import { type Content, html, type Html, type IconName, raw } from "./html.ts";
+import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
+import { roleText, type RoleStore } from "./roles.ts";
+import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS } from "./sql.ts";
+import type { Site } from "./site.ts";
+import type { FileEntry } from "./storage.ts";
+import type { RateLimit } from "./index.ts";
+import { qrSvg } from "./qr.ts";
+import type { Cron, CronStatus } from "./cron.ts";
+import { describeSchedule } from "./schedule.ts";
+import { SECOND_FACTOR_TABLE, SUPERADMIN_FRESH_SECONDS, SUPERADMIN_MIN_PASSWORD, SUPERADMIN_TABLES, type SuperadminIdentity, type SuperadminPool } from "./superadmin.ts";
+import type { Ui } from "./ui.ts";
+import { METRICS, type Usage } from "./usage.ts";
+
+// The control plane at /_/: the superadmins' view into the instance, the
+// same in every app, after PocketBase's dashboard and Supabase's studio.
+// It is for looking and operating; what the app is (tables, access rules,
+// behaviour) is defined in the repo, where agents edit it, and never here.
+// So: no schema editing, no access rules, no settings that change code
+// paths. Every change it makes is audited.
+//
+//   /_/            sign-in, or the overview
+//   /_/data        tables, rows (search, sort, pages), a row (edit, delete), a new row, structure
+//   /_/users       accounts, roles, invites; a user (revoke, end sessions, disable, delete)
+//   /_/sql         a read-only query (SQLite-enforced), CSV
+//   /_/audit       the audit trail with filters
+//   /_/usage       daily counters, storage, the apps' own figures
+//   /_/logs        recent failed and slow requests
+//   /_/files       stored files, delete
+//   /_/cron        scheduled jobs: schedule, next and last run, history, run now
+//   /_/backup      a consistent snapshot, the CSV exports
+//   /_/settings    site settings and where each is set, secret names, superadmins, migrations, test mail
+//   /_/account     the superadmin's own password, two-step sign-in and sessions
+//   /_/two-factor  the sign-in step that asks for the code
+//   /_/api/describe  the instance as JSON for an agent
+
+/** An app's own daily figure on the usage page (comments per day, enrolments). */
+export interface UsageSeries {
+  label: string;
+  /** Counts per ISO day from `fromDay` on; missing days are 0. */
+  perDay(fromDay: string): { day: string; n: number }[];
+}
+
+export interface SettingSource {
+  name: string;
+  value: string;
+  /** Where it is set: `env NAME`, the app's default, the library's default. */
+  source: string;
+}
+
+export interface CpDeps {
+  db: DatabaseSync;
+  config: Config;
+  site: Site;
+  ui: Ui;
+  version: string;
+  pool: SuperadminPool;
+  roles: RoleStore | null;
+  audit: Audit;
+  usage: Usage;
+  hiddenTables: ReadonlySet<string>;
+  schema: SchemaSources;
+  exports: readonly DataExport[];
+  usageSeries: readonly UsageSeries[];
+  auditLabels: Record<string, string>;
+  settings: () => SettingSource[];
+  secretNames: () => string[];
+  places: () => { label: string; href?: string; roles?: readonly string[] }[];
+  routes: () => { method: string; path: string }[];
+  setupSteps: () => Promise<{ label: string; text?: string; href?: string; done: boolean }[]>;
+  files: { list(): Promise<FileEntry[]>; delete(key: string): Promise<void>; where: string };
+  /** The app's scheduled jobs (app.cron). */
+  cron: Cron;
+  deleteUser(id: string): void;
+  sendEmail: SendEmail;
+  /** Which server each mail secret may be sent to (Settings confirms them). */
+  mailServers: MailServers;
+  /** Rate limits (LIBRARY_LIMITS): each throws the library's 429 when over. */
+  limits: {
+    /** Mail a superadmin's action sends, per superadmin (R8). */
+    mail(c: Context, account: string): void;
+    /** Control panel links to one address (the /_/auth form's limit, for /_/reauth). */
+    link(c: Context, address: string): void;
+    /** Refuses the request with a 429 (one SQL query at a time). */
+    refuse(retryAfter: number): never;
+    /** Two-step sign-in codes, per client. */
+    code: RateLimit;
+    /** Wrong two-step sign-in codes, per superadmin (peek, then hit on a wrong one). */
+    failedCode: RateLimit;
+  };
+  renderPage(c: Context, page: PageOptions): Response;
+  renderShell(c: Context, sa: SuperadminIdentity, page: AppPageOptions): Response;
+  getSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
+  requireSuperadmin(c: Context): Promise<SuperadminIdentity>;
+  /** A session from this instance's own pages that is signed in but still owes its second factor, or null. */
+  pendingSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
+}
+
+const PER_PAGE = 50;
+export const CP = "/_";
+
+export const isFresh = (sa: SuperadminIdentity): boolean => Date.now() - sa.signedInAt.getTime() <= SUPERADMIN_FRESH_SECONDS * 1000;
+
+/**
+ * A path to come back to after sign-in: this instance's own, never another
+ * host's. Parsed as a URL against a placeholder origin and kept only when it
+ * stays on that origin, so whatever a browser would make of it (a tab or a
+ * newline it strips, a backslash it reads as a slash) cannot lead elsewhere;
+ * control characters and backslashes are refused outright.
+ */
+export function safeNext(raw: string | undefined, fallback = "/_/"): string {
+  if (!raw || raw.length > 500 || !raw.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
+  const placeholder = "https://kamubase.invalid";
+  let url: URL;
+  try {
+    url = new URL(raw, placeholder);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== placeholder) return fallback;
+  const path = url.pathname + url.search + url.hash;
+  return path.startsWith("/") && !path.startsWith("//") ? path : fallback;
+}
+
+export function cpNav(t: CpTexts): NavItem[] {
+  const items: [string, string, IconName][] = [
+    [t.nav.overview, "/_/", "home"],
+    [t.nav.data, "/_/data", "layers"],
+    [t.nav.users, "/_/users", "users"],
+    [t.nav.sql, "/_/sql", "code"],
+    [t.nav.audit, "/_/audit", "eye"],
+    [t.nav.usage, "/_/usage", "chart"],
+    [t.nav.logs, "/_/logs", "alert"],
+    [t.nav.files, "/_/files", "file"],
+    [t.nav.cron, "/_/cron", "clock"],
+    [t.nav.backup, "/_/backup", "download"],
+    [t.nav.settings, "/_/settings", "settings"],
+  ];
+  return items.map(([label, href, icon]) => ({ label, href, icon }));
+}
+
+const messages = (t: CpTexts, ok: string) => raw(`data-ok="${html`${ok}`}" data-failed="${html`${t.failed}`}" data-too-many="${html`${t.tooMany}`}"`);
+const statusLine = raw('<p class="kb-status" role="status" aria-live="polite" hidden></p>');
+const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`);
+const shown = (v: unknown, max = 80): string => {
+  if (v === null || v === undefined) return "NULL";
+  if (v instanceof Uint8Array) return `<blob ${v.byteLength} B>`;
+  const s = String(v);
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+};
+const fileSize = (path: string) => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+};
+
+export function mountControlPlane(root: Hono, d: CpDeps): void {
+  const { db, ui, site, pool, audit, usage } = d;
+  const t = cpTexts(site.lang);
+  const locale = { fi: "fi-FI", en: "en-GB", sv: "sv-FI" }[site.lang];
+  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Helsinki" });
+  const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" });
+  const when = (iso: string | null | undefined) => (iso ? fmt.format(new Date(iso.includes("T") || iso.includes(" ") ? iso.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z") : iso)) : "");
+  const time = (iso: string | null | undefined) => (iso ? html`<time datetime="${iso}">${when(iso)}</time>` : "");
+  const sa = (pool_: AuditPool, actor: string, action: string, target?: string | null, detail?: string | null) => audit.record(pool_, actor, action, target, detail);
+
+  const flash = (c: Context): Content => {
+    const done = c.req.query("done");
+    const error = c.req.query("error");
+    if (done === "reauth") return ui.alert({ tone: "success", text: t.reauthSent });
+    if (done && done in t.done) return ui.alert({ tone: "success", text: t.done[done as keyof CpTexts["done"]] });
+    // SQLite's own words, kept here under a random ref: never text from the address, which anyone can write.
+    const sqlMessage = error === "sql" ? sqlMessages.get(c.req.query("ref") ?? "")?.message : undefined;
+    if (sqlMessage) return ui.alert({ tone: "danger", title: t.errors.sql, text: sqlMessage, role: "alert" });
+    if (error && error in t.errors) return ui.alert({ tone: "danger", text: t.errors[error as keyof CpTexts["errors"]], role: "alert" });
+    return "";
+  };
+  const sqlMessages = new Map<string, { message: string; at: number }>();
+  /** Back to the form with SQLite's message, which the page shows from here (5 minutes, the latest 100). */
+  const sqlBack = (c: Context, path: string, message: string) => {
+    const now = Date.now();
+    for (const [ref, m] of sqlMessages) if (now - m.at > 5 * 60_000 || sqlMessages.size >= 100) sqlMessages.delete(ref);
+    const ref = randomToken(12);
+    sqlMessages.set(ref, { message: message.slice(0, 500), at: now });
+    return back(c, path, { error: "sql", ref });
+  };
+  const back = (c: Context, path: string, key: Record<string, string>) => {
+    const qs = new URLSearchParams(key).toString();
+    return c.redirect(`${path}${path.includes("?") ? "&" : "?"}${qs}`, 303);
+  };
+  const form = async (c: Context): Promise<Record<string, string>> => {
+    const body = await c.req.parseBody().catch(() => ({}));
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(body)) if (typeof v === "string") out[k] = v;
+    return out;
+  };
+  const reauthCard = (next: string) =>
+    ui.alert({
+      tone: "warning",
+      text: t.reauthText,
+      actions: html`<form method="post" action="/_/reauth"><input type="hidden" name="next" value="${next}">${ui.button({ label: t.reauthButton, type: "submit", size: "sm" })}</form>`,
+    });
+  const page = (c: Context, s: SuperadminIdentity, p: AppPageOptions) => d.renderShell(c, s, p);
+  /** A superadmin whose sign-in is fresh, or the redirect back with ?error=reauth. */
+  const fresh = async (c: Context, backTo: string): Promise<SuperadminIdentity | Response> => {
+    const s = await d.requireSuperadmin(c);
+    return isFresh(s) ? s : back(c, backTo, { error: "reauth" });
+  };
+  const tables = (): TableInfo[] => describeTables(db, d.hiddenTables);
+  const tableOf = (name: string): TableInfo => {
+    const table = tables().find((x) => x.name === name);
+    if (!table) throw new HTTPException(404, { message: "No such table" });
+    return table;
+  };
+  const definedIn = (table: string, column?: string): string => {
+    const src = d.schema.get(table);
+    if (!src) return "";
+    return column ? (src.columns.get(column) ?? src.file) : src.file;
+  };
+  const rowCount = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get() as { n: number }).n;
+
+  // ---------- The door ----------
+
+  root.get("/_", (c) => c.redirect("/_/", 301));
+  root.get("/_/", async (c) => {
+    const s = await d.getSuperadmin(c);
+    if (!s) {
+      const next = safeNext(c.req.query("next"));
+      // Signed in, by link or by password, but the code is still to come.
+      if ((await d.pendingSuperadmin(c)) || pool.twoFactor.challengeUser(c.req.raw.headers)) return c.redirect(`/_/two-factor?next=${encodeURIComponent(next)}`, 303);
+      const errorKey = c.req.query("error");
+      const error = errorKey !== undefined ? ui.alert({ tone: "danger", text: errorKey === "expired" ? t.twoFactor.expired : t.linkInvalid, role: "alert" }) : "";
+      const attrs = raw(`data-auth="/_/auth" data-home="/_/" data-next="${html`${next}`}" data-two-factor="/_/two-factor"`);
+      const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${t.doorTitle}</h1><div class="kb-intro"><p>${t.doorIntro(site.name)}</p></div></header>
+<section class="kb-card kb-signin" aria-labelledby="kb-signin">
+<h2 class="kb-card-title" id="kb-signin">${t.signIn}</h2>
+${error}
+<form class="kb-form" data-kb="link" ${attrs} ${messages(t, t.linkSent)}>
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: t.linkHelp })}
+${ui.button({ label: t.sendLink, type: "submit", variant: "primary", block: true })}
+${statusLine}
+</form>
+<details class="kb-details">
+<summary>${t.withPassword}</summary>
+<form class="kb-form" data-kb="password" ${attrs} ${messages(t, "")}>
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "username", required: true })}
+${ui.input({ label: t.password, name: "password", type: "password", autocomplete: "current-password", required: true })}
+${ui.button({ label: t.signIn, type: "submit", variant: "secondary", block: true })}
+${statusLine}
+</form>
+</details>
+</section>
+<p class="kb-muted kb-door-other"><a href="/">${t.doorOther}</a></p>`;
+      return d.renderPage(c, { layout: "focus", title: `${t.doorTitle} · ${site.name}`, main, scripts: ["/_kamubase/front.js"], noindex: true });
+    }
+    const days = usage.daily(30);
+    const sum = (k: (typeof METRICS)[number], n = 30) => days.slice(-n).reduce((a, x) => a + x.metrics[k], 0);
+    const todayU = days.at(-1)!;
+    const users = d.roles ? (db.prepare(`SELECT count(*) AS n FROM "user"`).get() as { n: number }).n : null;
+    const dbBytes = fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
+    const stats = ui.stats([
+      ...(users === null ? [] : [{ label: t.stat.users, value: String(users), delta: t.stat.newIn30(sum("sign_ups")) }]),
+      { label: t.stat.activeToday, value: String(todayU.active), delta: t.stat.signInsToday(todayU.metrics.sign_ins) },
+      { label: t.stat.requestsToday, value: String(todayU.metrics.requests), delta: t.stat.in30(sum("requests")) },
+      { label: t.stat.errorsToday, value: String(todayU.metrics.errors), tone: todayU.metrics.errors > 0 ? ("danger" as const) : ("neutral" as const), delta: t.stat.in30(sum("errors")) },
+      { label: t.stat.database, value: bytes(dbBytes) },
+    ]);
+    const steps = await d.setupSteps();
+    const todo = steps.filter((x) => !x.done);
+    const setup = todo.length
+      ? ui.card({
+          title: t.setupTitle,
+          description: t.setupProgress(steps.length - todo.length, steps.length),
+          body: html`<ol class="kb-steps">${steps.map(
+            (x) =>
+              html`<li class="${x.done ? "kb-step kb-step-done" : "kb-step"}"><span class="kb-step-mark" aria-hidden="true">${x.done ? ui.icon("check") : ""}</span><div class="kb-step-body"><p class="kb-step-label">${x.label}<span class="kb-sr-only"> (${x.done ? t.stepDone : t.stepTodo})</span></p>${x.text && !x.done ? html`<p class="kb-step-text">${x.text}</p>` : ""}</div></li>`,
+          )}</ol>`,
+        })
+      : "";
+    const recent = ui.card({
+      title: t.nav.audit,
+      flush: true,
+      actions: ui.button({ label: t.showAll, href: "/_/audit", size: "sm", variant: "ghost" }),
+      body: auditTable(audit.recent(8)),
+    });
+    const errors = usage.recentRequests(5, true);
+    const errorCard = errors.length
+      ? ui.card({ title: t.recentErrors, flush: true, actions: ui.button({ label: t.showAll, href: "/_/logs", size: "sm", variant: "ghost" }), body: logTable(errors) })
+      : "";
+    return page(c, s, {
+      title: t.nav.overview,
+      description: t.overviewText,
+      main: html`${flash(c)}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
+    });
+  });
+
+  // ---------- Re-auth, account ----------
+
+  root.post("/_/reauth", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const next = safeNext((await form(c)).next);
+    d.limits.mail(c, s.email);
+    d.limits.link(c, s.email);
+    try {
+      await pool.auth.signInMagicLink(s.email, next, c.req.raw.headers);
+    } catch (err) {
+      if (!isAPIError(err)) throw err;
+      return back(c, next, { error: "failed" });
+    }
+    return back(c, next, { done: "reauth" });
+  });
+
+  // ---------- Two-step sign-in: the step after a link or a password ----------
+
+  const tf = t.twoFactor;
+  const stepPath = (next: string) => `/_/two-factor?next=${encodeURIComponent(next)}`;
+  root.get("/_/two-factor", async (c) => {
+    const next = safeNext(c.req.query("next"));
+    if (await d.getSuperadmin(c)) return c.redirect(next, 303);
+    if (!(await d.pendingSuperadmin(c)) && !pool.twoFactor.challengeUser(c.req.raw.headers)) return c.redirect(`/_/?next=${encodeURIComponent(next)}`, 303);
+    const error = c.req.query("error") === "code" ? ui.alert({ tone: "danger", text: tf.wrongCode, role: "alert" }) : "";
+    const hidden = (method: string) => html`<input type="hidden" name="next" value="${next}"><input type="hidden" name="method" value="${method}">`;
+    const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${tf.stepTitle}</h1></header>
+<section class="kb-card kb-signin" aria-labelledby="kb-signin">
+<h2 class="kb-card-title" id="kb-signin">${tf.stepText}</h2>
+${error}
+<form class="kb-form" method="post" action="/_/two-factor">
+${hidden("totp")}
+${ui.input({ label: tf.code, name: "code", autocomplete: "one-time-code", required: true, mono: true, attrs: { inputmode: "numeric", maxlength: 12, autofocus: true } })}
+${ui.button({ label: tf.stepContinue, type: "submit", variant: "primary", block: true })}
+</form>
+<details class="kb-details">
+<summary>${tf.useBackup}</summary>
+<form class="kb-form" method="post" action="/_/two-factor">
+${hidden("backup")}
+${ui.input({ label: tf.backupCode, name: "code", autocomplete: "off", required: true, mono: true, hint: tf.backupHint, attrs: { maxlength: 32, spellcheck: "false", autocapitalize: "off" } })}
+${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", block: true })}
+</form>
+</details>
+</section>
+<p class="kb-muted kb-door-other">${tf.stepOther}</p>
+<p class="kb-door-other">${ui.button({ label: tf.signOut, variant: "ghost", size: "sm", icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/_/auth", "data-kb-home": "/_/" } })}</p>`;
+    return d.renderPage(c, { layout: "focus", title: `${tf.stepTitle} · ${site.name}`, main, noindex: true });
+  });
+
+  root.post("/_/two-factor", async (c) => {
+    const input = await form(c);
+    const next = safeNext(input.next);
+    const method = input.method === "backup" ? "backup" : "totp";
+    d.limits.code.enforce(c);
+    const pending = await d.pendingSuperadmin(c);
+    const userId = pending?.id ?? pool.twoFactor.challengeUser(c.req.raw.headers);
+    if (!userId) return c.redirect(`/_/?error=expired&next=${encodeURIComponent(next)}`, 303);
+    // Wrong codes for this superadmin from any client; while over, even the right code waits.
+    const failures = d.limits.failedCode.peek(c, userId);
+    if (!failures.ok) d.limits.refuse(failures.retryAfter);
+    const r = await pool.twoFactor.verify(method, input.code ?? "", c.req.raw.headers);
+    if (!r.ok) {
+      if (r.reason === "code") {
+        d.limits.failedCode.hit(c, userId);
+        return back(c, stepPath(next), { error: "code" });
+      }
+      if (r.reason === "locked") d.limits.refuse(15 * 60);
+      return c.redirect(`/_/?error=expired&next=${encodeURIComponent(next)}`, 303);
+    }
+    sa("superadmin", r.email, "superadmin.two_factor", null, method === "backup" ? `backup ${r.backupCodesLeft}` : "totp");
+    const res = c.redirect(next, 303);
+    for (const cookie of r.setCookies) res.headers.append("set-cookie", cookie);
+    return res;
+  });
+
+  // ---------- Account ----------
+
+  root.get("/_/account", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const me = pool.member(s.email);
+    const hasPassword = pool.hasPassword(s.id);
+    const ok = isFresh(s);
+    const identity = ui.card({ title: t.account.identity, body: ui.dl([[t.email, s.email], [t.account.since, when(me?.joinedAt ?? me?.invitedAt)]]) });
+    const password = ui.card({
+      title: t.password,
+      description: t.account.passwordHelp,
+      form: { method: "post", action: "/_/account/password" },
+      body: html`<div class="kb-form"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${
+        hasPassword ? ui.input({ label: t.account.current, name: "current", type: "password", autocomplete: "current-password", required: true }) : ""
+      }${ui.input({ label: t.account.newPassword, name: "password", type: "password", autocomplete: "new-password", required: true, disabled: !hasPassword && !ok, attrs: { minlength: SUPERADMIN_MIN_PASSWORD } })}</div>`,
+      footer: { actions: ui.button({ label: hasPassword ? t.account.change : t.account.set, type: "submit", variant: "primary", size: "sm", disabled: !hasPassword && !ok }) },
+    });
+    const sessions = ui.card({
+      title: t.account.sessions,
+      description: t.account.sessionsText,
+      tone: "danger",
+      form: { method: "post", action: "/_/account/sign-out-everywhere" },
+      footer: { actions: ui.button({ label: t.account.signOutAll, type: "submit", variant: "danger-outline", size: "sm", icon: "logout", confirm: { text: t.account.confirmSignOutAll, confirmLabel: t.account.signOutAll, danger: true } }) },
+    });
+    const state = await pool.twoFactor.state(s.id);
+    // Every change to two-step sign-in needs a fresh sign-in; with a password the plugin asks for it as well.
+    const passwordField = (id: string) =>
+      hasPassword ? html`<div class="kb-form"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${ui.input({ label: tf.password, name: "password", id, type: "password", autocomplete: "current-password", required: true, hint: tf.passwordHint, disabled: !ok })}</div>` : "";
+    const twoFactor = state.enabled
+      ? html`${ui.card({
+          title: html`${tf.title} ${ui.badge(tf.on, "success")}`,
+          description: tf.onText(state.backupCodesLeft),
+          form: { method: "post", action: "/_/account/two-factor/codes", id: "two-factor" },
+          body: passwordField("tf-codes-password"),
+          footer: { actions: ui.button({ label: tf.newCodes, type: "submit", size: "sm", icon: "key", disabled: !ok, confirm: { text: tf.confirmNewCodes, confirmLabel: tf.newCodes } }) },
+        })}${ui.card({
+          title: tf.reset,
+          tone: "danger",
+          form: { method: "post", action: "/_/account/two-factor/disable" },
+          body: passwordField("tf-off-password"),
+          footer: { actions: ui.button({ label: tf.turnOff, type: "submit", size: "sm", variant: "danger-outline", disabled: !ok, confirm: { text: tf.confirmTurnOff, confirmLabel: tf.turnOff, danger: true } }) },
+        })}`
+      : ui.card({
+          title: html`${tf.title} ${ui.badge(tf.off, "warning")}`,
+          description: state.pendingSetup ? tf.pendingText : tf.offText,
+          form: { method: "post", action: "/_/account/two-factor/enable", id: "two-factor" },
+          body: passwordField("tf-on-password"),
+          footer: { actions: ui.button({ label: tf.turnOn, type: "submit", variant: "primary", size: "sm", icon: "lock", disabled: !ok }) },
+        });
+    return page(c, s, {
+      title: t.account.title,
+      description: t.account.description,
+      width: "narrow",
+      current: "/_/account",
+      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${sessions}</div>`,
+    });
+  });
+
+  /** A plugin refusal as the account page's error key. */
+  const tfError = (err: unknown): string => {
+    if (!isAPIError(err)) throw err;
+    const code = (err.body as { code?: string } | undefined)?.code ?? "";
+    return code === "INVALID_PASSWORD" ? "pwWrong" : "failed";
+  };
+  /** The backup codes, once, on a page of their own (no-store, like every page; never in a redirect or a log). */
+  const codesPage = (c: Context, s: SuperadminIdentity, codes: readonly string[], done: string, setCookies: readonly string[] = []) => {
+    const res = page(c, s, {
+      title: tf.codesTitle,
+      width: "narrow",
+      current: "/_/account",
+      breadcrumbs: [{ label: t.account.title, href: "/_/account" }, { label: tf.codesTitle }],
+      main: html`<div class="kb-settings">${ui.card({
+        title: tf.codesTitle,
+        description: tf.codesText,
+        body: ui.code(codes.join("\n"), { label: tf.codesTitle, copy: true }),
+        footer: { actions: ui.button({ label: tf.codesDone, href: `/_/account?done=${done}`, variant: "primary", size: "sm" }) },
+      })}</div>`,
+    });
+    for (const cookie of setCookies) res.headers.append("set-cookie", cookie);
+    return res;
+  };
+
+  root.post("/_/account/two-factor/enable", async (c) => {
+    const s = await fresh(c, "/_/account");
+    if (s instanceof Response) return s;
+    if (s.twoFactor) return c.redirect("/_/account", 303);
+    const input = await form(c);
+    let setup;
+    try {
+      setup = await pool.twoFactor.begin(c.req.raw.headers, input.password || undefined);
+    } catch (err) {
+      return back(c, "/_/account", { error: tfError(err) });
+    }
+    const steps = html`<ol class="kb-steps kb-tf-setup">
+<li class="kb-step"><span class="kb-step-mark" aria-hidden="true"></span><div class="kb-step-body"><p class="kb-step-label">${tf.setupStep1}</p>
+<div class="kb-qr-wrap">${raw(qrSvg(setup.uri, tf.qrLabel))}</div>
+${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: true })}
+<details class="kb-details"><summary>${tf.uri}</summary>${ui.code(setup.uri, { label: tf.uri, copy: true })}</details></div></li>
+<li class="kb-step"><span class="kb-step-mark" aria-hidden="true"></span><div class="kb-step-body"><p class="kb-step-label">${tf.setupStep2}</p>
+<div class="kb-form-grid">${ui.input({ label: tf.code, name: "code", autocomplete: "one-time-code", required: true, mono: true, attrs: { inputmode: "numeric", maxlength: 12 } })}</div></div></li>
+</ol>`;
+    return page(c, s, {
+      title: tf.setupTitle,
+      width: "narrow",
+      current: "/_/account",
+      breadcrumbs: [{ label: t.account.title, href: "/_/account" }, { label: tf.setupTitle }],
+      main: html`<div class="kb-settings">${ui.card({
+        form: { method: "post", action: "/_/account/two-factor/confirm" },
+        body: steps,
+        footer: { actions: html`${ui.button({ label: tf.cancel, href: "/_/account", variant: "ghost", size: "sm" })}${ui.button({ label: tf.confirm, type: "submit", variant: "primary", size: "sm" })}` },
+      })}</div>`,
+    });
+  });
+
+  root.post("/_/account/two-factor/confirm", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    if (s.twoFactor) return c.redirect("/_/account", 303);
+    d.limits.code.enforce(c);
+    const failures = d.limits.failedCode.peek(c, s.id);
+    if (!failures.ok) d.limits.refuse(failures.retryAfter);
+    const r = await pool.twoFactor.confirm(s, (await form(c)).code ?? "", c.req.raw.headers);
+    if (!r.ok) {
+      d.limits.failedCode.hit(c, s.id);
+      return back(c, "/_/account", { error: "code" });
+    }
+    sa("superadmin", s.email, "superadmin.two_factor_on");
+    pool.send(s.email, t.mailTwoFactor(site.name, "on", s.email, pool.doorUrl));
+    return codesPage(c, s, r.backupCodes, "twoFactorOn", r.setCookies);
+  });
+
+  root.post("/_/account/two-factor/codes", async (c) => {
+    const s = await fresh(c, "/_/account");
+    if (s instanceof Response) return s;
+    let codes: string[];
+    try {
+      codes = await pool.twoFactor.regenerate(c.req.raw.headers, (await form(c)).password || undefined);
+    } catch (err) {
+      return back(c, "/_/account", { error: tfError(err) });
+    }
+    sa("superadmin", s.email, "superadmin.two_factor_codes");
+    return codesPage(c, s, codes, "saved");
+  });
+
+  root.post("/_/account/two-factor/disable", async (c) => {
+    const s = await fresh(c, "/_/account");
+    if (s instanceof Response) return s;
+    let setCookies: string[];
+    try {
+      setCookies = await pool.twoFactor.disable(c.req.raw.headers, (await form(c)).password || undefined);
+    } catch (err) {
+      return back(c, "/_/account", { error: tfError(err) });
+    }
+    sa("superadmin", s.email, "superadmin.two_factor_off");
+    pool.send(s.email, t.mailTwoFactor(site.name, "off", s.email, pool.doorUrl));
+    const res = back(c, "/_/account", { done: "twoFactorOff" });
+    for (const cookie of setCookies) res.headers.append("set-cookie", cookie);
+    return res;
+  });
+
+  root.post("/_/account/password", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const input = await form(c);
+    const newPassword = input.password ?? "";
+    if (newPassword.length < SUPERADMIN_MIN_PASSWORD) return back(c, "/_/account", { error: "pwShort" });
+    const headers = new Headers();
+    try {
+      if (pool.hasPassword(s.id)) {
+        for (const cookie of (await pool.auth.changePassword(input.current ?? "", newPassword, c.req.raw.headers)).getSetCookie()) headers.append("set-cookie", cookie);
+        // The change starts a new session (the others end): it carries this one's passed second factor.
+        if (s.twoFactor) pool.twoFactor.carry(headers.getSetCookie());
+      } else {
+        if (!isFresh(s)) return back(c, "/_/account", { error: "reauth" });
+        await pool.auth.setPassword(newPassword, c.req.raw.headers);
+      }
+    } catch (err) {
+      if (!isAPIError(err)) throw err;
+      const code = (err.body as { code?: string } | undefined)?.code ?? "";
+      return back(c, "/_/account", { error: code === "INVALID_PASSWORD" ? "pwWrong" : code === "PASSWORD_TOO_SHORT" ? "pwShort" : "failed" });
+    }
+    sa("superadmin", s.email, "superadmin.password");
+    pool.send(s.email, t.mailPasswordChanged(site.name, pool.doorUrl));
+    const res = back(c, "/_/account", { done: headers.has("set-cookie") ? "passwordChanged" : "passwordSet" });
+    for (const cookie of headers.getSetCookie()) res.headers.append("set-cookie", cookie);
+    return res;
+  });
+
+  root.post("/_/account/sign-out-everywhere", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    pool.endSessions(s.id);
+    sa("superadmin", s.email, "superadmin.sign_out_all");
+    return c.redirect("/_/", 303);
+  });
+
+  // ---------- Data ----------
+
+  root.get("/_/data", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const list = tables();
+    const table = ui.table({
+      caption: t.nav.data,
+      columns: [{ label: t.data.table, primary: true }, { label: t.data.rows, numeric: true }, { label: t.data.columns, numeric: true }, { label: t.data.definedIn }],
+      rows: list.map((x) => [
+        html`<a class="kb-mono" href="/_/data/${encodeURIComponent(x.name)}">${x.name}</a>${x.editable ? "" : html` ${ui.badge(t.data.readOnly, "neutral")}`}`,
+        String(rowCount(x.name)),
+        String(x.columns.length),
+        html`<span class="kb-mono kb-muted">${definedIn(x.name) || "—"}</span>`,
+      ]),
+      empty: ui.empty({ title: t.data.noTables, text: t.data.noTablesText, bare: true }),
+    });
+    return page(c, s, { title: t.nav.data, description: t.data.description, main: html`${ui.alert({ tone: "neutral", icon: "info", text: t.data.principle })}${ui.card({ flush: true, body: table })}` });
+  });
+
+  /** A form value as a column value: empty means NULL (or the default, for a new row), numbers for numeric columns. */
+  const valueFor = (type: string, raw_: string, notNull: boolean): SQLInputValue => {
+    if (raw_ === "") return notNull ? "" : null;
+    if (/INT|REAL|FLOA|DOUB|NUM/i.test(type) && /^-?\d+(\.\d+)?$/.test(raw_.trim())) return Number(raw_.trim());
+    return raw_;
+  };
+  const tableCrumbs = (table: string, last?: string) => [
+    { label: t.nav.data, href: "/_/data" },
+    ...(last ? [{ label: table, href: `/_/data/${encodeURIComponent(table)}` }, { label: last }] : [{ label: table }]),
+  ];
+  const fks = (table: string) =>
+    db.prepare(`SELECT "from" AS col, "table" AS ref, "to" AS refcol FROM pragma_foreign_key_list(?)`).all(table) as { col: string; ref: string; refcol: string | null }[];
+
+  root.get("/_/data/:table", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    const name = table.name;
+    const view = c.req.query("view") === "structure" ? "structure" : "rows";
+    const base = `/_/data/${encodeURIComponent(name)}`;
+    const tabs = ui.tabs(
+      [
+        { label: t.data.rowsTab, href: base, current: view === "rows" },
+        { label: t.data.structureTab, href: `${base}?view=structure`, current: view === "structure" },
+      ],
+      name,
+    );
+    const actions = table.editable ? ui.button({ label: t.data.newRow, icon: "plus", variant: "primary", href: `${base}/new` }) : undefined;
+    if (view === "structure") {
+      const cols = db.prepare(`SELECT name, type, "notnull" AS nn, dflt_value AS def, pk FROM pragma_table_info(?)`).all(name) as { name: string; type: string; nn: number; def: string | null; pk: number }[];
+      const indexes = db.prepare(`SELECT name, "unique" AS u, origin FROM pragma_index_list(?)`).all(name) as { name: string; u: number; origin: string }[];
+      const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string } | undefined)?.sql ?? "";
+      const colTable = ui.table({
+        caption: t.data.columns,
+        columns: [{ label: t.data.column, primary: true }, { label: t.data.type }, { label: t.data.flags }, { label: t.data.default }, { label: t.data.definedIn }],
+        rows: cols.map((col) => [
+          html`<span class="kb-mono">${col.name}</span>`,
+          html`<span class="kb-mono">${col.type || "ANY"}</span>`,
+          html`${col.pk ? ui.badge(t.data.pk, "accent") : ""} ${col.nn ? ui.badge("NOT NULL", "neutral") : ""}`,
+          html`<span class="kb-mono">${col.def ?? ""}</span>`,
+          html`<span class="kb-mono kb-muted">${definedIn(name, col.name) || "—"}</span>`,
+        ]),
+      });
+      const fkList = fks(name);
+      const other = ui.card({
+        title: t.data.keysTitle,
+        body: ui.dl([
+          [t.data.indexes, indexes.length ? html`${indexes.map((i) => html`<span class="kb-mono">${i.name}</span>${i.u ? ` (${t.data.unique})` : ""} `)}` : "—"],
+          [t.data.foreignKeys, fkList.length ? html`${fkList.map((f) => html`<span class="kb-mono">${f.col} → <a href="/_/data/${encodeURIComponent(f.ref)}">${f.ref}</a>(${f.refcol ?? "rowid"})</span> `)}` : "—"],
+          [t.data.definedIn, html`<span class="kb-mono">${definedIn(name) || "—"}</span>`],
+        ]),
+      });
+      return page(c, s, {
+        title: name,
+        breadcrumbs: tableCrumbs(name),
+        description: t.data.structureText,
+        actions,
+        main: html`${tabs}<div class="kb-settings">${ui.card({ flush: true, body: colTable })}${other}${ui.card({ title: "SQL", body: ui.code(sql) })}</div>`,
+      });
+    }
+
+    const q = (c.req.query("q") ?? "").trim().slice(0, 200);
+    const filterCol = c.req.query("col") ?? "";
+    const filterVal = c.req.query("val");
+    const colNames = table.columns.map((x) => x.name);
+    const sortCol = colNames.includes(c.req.query("sort") ?? "") ? c.req.query("sort")! : "";
+    const dir = c.req.query("dir") === "desc" ? "desc" : "asc";
+    const where: string[] = [];
+    const args: SQLInputValue[] = [];
+    if (q) {
+      where.push(`(${colNames.map((x) => `CAST(${quote(x)} AS TEXT) LIKE ? ESCAPE '\\'`).join(" OR ")})`);
+      for (const _ of colNames) args.push(`%${q.replace(/[\\%_]/g, "\\$&")}%`);
+    }
+    if (filterCol && colNames.includes(filterCol) && filterVal !== undefined) {
+      where.push(`${quote(filterCol)} = ?`);
+      args.push(filterVal);
+    }
+    const w = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const total = (db.prepare(`SELECT count(*) AS n FROM ${quote(name)} ${w}`).get(...args) as { n: number }).n;
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    const pageNo = Math.min(Math.max(1, Number(c.req.query("page")) || 1), pages);
+    const order = sortCol ? `ORDER BY ${quote(sortCol)} ${dir}` : table.editable ? "ORDER BY rowid" : "";
+    const select = table.editable ? `SELECT rowid AS _rowid, * FROM ${quote(name)}` : `SELECT * FROM ${quote(name)}`;
+    const rows = db.prepare(`${select} ${w} ${order} LIMIT ? OFFSET ?`).all(...args, PER_PAGE, (pageNo - 1) * PER_PAGE) as Record<string, unknown>[];
+    const href = (p: { page?: number; sort?: string; dir?: string; q?: string; col?: string }) => {
+      const u = new URLSearchParams();
+      const qq = p.q ?? q;
+      if (qq) u.set("q", qq);
+      const col = p.col ?? filterCol;
+      if (col && filterVal !== undefined) {
+        u.set("col", col);
+        u.set("val", filterVal);
+      }
+      const sc = p.sort ?? sortCol;
+      if (sc) {
+        u.set("sort", sc);
+        u.set("dir", p.dir ?? dir);
+      }
+      if ((p.page ?? 1) > 1) u.set("page", String(p.page));
+      const qs = u.toString();
+      return `${base}${qs ? `?${qs}` : ""}`;
+    };
+    const fkOf = new Map(fks(name).map((f) => [f.col, f]));
+    const shownCols = table.columns.slice(0, 8);
+    const list = ui.table({
+      caption: name,
+      columns: [
+        ...shownCols.map((col, i) => ({
+          label: col.name,
+          primary: i === 0,
+          sort: sortCol === col.name ? (dir as "asc" | "desc") : ("none" as const),
+          sortHref: href({ sort: col.name, dir: sortCol === col.name && dir === "asc" ? "desc" : "asc", page: 1 }),
+        })),
+        ...(table.editable ? [{ label: "", actions: true }] : []),
+      ],
+      target: "rows",
+      rows: rows.map((r) => [
+        ...shownCols.map((col) => {
+          const v = r[col.name];
+          const fk = fkOf.get(col.name);
+          const text = html`<span class="${v === null ? "kb-mono kb-muted" : "kb-mono"}">${shown(v)}</span>`;
+          return fk && v !== null && v !== undefined
+            ? html`<a href="/_/data/${encodeURIComponent(fk.ref)}?col=${encodeURIComponent(fk.refcol ?? "rowid")}&amp;val=${encodeURIComponent(String(v))}">${text}</a>`
+            : text;
+        }),
+        ...(table.editable ? [ui.button({ label: t.data.open, size: "sm", variant: "ghost", icon: "edit", iconOnly: true, href: `${base}/row/${r._rowid}` })] : []),
+      ]),
+      empty: ui.empty({ icon: q ? "search" : "layers", title: q ? t.data.noMatch : t.data.noRows, bare: true }),
+    });
+    const toolbar = ui.toolbar({
+      action: base,
+      hidden: filterCol && filterVal !== undefined ? { col: filterCol, val: filterVal } : {},
+      search: { name: "q", value: q, placeholder: t.data.search, label: t.data.search },
+      target: "rows",
+    });
+    const filterNote =
+      filterCol && filterVal !== undefined
+        ? ui.alert({ tone: "neutral", icon: "filter", text: `${filterCol} = ${filterVal}`, actions: ui.button({ label: t.data.clearFilter, size: "sm", href: base, target: "rows" }) })
+        : "";
+    const more = table.columns.length > shownCols.length ? html`<p class="kb-hint">${t.data.moreColumns(table.columns.length - shownCols.length)}</p>` : "";
+    return page(c, s, {
+      title: name,
+      breadcrumbs: tableCrumbs(name),
+      description: html`${t.data.rowCount(total)}${definedIn(name) ? html` · ${t.data.definedIn}: <span class="kb-mono">${definedIn(name)}</span>` : ""}`,
+      actions,
+      width: "full",
+      // Search, sort and pages swap the rows in place (region "rows"); plain links and a GET form without JavaScript.
+      main: html`${flash(c)}${tabs}${ui.region("rows", html`${filterNote}${toolbar}${list}${more}${total > PER_PAGE ? ui.pagination({ page: pageNo, pages, total, perPage: PER_PAGE, href: (n) => href({ page: n }), target: "rows" }) : ""}`)}${table.editable ? "" : ui.alert({ tone: "neutral", text: t.data.readOnlyText })}`,
+    });
+  });
+
+  const rowForm = (table: TableInfo, values: Record<string, unknown> | null, action: string, formId: string) => {
+    const types = new Map((db.prepare(`SELECT name, dflt_value AS def FROM pragma_table_info(?)`).all(table.name) as { name: string; def: string | null }[]).map((r) => [r.name, r.def]));
+    const fields = table.columns.map((col) => {
+      const v = values ? values[col.name] : undefined;
+      const blob = v instanceof Uint8Array;
+      const hint = html`<span class="kb-mono">${col.type || "ANY"}</span>${col.primaryKey ? ` · ${t.data.pk}` : ""}${col.notNull ? " · NOT NULL" : ""}${values === null && types.get(col.name) ? ` · ${t.data.default}: ${types.get(col.name)}` : ""}${values !== null && v === null ? ` · NULL` : ""}`;
+      const value = v === null || v === undefined ? "" : blob ? "" : String(v);
+      const long = typeof v === "string" && (v.length > 80 || v.includes("\n"));
+      return long
+        ? ui.textarea({ label: col.name, name: `c:${col.name}`, value, rows: 6, hint, full: true, disabled: blob })
+        : ui.input({ label: col.name, name: `c:${col.name}`, value, hint, mono: true, disabled: blob });
+    });
+    return html`<form id="${formId}" method="post" action="${action}">${ui.formSection({ title: t.data.values, description: values === null ? t.data.newHint : t.data.editHint, body: html`<div class="kb-form-grid">${fields}</div>` })}${ui.saveBar({ form: formId, actions: ui.button({ label: t.save, type: "submit", variant: "primary" }) })}</form>`;
+  };
+  const columnsFrom = (table: TableInfo, input: Record<string, string>, isNew: boolean): { columns: string[]; values: SQLInputValue[] } => {
+    const columns: string[] = [];
+    const values: SQLInputValue[] = [];
+    for (const col of table.columns) {
+      const key = `c:${col.name}`;
+      if (!(key in input)) continue;
+      if (isNew && input[key] === "") continue;
+      columns.push(col.name);
+      values.push(valueFor(col.type, input[key]!, col.notNull));
+    }
+    return { columns, values };
+  };
+  const sqlError = (err: unknown): string | null => ((err as { code?: string }).code === "ERR_SQLITE_ERROR" ? (err as Error).message : null);
+
+  root.get("/_/data/:table/new", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    return page(c, s, { title: t.data.newRow, breadcrumbs: tableCrumbs(table.name, t.data.newRow), width: "narrow", main: html`${flash(c)}${rowForm(table, null, `/_/data/${encodeURIComponent(table.name)}/new`, "kb-row-form")}` });
+  });
+
+  root.post("/_/data/:table/new", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const { columns, values } = columnsFrom(table, await form(c), true);
+    const base = `/_/data/${encodeURIComponent(table.name)}`;
+    try {
+      const sql = columns.length
+        ? `INSERT INTO ${quote(table.name)} (${columns.map(quote).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+        : `INSERT INTO ${quote(table.name)} DEFAULT VALUES`;
+      const r = db.prepare(sql).run(...values);
+      sa("superadmin", s.email, "data.insert", `${table.name}#${r.lastInsertRowid}`, columns.join(" "));
+      return back(c, `${base}/row/${r.lastInsertRowid}`, { done: "inserted" });
+    } catch (err) {
+      const message = sqlError(err);
+      if (!message) throw err;
+      return sqlBack(c, `${base}/new`, message);
+    }
+  });
+
+  const rowId = (raw_: string): number => {
+    const id = Number(raw_);
+    if (!Number.isSafeInteger(id)) throw new HTTPException(404, { message: "No such row" });
+    return id;
+  };
+
+  root.get("/_/data/:table/row/:rowid", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    if (!table.editable) throw new HTTPException(404, { message: "No such row" });
+    const id = rowId(c.req.param("rowid"));
+    const row = db.prepare(`SELECT * FROM ${quote(table.name)} WHERE rowid = ?`).get(id) as Record<string, unknown> | undefined;
+    if (!row) throw new HTTPException(404, { message: "No such row" });
+    const action = `/_/data/${encodeURIComponent(table.name)}/row/${id}`;
+    const remove = ui.card({
+      tone: "danger",
+      title: t.data.deleteRow,
+      description: t.data.deleteRowText,
+      form: { method: "post", action: `${action}/delete` },
+      footer: { actions: ui.button({ label: t.data.deleteRow, type: "submit", variant: "danger", size: "sm", icon: "trash", confirm: { text: t.data.confirmDelete(table.name, id), confirmLabel: t.data.deleteRow, danger: true } }) },
+    });
+    return page(c, s, {
+      title: `${table.name} #${id}`,
+      breadcrumbs: tableCrumbs(table.name, `#${id}`),
+      width: "narrow",
+      main: html`${flash(c)}${rowForm(table, row, action, "kb-row-form")}<div class="kb-settings">${remove}</div>`,
+    });
+  });
+
+  root.post("/_/data/:table/row/:rowid", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const id = rowId(c.req.param("rowid"));
+    const before = db.prepare(`SELECT * FROM ${quote(table.name)} WHERE rowid = ?`).get(id) as Record<string, unknown> | undefined;
+    if (!before) throw new HTTPException(404, { message: "No such row" });
+    const all = columnsFrom(table, await form(c), false);
+    // Only what changed is written (and audited by column name).
+    const columns: string[] = [];
+    const values: SQLInputValue[] = [];
+    all.columns.forEach((col, i) => {
+      const was = before[col];
+      if (was instanceof Uint8Array) return;
+      if ((was === null ? null : String(was)) !== (all.values[i] === null ? null : String(all.values[i]))) {
+        columns.push(col);
+        values.push(all.values[i]!);
+      }
+    });
+    const action = `/_/data/${encodeURIComponent(table.name)}/row/${id}`;
+    if (columns.length === 0) return back(c, action, { done: "unchanged" });
+    try {
+      db.prepare(`UPDATE ${quote(table.name)} SET ${columns.map((x) => `${quote(x)} = ?`).join(", ")} WHERE rowid = ?`).run(...values, id);
+    } catch (err) {
+      const message = sqlError(err);
+      if (!message) throw err;
+      return sqlBack(c, action, message);
+    }
+    sa("superadmin", s.email, "data.update", `${table.name}#${id}`, columns.join(" "));
+    return back(c, action, { done: "saved" });
+  });
+
+  root.post("/_/data/:table/row/:rowid/delete", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const table = tableOf(c.req.param("table"));
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const id = rowId(c.req.param("rowid"));
+    const base = `/_/data/${encodeURIComponent(table.name)}`;
+    try {
+      const r = db.prepare(`DELETE FROM ${quote(table.name)} WHERE rowid = ?`).run(id);
+      if (r.changes === 0) throw new HTTPException(404, { message: "No such row" });
+    } catch (err) {
+      const message = sqlError(err);
+      if (!message) throw err;
+      return sqlBack(c, `${base}/row/${id}`, message);
+    }
+    sa("superadmin", s.email, "data.delete", `${table.name}#${id}`);
+    return back(c, base, { done: "deleted" });
+  });
+
+  // ---------- Users and roles ----------
+
+  const roleLabel = (name: string) => {
+    const def = d.roles?.definitions().find((r) => r.name === name);
+    return def ? roleText(def.label, site.lang) || name : name;
+  };
+  const roleBadges = (names: string[]) => (names.length ? html`${names.map((r) => html`${ui.badge(roleLabel(r), "accent")} `)}` : html`<span class="kb-muted">—</span>`);
+  interface UserRow {
+    id: string;
+    name: string;
+    email: string;
+    emailVerified: number;
+    createdAt: string;
+    last: string | null;
+    disabled: string | null;
+    roles: string | null;
+  }
+  const userSelect = `SELECT u.id, u.name, u.email, u.emailVerified, u.createdAt, s.last_sign_in_at AS last, s.disabled_at AS disabled,
+      (SELECT group_concat(role, ' ') FROM _kamubase_roles r WHERE r.user_id = u.id) AS roles
+    FROM "user" u LEFT JOIN _kamubase_user_state s ON s.user_id = u.id`;
+
+  root.get("/_/users", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const roles = d.roles;
+    if (!roles) return page(c, s, { title: t.nav.users, main: ui.empty({ icon: "users", title: t.users.noPool, text: t.users.noPoolText }) });
+    const q = (c.req.query("q") ?? "").trim().slice(0, 200);
+    const roleFilter = roles.isRole(c.req.query("role") ?? "") ? c.req.query("role")! : "";
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    const w = `WHERE (? = '' OR u.email LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\') AND (? = '' OR EXISTS (SELECT 1 FROM _kamubase_roles r WHERE r.user_id = u.id AND r.role = ?))`;
+    const args = [q, like, like, roleFilter, roleFilter];
+    const total = (db.prepare(`SELECT count(*) AS n FROM "user" u ${w}`).get(...args) as { n: number }).n;
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    const pageNo = Math.min(Math.max(1, Number(c.req.query("page")) || 1), pages);
+    const rows = db.prepare(`${userSelect} ${w} ORDER BY roles IS NULL, u.createdAt DESC LIMIT ? OFFSET ?`).all(...args, PER_PAGE, (pageNo - 1) * PER_PAGE) as unknown as UserRow[];
+    const ok = isFresh(s);
+    const defs = roles.definitions();
+    const invite = defs.length
+      ? ui.card({
+          title: t.users.inviteTitle,
+          description: t.users.inviteText,
+          form: { method: "post", action: "/_/users/invite", ...ui.partial("users") },
+          body: html`<div class="kb-form-grid">${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "off", required: true, disabled: !ok })}${ui.select({
+            label: t.users.role,
+            name: "role",
+            options: defs.map((r) => ({ value: r.name, label: roleText(r.label, site.lang) || r.name })),
+            disabled: !ok,
+          })}</div>`,
+          footer: { actions: ui.button({ label: t.users.inviteButton, type: "submit", variant: "primary", size: "sm", icon: "mail", disabled: !ok }) },
+        })
+      : "";
+    const table = ui.table({
+      caption: t.nav.users,
+      columns: [{ label: t.users.person, primary: true }, { label: t.users.roles }, { label: t.users.verified }, { label: t.users.lastSignIn }, { label: "", actions: true }],
+      rows: rows.map((u) => [
+        html`<span class="kb-cell-user">${ui.avatar({ name: u.name || u.email, size: "sm" })}<span><a class="kb-cell-title" href="/_/users/${encodeURIComponent(u.id)}">${u.name || u.email}</a><span class="kb-cell-sub">${u.email}</span></span></span>`,
+        html`${roleBadges(u.roles ? u.roles.split(" ") : [])}${u.disabled ? ui.badge(t.users.disabled, "danger") : ""}`,
+        u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : ui.badge(t.users.no, "warning"),
+        time(u.last),
+        ui.button({ label: t.data.open, size: "sm", variant: "ghost", icon: "chevron-right", iconOnly: true, href: `/_/users/${encodeURIComponent(u.id)}` }),
+      ]),
+      empty: ui.empty({ icon: "users", title: q ? t.data.noMatch : t.users.none, bare: true }),
+    });
+    const invites = roles.invites();
+    const inviteTable = invites.length
+      ? ui.card({
+          title: t.users.pending,
+          flush: true,
+          body: ui.table({
+            caption: t.users.pending,
+            columns: [{ label: t.email, primary: true }, { label: t.users.role }, { label: t.users.invitedBy }, { label: t.users.status }, { label: "", actions: true }],
+            rows: invites.map((i) => [
+              i.email,
+              ui.badge(roleLabel(i.role), "accent"),
+              html`${i.invitedBy} <span class="kb-muted">${when(i.invitedAt)}</span>`,
+              i.expired ? ui.badge(t.users.expired, "danger") : ui.badge(t.users.waiting, "warning"),
+              ui.form({
+                action: "/_/users/invites/cancel",
+                target: "users",
+                hidden: { email: i.email, role: i.role },
+                body: ui.button({ label: t.users.cancel, type: "submit", size: "sm", variant: "ghost", icon: "x", iconOnly: true }),
+              }),
+            ]),
+          }),
+        })
+      : "";
+    const filters = defs.length
+      ? ui.select({ label: t.users.role, name: "role", value: roleFilter, options: [{ value: "", label: t.users.allRoles }, ...defs.map((r) => ({ value: r.name, label: roleText(r.label, site.lang) || r.name }))] })
+      : undefined;
+    const href = (n: number) => `/_/users?${new URLSearchParams({ ...(q ? { q } : {}), ...(roleFilter ? { role: roleFilter } : {}), page: String(n) })}`;
+    return page(c, s, {
+      title: t.nav.users,
+      description: t.users.description,
+      // Giving a role, cancelling an invite, search and pages update the page in place (region "users").
+      main: ui.region(
+        "users",
+        html`${flash(c)}${!ok && defs.length ? reauthCard("/_/users") : ""}<div class="kb-settings">${invite}${inviteTable}</div>${ui.toolbar({ action: "/_/users", search: { name: "q", value: q, placeholder: t.users.search, label: t.users.search }, filters, target: "users" })}${table}${total > PER_PAGE ? ui.pagination({ page: pageNo, pages, total, perPage: PER_PAGE, href, target: "users" }) : ""}`,
+      ),
+    });
+  });
+
+  const needRoles = (): RoleStore => {
+    if (!d.roles) throw new HTTPException(404, { message: "This app has no user accounts" });
+    return d.roles;
+  };
+  const userById = (id: string): UserRow => {
+    const u = db.prepare(`${userSelect} WHERE u.id = ?`).get(id) as UserRow | undefined;
+    if (!u) throw new HTTPException(404, { message: "No such user" });
+    return u;
+  };
+
+  root.post("/_/users/invite", async (c) => {
+    const roles = needRoles();
+    const s = await fresh(c, "/_/users");
+    if (s instanceof Response) return s;
+    const f = await form(c);
+    d.limits.mail(c, s.email);
+    const result = roles.invite(f.email ?? "", f.role ?? "", s.email);
+    if (result === "badEmail" || result === "badRole" || result === "already") return back(c, "/_/users", { error: result });
+    const email = (f.email ?? "").trim().toLowerCase();
+    sa("superadmin", s.email, "role.invite", email, f.role);
+    if (result === "granted") sa("system", "system", "role.grant", email, f.role);
+    pool.send(email, t.mailRoleInvite(site.name, roleLabel(f.role!), d.config.baseUrl.replace(/\/+$/, "") + "/admin", result === "granted"));
+    return back(c, "/_/users", { done: result });
+  });
+
+  root.post("/_/users/invites/cancel", async (c) => {
+    const roles = needRoles();
+    const s = await d.requireSuperadmin(c);
+    const f = await form(c);
+    if (roles.cancelInvite(f.email ?? "", f.role ?? "")) sa("superadmin", s.email, "role.invite_cancel", f.email, f.role);
+    return back(c, "/_/users", { done: "cancelled" });
+  });
+
+  root.get("/_/users/:id", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const roles = needRoles();
+    const u = userById(c.req.param("id"));
+    const grants = roles.grantsOf(u.id);
+    const sessions = (db.prepare(`SELECT count(*) AS n FROM "session" WHERE userId = ? AND expiresAt > ?`).get(u.id, new Date().toISOString()) as { n: number }).n;
+    const hasPassword = db.prepare(`SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(u.id) !== undefined;
+    const base = `/_/users/${encodeURIComponent(u.id)}`;
+    const details = ui.card({
+      title: t.users.account,
+      body: ui.dl([
+        [t.email, u.email],
+        [t.users.name, u.name],
+        [t.users.verified, u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : html`${ui.badge(t.users.no, "warning")} <span class="kb-hint">${t.users.unverifiedText}</span>`],
+        [t.users.created, when(u.createdAt)],
+        [t.users.lastSignIn, when(u.last) || "—"],
+        [t.users.password, hasPassword ? t.users.yes : t.users.no],
+        [t.users.sessions, String(sessions)],
+        [t.users.status, u.disabled ? ui.badge(t.users.disabled, "danger") : ui.badge(t.users.active, "success")],
+      ]),
+    });
+    const roleCard = ui.card({
+      title: t.users.roles,
+      description: t.users.rolesText,
+      flush: true,
+      body: ui.table({
+        caption: t.users.roles,
+        columns: [{ label: t.users.role, primary: true }, { label: "", actions: true }],
+        rows: grants.map((r) => [
+          ui.badge(roleLabel(r), "accent"),
+          ui.form({
+            action: `${base}/revoke`,
+            target: "user",
+            hidden: { role: r },
+            body: ui.button({ label: t.users.revoke, type: "submit", size: "sm", variant: "danger-outline", confirm: { text: t.users.confirmRevoke(roleLabel(r), u.email), confirmLabel: t.users.revoke, danger: true } }),
+          }),
+        ]),
+        empty: ui.empty({ title: t.users.noRoles, text: t.users.noRolesText, bare: true }),
+      }),
+    });
+    const act = (path: string, label: string, text: string, variant: "secondary" | "danger" | "danger-outline", confirm?: string) =>
+      ui.card({
+        title: label,
+        description: text,
+        tone: variant === "secondary" ? undefined : "danger",
+        form: { method: "post", action: `${base}/${path}`, ...ui.partial("user") },
+        footer: { actions: ui.button({ label, type: "submit", size: "sm", variant, confirm: confirm ? { text: confirm, confirmLabel: label, danger: variant !== "secondary" } : undefined }) },
+      });
+    return page(c, s, {
+      title: u.name || u.email,
+      breadcrumbs: [{ label: t.nav.users, href: "/_/users" }, { label: u.email }],
+      width: "narrow",
+      main: ui.region(
+        "user",
+        html`${flash(c)}<div class="kb-settings">${details}${roleCard}${act("sessions/end", t.users.endSessions, t.users.endSessionsText, "secondary")}${
+          u.disabled ? act("enable", t.users.enable, t.users.enableText, "secondary") : act("disable", t.users.disable, t.users.disableText, "danger-outline", t.users.confirmDisable(u.email))
+        }${act("delete", t.users.delete, t.users.deleteText, "danger", t.users.confirmDelete(u.email))}</div>`,
+      ),
+    });
+  });
+
+  const userAction = (path: string, run: (u: UserRow, f: Record<string, string>) => string | null, action: string, done: string) =>
+    root.post(`/_/users/:id/${path}`, async (c) => {
+      needRoles();
+      const s = await d.requireSuperadmin(c);
+      const u = userById(c.req.param("id"));
+      const f = await form(c);
+      const detail = run(u, f);
+      sa("superadmin", s.email, action, u.email, detail);
+      return back(c, path === "delete" ? "/_/users" : `/_/users/${encodeURIComponent(u.id)}`, { done });
+    });
+  const endSessions = (id: string) => db.prepare(`DELETE FROM "session" WHERE userId = ?`).run(id);
+  const state = (id: string, disabled: boolean) =>
+    db
+      .prepare(`INSERT INTO _kamubase_user_state (user_id, disabled_at) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET disabled_at = excluded.disabled_at`)
+      .run(id, disabled ? new Date().toISOString() : null);
+  userAction("revoke", (u, f) => (needRoles().revoke(u.id, f.role ?? "") ? f.role! : null), "role.revoke", "revoked");
+  userAction("sessions/end", (u) => (endSessions(u.id), null), "user.sessions_end", "sessionsEnded");
+  userAction("disable", (u) => (state(u.id, true), endSessions(u.id), null), "user.disable", "disabled");
+  userAction("enable", (u) => (state(u.id, false), null), "user.enable", "enabled");
+  userAction("delete", (u) => (d.deleteUser(u.id), null), "user.delete", "userDeleted");
+
+  // ---------- SQL ----------
+
+  const sqlPage = (c: Context, s: SuperadminIdentity, sql: string, result?: Html) =>
+    page(c, s, {
+      title: t.nav.sql,
+      description: t.sql.description(SQL_MAX_ROWS, SQL_TIMEOUT_MS / 1000),
+      width: "full",
+      main: html`<form method="post" action="/_/sql" class="kb-form kb-sql-form">${ui.textarea({ label: t.sql.query, name: "sql", value: sql, rows: 6, full: true, hint: t.sql.hint(tables().map((x) => x.name)), attrs: { spellcheck: "false", class: "kb-mono" } })}<div class="kb-row">${ui.button({ label: t.sql.run, type: "submit", variant: "primary", icon: "code" })}${ui.button({ label: t.sql.csv, type: "submit", attrs: { name: "format", value: "csv" }, icon: "download" })}</div></form>${result ?? ""}`,
+    });
+  root.get("/_/sql", async (c) => sqlPage(c, await d.requireSuperadmin(c), c.req.query("sql") ?? ""));
+  // One query at a time per instance (R10): each runs in a process of its own until it answers or is killed.
+  let sqlRunning = false;
+  root.post("/_/sql", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const f = await form(c);
+    const sql = (f.sql ?? "").slice(0, 10_000);
+    if (sqlRunning) d.limits.refuse(SQL_TIMEOUT_MS / 1000);
+    sqlRunning = true;
+    let r: Awaited<ReturnType<typeof runReadOnlySql>>;
+    try {
+      r = await runReadOnlySql(d.config.dataDir, sql, d.hiddenTables);
+    } finally {
+      sqlRunning = false;
+    }
+    sa("superadmin", s.email, "sql.query", null, `${r.ok ? "ok" : "refused"} ${sql.replace(/\s+/g, " ").slice(0, 200)}`);
+    if (r.ok && f.format === "csv") {
+      return c.body(toCsv(r.columns, r.rows), 200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="query-${new Date().toISOString().slice(0, 10)}.csv"`,
+        "cache-control": "no-store",
+      });
+    }
+    const out = r.ok
+      ? html`<p class="kb-hint">${t.sql.result(r.rows.length, r.truncated, r.ms)}</p>${ui.table({
+          caption: t.sql.query,
+          columns: r.columns.map((x, i) => ({ label: x, primary: i === 0 })),
+          rows: r.rows.map((row) => row.map((v) => html`<span class="kb-mono">${shown(v, 200)}</span>`)),
+          empty: ui.empty({ title: t.sql.noRows, bare: true }),
+        })}`
+      : ui.alert({ tone: "danger", title: t.sql.refused, text: r.error, role: "alert" });
+    return sqlPage(c, s, sql, out);
+  });
+
+  // ---------- Audit ----------
+
+  const actorPool = (pool_: AuditPool, actor: string) =>
+    pool_ === "platform" ? t.actors.platform : pool_ === "system" ? t.actors.system : actor === "self" ? t.actors.self : actor;
+  const detailText = (detail: string) => detail.split(" ").map((w) => t.detailWords[w] ?? w).join(" ");
+  function auditTable(rows: ReturnType<Audit["recent"]>) {
+    return ui.table({
+      caption: t.nav.audit,
+      columns: [{ label: t.audit.when }, { label: t.audit.who, primary: true }, { label: t.audit.what }],
+      rows: rows.map((a) => [
+        time(a.at),
+        html`${actorPool(a.pool, a.actor)} ${a.pool === "users" && a.actor !== "self" ? ui.badge(t.audit.roleHolder, "neutral") : ""}`,
+        html`${d.auditLabels[a.action] ?? t.actions[a.action] ?? a.action}${a.target ? html` <strong>${a.target}</strong>` : ""}${a.detail ? html` <span class="kb-muted">${detailText(a.detail)}</span>` : ""}${a.via ? html` ${ui.badge(a.via, "accent")}` : ""}`,
+      ]),
+      empty: ui.empty({ title: t.audit.empty, bare: true }),
+    });
+  }
+  root.get("/_/audit", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const q = c.req.query();
+    const day = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const filter = { actor: (q.who ?? "").slice(0, 200) || undefined, action: q.what || undefined, from: day(q.from), to: day(q.to) };
+    const pageNo = Math.max(1, Number(q.page) || 1);
+    const { total, rows } = audit.query(filter, PER_PAGE, (pageNo - 1) * PER_PAGE);
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    const actions = audit.actions();
+    const filters = html`${ui.select({ label: t.audit.what, name: "what", value: filter.action ?? "", options: [{ value: "", label: t.audit.allActions }, ...actions.map((a) => ({ value: a, label: d.auditLabels[a] ?? t.actions[a] ?? a }))] })}${ui.input({ label: t.audit.from, name: "from", type: "date", value: filter.from ?? "" })}${ui.input({ label: t.audit.to, name: "to", type: "date", value: filter.to ?? "" })}${ui.button({ label: t.audit.apply, type: "submit", size: "sm" })}`;
+    const href = (n: number) => `/_/audit?${new URLSearchParams(Object.fromEntries(Object.entries({ ...q, page: String(n) }).filter(([, v]) => v)))}`;
+    return page(c, s, {
+      title: t.nav.audit,
+      description: t.audit.description,
+      width: "full",
+      main: html`${ui.toolbar({ action: "/_/audit", search: { name: "who", value: filter.actor ?? "", placeholder: t.audit.who, label: t.audit.who }, filters })}${auditTable(rows)}${total > PER_PAGE ? ui.pagination({ page: pageNo, pages, total, perPage: PER_PAGE, href }) : ""}`,
+    });
+  });
+
+  // ---------- Usage ----------
+
+  root.get("/_/usage", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const days = usage.daily(30);
+    const from = days[0]!.day;
+    const series = d.usageSeries.map((x) => ({ label: x.label, data: new Map(x.perDay(from).map((r) => [r.day, r.n])) }));
+    const sum = (k: (typeof METRICS)[number]) => days.reduce((a, x) => a + x.metrics[k], 0);
+    const peakActive = Math.max(...days.map((x) => x.active));
+    const dbBytes = fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
+    const files = await d.files.list().catch(() => null);
+    const stats = ui.stats([
+      { label: t.usage.requests30, value: String(sum("requests")) },
+      { label: t.usage.errors30, value: String(sum("errors")), tone: sum("errors") ? ("danger" as const) : ("neutral" as const) },
+      { label: t.usage.signUps30, value: String(sum("sign_ups")) },
+      { label: t.usage.peakActive, value: String(peakActive) },
+      { label: t.usage.storage, value: bytes(dbBytes + (files?.reduce((a, f) => a + f.size, 0) ?? 0)), delta: t.usage.storageSplit(bytes(dbBytes), files ? bytes(files.reduce((a, f) => a + f.size, 0)) : "?") },
+    ]);
+    const maxReq = Math.max(1, ...days.map((x) => x.metrics.requests));
+    const table = ui.table({
+      caption: t.usage.perDay,
+      columns: [
+        { label: t.usage.day, primary: true },
+        { label: t.usage.requests, numeric: true },
+        { label: "" },
+        { label: t.usage.errors, numeric: true },
+        { label: t.usage.slow, numeric: true },
+        { label: t.usage.signUps, numeric: true },
+        { label: t.usage.signIns, numeric: true },
+        { label: t.usage.active, numeric: true },
+        ...series.map((x) => ({ label: x.label, numeric: true })),
+      ],
+      rows: [...days].reverse().map((x) => [
+        html`<time datetime="${x.day}">${dayFmt.format(new Date(`${x.day}T12:00:00Z`))}</time>`,
+        String(x.metrics.requests),
+        html`<progress class="kb-usage-bar" value="${x.metrics.requests}" max="${maxReq}" aria-label="${t.usage.requests}"></progress>`,
+        x.metrics.errors ? ui.badge(String(x.metrics.errors), "danger") : "0",
+        String(x.metrics.slow),
+        String(x.metrics.sign_ups),
+        String(x.metrics.sign_ins),
+        String(x.active),
+        ...series.map((sr) => String(sr.data.get(x.day) ?? 0)),
+      ]),
+    });
+    return page(c, s, { title: t.nav.usage, description: t.usage.description, width: "full", main: html`${stats}${ui.card({ flush: true, body: table })}<p class="kb-hint">${t.usage.retention}</p>` });
+  });
+
+  // ---------- Logs ----------
+
+  function logTable(rows: ReturnType<Usage["recentRequests"]>) {
+    return ui.table({
+      caption: t.nav.logs,
+      columns: [{ label: t.audit.when }, { label: t.logs.request, primary: true }, { label: t.logs.status, numeric: true }, { label: t.logs.ms, numeric: true }, { label: t.logs.error }],
+      rows: rows.map((r) => [
+        time(r.at),
+        html`<span class="kb-mono">${r.method} ${r.path}</span>`,
+        ui.badge(String(r.status), r.status >= 500 ? "danger" : r.status >= 400 ? "warning" : "neutral"),
+        String(r.ms),
+        r.error ? html`<span class="kb-mono">${r.error}</span>` : "",
+      ]),
+      empty: ui.empty({ icon: "check-circle", title: t.logs.empty, bare: true }),
+    });
+  }
+  root.get("/_/logs", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const only = c.req.query("only") === "errors";
+    const tabs = ui.tabs(
+      [
+        { label: t.logs.all, href: "/_/logs", current: !only },
+        { label: t.logs.errors, href: "/_/logs?only=errors", current: only },
+      ],
+      t.nav.logs,
+    );
+    return page(c, s, { title: t.nav.logs, description: t.logs.description, width: "full", main: html`${tabs}${logTable(usage.recentRequests(200, only))}` });
+  });
+
+  // ---------- Files ----------
+
+  root.get("/_/files", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    let list: FileEntry[] | null = null;
+    let problem = "";
+    try {
+      list = await d.files.list();
+    } catch (err) {
+      problem = (err as Error).message;
+    }
+    const total = list?.reduce((a, f) => a + f.size, 0) ?? 0;
+    const table = list
+      ? ui.table({
+          caption: t.nav.files,
+          columns: [{ label: t.files.key, primary: true }, { label: t.files.size, numeric: true }, { label: t.files.modified }, { label: "", actions: true }],
+          rows: list.map((f) => [
+            html`<span class="kb-mono">${f.key}</span>`,
+            bytes(f.size),
+            time(f.modified),
+            html`<form method="post" action="/_/files/delete"><input type="hidden" name="key" value="${f.key}">${ui.button({ label: t.files.delete, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, confirm: { text: t.files.confirmDelete(f.key), confirmLabel: t.files.delete, danger: true } })}</form>`,
+          ]),
+          empty: ui.empty({ icon: "file", title: t.files.empty, bare: true }),
+        })
+      : ui.alert({ tone: "danger", text: problem, role: "alert" });
+    return page(c, s, { title: t.nav.files, description: t.files.description(d.files.where, list?.length ?? 0, bytes(total)), width: "full", main: html`${flash(c)}${table}` });
+  });
+  root.post("/_/files/delete", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const key = (await form(c)).key ?? "";
+    await d.files.delete(key);
+    sa("superadmin", s.email, "file.delete", key);
+    return back(c, "/_/files", { done: "fileDeleted" });
+  });
+
+  // ---------- Scheduled jobs ----------
+
+  const cronTone = (status: CronStatus) => (status === "ok" ? "success" : status === "running" ? "accent" : status === "interrupted" ? "warning" : "danger");
+  const cronTitle = (title: unknown, name: string): string =>
+    typeof title === "string" ? title : title && typeof title === "object" ? ((title as Record<string, string>)[site.lang] ?? (title as Record<string, string>).en ?? name) : name;
+  const seconds = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const runButton = (name: string) =>
+    html`<form method="post" action="/_/cron/${name}/run">${ui.button({ label: t.cron.runNow, type: "submit", size: "sm", icon: "clock", confirm: { text: t.cron.confirmRun(name), confirmLabel: t.cron.runNow } })}</form>`;
+  root.get("/_/cron", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const jobs = d.cron.jobs();
+    const table = ui.table({
+      caption: t.nav.cron,
+      columns: [{ label: t.cron.job, primary: true }, { label: t.cron.schedule }, { label: t.cron.next }, { label: t.cron.last }, { label: "", actions: true }],
+      rows: jobs.map((j) => [
+        html`<a href="/_/cron/${j.name}">${cronTitle(j.title, j.name)}</a> <span class="kb-mono">${j.name}</span>`,
+        describeSchedule(j.schedule, site.lang),
+        j.nextDue === null ? "" : time(new Date(j.nextDue).toISOString()),
+        j.running
+          ? ui.badge(t.cron.status.running!, "accent")
+          : j.last
+            ? html`${ui.badge(t.cron.status[j.last.status] ?? j.last.status, cronTone(j.last.status))} ${time(j.last.startedAt)}`
+            : t.cron.never,
+        runButton(j.name),
+      ]),
+      empty: ui.empty({ icon: "clock", title: t.cron.empty, bare: true }),
+    });
+    return page(c, s, { title: t.nav.cron, description: t.cron.description, width: "full", main: html`${flash(c)}${table}` });
+  });
+  root.get("/_/cron/:name", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const job = d.cron.jobs().find((j) => j.name === c.req.param("name"));
+    if (!job) throw new HTTPException(404, { message: "No such job" });
+    const runs = d.cron.history(job.name);
+    const facts = ui.dl([
+      [t.cron.schedule, describeSchedule(job.schedule, site.lang)],
+      [t.cron.next, job.nextDue === null ? "" : time(new Date(job.nextDue).toISOString())],
+      [t.cron.limit, t.cron.timeout(job.timeoutSeconds)],
+    ]);
+    const table = ui.table({
+      caption: t.cron.history,
+      columns: [{ label: t.cron.started, primary: true }, { label: t.cron.result }, { label: t.cron.duration, numeric: true }, { label: t.cron.error }],
+      rows: runs.map((r) => [
+        html`${time(r.startedAt)} <span class="kb-muted">${t.cron.trigger[r.trigger] ?? r.trigger}</span>`,
+        ui.badge(t.cron.status[r.status] ?? r.status, cronTone(r.status)),
+        seconds(r.durationMs),
+        r.error ? html`<span class="kb-mono">${r.error}</span>` : "",
+      ]),
+      empty: ui.empty({ icon: "clock", title: t.cron.historyEmpty, bare: true }),
+    });
+    return page(c, s, {
+      title: cronTitle(job.title, job.name),
+      description: job.name,
+      breadcrumbs: [{ label: t.nav.cron, href: "/_/cron" }, { label: job.name }],
+      actions: runButton(job.name),
+      width: "full",
+      main: html`${flash(c)}${ui.card({ body: facts })}${table}`,
+    });
+  });
+  root.post("/_/cron/:name/run", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const name = c.req.param("name");
+    const started = d.cron.runNow(name);
+    if (started === "unknown") throw new HTTPException(404, { message: "No such job" });
+    if (started === "running") return back(c, `/_/cron/${name}`, { error: "cronRunning" });
+    sa("superadmin", s.email, "cron.run", name);
+    return back(c, `/_/cron/${name}`, { done: "cronStarted" });
+  });
+
+  // ---------- Backups and exports ----------
+
+  const allExports = (): DataExport[] => [
+    ...d.exports,
+    {
+      id: "audit",
+      label: t.backup.auditLabel,
+      description: t.backup.auditText,
+      columns: ["at", "pool", "actor", "action", "target", "detail", "via"],
+      rows: () => audit.recent(20_000).map((a) => [a.at, a.pool, a.actor, a.action, a.target, a.detail, a.via]),
+    },
+  ];
+  root.get("/_/backup", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const ok = isFresh(s);
+    const snapshot = ui.card({
+      title: t.backup.snapshot,
+      description: t.backup.snapshotText,
+      // A POST (so only this instance's own page can ask for one); the answer is an attachment, so the page stays.
+      form: { method: "post", action: "/_/backup/snapshot" },
+      footer: {
+        text: html`<span class="kb-mono">app.db</span> · ${bytes(fileSize(join(d.config.dataDir, "app.db")))}`,
+        actions: ui.button({ label: t.backup.download, icon: "download", size: "sm", variant: "primary", type: "submit", disabled: !ok }),
+      },
+    });
+    const exports = allExports().map((e) =>
+      ui.card({
+        title: e.label,
+        description: e.description,
+        footer: { text: html`<span class="kb-mono">${e.id}.csv</span>`, actions: ui.button({ label: t.backup.csv, icon: "download", size: "sm", href: `/_/export/${e.id}.csv`, attrs: { download: true } }) },
+      }),
+    );
+    return page(c, s, {
+      title: t.nav.backup,
+      description: t.backup.description,
+      width: "narrow",
+      main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup")}<div class="kb-settings">${snapshot}<h2 class="kb-section-title">${t.backup.exports}</h2>${exports}</div>`,
+    });
+  });
+
+  // One snapshot at a time per instance: each is a full copy of the database on the volume until it is sent.
+  let snapshotting = false;
+  root.post("/_/backup/snapshot", async (c) => {
+    const s = await fresh(c, "/_/backup");
+    if (s instanceof Response) return s;
+    if (snapshotting) d.limits.refuse(60);
+    snapshotting = true;
+    // VACUUM INTO writes a consistent copy while the app keeps running. The
+    // copy then loses what is a live credential rather than data: sessions
+    // and pending sign-in links of both pools (with two-step sign-in's
+    // challenges and passed marks), agents' access and refresh tokens and
+    // client secrets (approvals stay), and the OAuth tokens of any linked
+    // account. Password hashes stay (they are the accounts), and so do the
+    // superadmins' TOTP secrets and backup codes, which the two-factor plugin
+    // keeps encrypted with a key from the auth secret: that is on the volume
+    // or in env, never in the database, so in the copy they are unusable.
+    // Secrets are not in the database at all (they are env, see secrets.ts).
+    const file = join(d.config.dataDir, `.snapshot-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+    try {
+      db.prepare("VACUUM INTO ?").run(file);
+      const copy = new DatabaseSync(file);
+      try {
+        const has = (table: string) => copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+        // Agents' tokens too (stored hashed, but live): a restored copy makes every agent connect again.
+        for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, "oauthAccessToken", "oauthRefreshToken", "oauthClientAssertion"]) {
+          if (has(table)) copy.exec(`DELETE FROM "${table}"`);
+        }
+        if (has("oauthClient")) copy.exec(`UPDATE "oauthClient" SET "clientSecret" = NULL`);
+        for (const table of ["account", SUPERADMIN_TABLES.account]) {
+          if (!has(table)) continue;
+          const columns = new Set((copy.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name));
+          const tokens = ["accessToken", "refreshToken", "idToken"].filter((x) => columns.has(x));
+          if (tokens.length) copy.exec(`UPDATE "${table}" SET ${tokens.map((x) => `"${x}" = NULL`).join(", ")}`);
+        }
+        copy.exec("VACUUM");
+      } finally {
+        copy.close();
+      }
+      // Streamed from the file, which is unlinked as soon as it is open: nothing is held in memory, nothing stays on the volume.
+      const size = statSync(file).size;
+      const stream = createReadStream(file);
+      await once(stream, "open");
+      await unlink(file);
+      stream.once("close", () => {
+        snapshotting = false;
+      });
+      sa("superadmin", s.email, "backup.download", null, bytes(size));
+      return new Response(Readable.toWeb(stream) as ReadableStream, {
+        status: 200,
+        headers: {
+          "content-type": "application/vnd.sqlite3",
+          "content-length": String(size),
+          "content-disposition": `attachment; filename="${site.name.replace(/[^\w.-]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.db"`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } catch (err) {
+      snapshotting = false;
+      throw err;
+    } finally {
+      await unlink(file).catch(() => {});
+    }
+  });
+
+  root.get("/_/export/:file", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const id = c.req.param("file").replace(/\.csv$/, "");
+    const dataset = allExports().find((e) => e.id === id);
+    if (!dataset) throw new HTTPException(404, { message: "No such export" });
+    // Written to a file in pieces, in one go (no statement stays open across
+    // requests), then streamed from it and unlinked as soon as it is open:
+    // only a piece of the export is ever in memory, never the whole.
+    const file = join(d.config.dataDir, `.export-${Date.now()}-${randomToken(8, "hex")}.csv`);
+    const fd = openSync(file, "wx", 0o600);
+    try {
+      try {
+        for (const chunk of csvChunks(dataset.columns, dataset.rows())) writeSync(fd, chunk);
+      } finally {
+        closeSync(fd);
+      }
+      const size = statSync(file).size;
+      const stream = createReadStream(file);
+      await once(stream, "open");
+      sa("superadmin", s.email, "data.export", id);
+      return new Response(Readable.toWeb(stream) as ReadableStream, {
+        status: 200,
+        headers: {
+          "content-type": "text/csv; charset=utf-8",
+          "content-length": String(size),
+          "content-disposition": `attachment; filename="${id}-${new Date().toISOString().slice(0, 10)}.csv"`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    } finally {
+      await unlink(file).catch(() => {});
+    }
+  });
+
+  // ---------- Settings ----------
+
+  root.get("/_/settings", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const ok = isFresh(s);
+    const settings = ui.card({
+      title: t.settings.site,
+      description: t.settings.siteText,
+      flush: true,
+      body: ui.table({
+        caption: t.settings.site,
+        columns: [{ label: t.settings.name, primary: true }, { label: t.settings.value }, { label: t.settings.source }],
+        rows: d.settings().map((x) => [html`<span class="kb-mono">${x.name}</span>`, x.value || html`<span class="kb-muted">—</span>`, html`<span class="kb-mono kb-muted">${x.source}</span>`]),
+      }),
+    });
+    const secrets = d.secretNames();
+    const secretCard = ui.card({
+      title: t.settings.secrets,
+      description: t.settings.secretsText,
+      flush: true,
+      body: ui.table({
+        caption: t.settings.secrets,
+        columns: [{ label: t.settings.name, primary: true }, { label: t.settings.envVariable }],
+        rows: secrets.map((name) => [html`<span class="kb-mono">${name}</span>`, html`<span class="kb-mono kb-muted">${secretEnvName(name)}</span>`]),
+        empty: ui.empty({ title: t.settings.noSecrets, bare: true }),
+      }),
+    });
+    const members = pool.members();
+    const withTwoFactor = pool.twoFactor.enabledEmails();
+    // Another superadmin's two-step sign-in can be turned off here (lost phone and backup codes); one's own on the account page.
+    const resetButton = (email: string) =>
+      withTwoFactor.has(email) && email !== s.email
+        ? html`<form method="post" action="/_/settings/superadmins/two-factor-reset"><input type="hidden" name="email" value="${email}">${ui.button({ label: tf.reset, type: "submit", size: "sm", variant: "ghost", icon: "lock", iconOnly: true, disabled: !ok, confirm: { text: tf.confirmReset(email), confirmLabel: tf.reset, danger: true } })}</form>`
+        : "";
+    const memberTable = ui.table({
+      caption: t.settings.superadmins,
+      columns: [{ label: t.users.person, primary: true }, { label: t.users.status }, { label: tf.column }, { label: "", actions: true }],
+      rows: members.map((m) => [
+        html`<span class="kb-cell-user">${ui.avatar({ name: m.name || m.email, size: "sm" })}<span><span class="kb-cell-title">${m.name || m.email}</span><span class="kb-cell-sub">${m.email}</span></span></span>`,
+        m.status === "joined" ? ui.badge(t.users.active, "success") : m.status === "invited" ? ui.badge(t.users.waiting, "warning") : ui.badge(t.users.expired, "danger"),
+        withTwoFactor.has(m.email) ? ui.badge(tf.on, "success") : ui.badge(tf.off, "neutral"),
+        html`<span class="kb-row-actions">${resetButton(m.email)}${
+          m.source === "env"
+            ? html`<span class="kb-muted">${t.settings.platform}</span>`
+            : html`<form method="post" action="/_/settings/superadmins/remove"><input type="hidden" name="email" value="${m.email}">${ui.button({ label: t.settings.remove, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, disabled: !ok, confirm: { text: t.settings.confirmRemove(m.email), confirmLabel: t.settings.remove, danger: true } })}</form>`
+        }</span>`,
+      ]),
+    });
+    const recommend = withTwoFactor.has(s.email)
+      ? ""
+      : ui.alert({ tone: "warning", icon: "lock", title: tf.title, text: tf.recommend, actions: ui.button({ label: tf.recommendLink, href: "/_/account#two-factor", size: "sm" }) });
+    const superadmins = ui.card({
+      title: t.settings.superadmins,
+      description: t.settings.superadminsText,
+      form: { method: "post", action: "/_/settings/superadmins/add" },
+      body: html`${memberTable}<div class="kb-form-grid">${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "off", required: true, disabled: !ok })}</div>`,
+      footer: { actions: ui.button({ label: t.settings.add, type: "submit", size: "sm", variant: "primary", icon: "plus", disabled: !ok }) },
+    });
+    const migrations = ui.card({
+      title: t.settings.migrations,
+      description: t.settings.migrationsText,
+      flush: true,
+      body: ui.table({
+        caption: t.settings.migrations,
+        columns: [{ label: t.settings.file, primary: true }, { label: t.settings.applied }],
+        rows: listMigrations(db).map((m) => [html`<span class="kb-mono">${m.name}</span>`, when(m.applied_at)]),
+        empty: ui.empty({ title: "—", bare: true }),
+      }),
+    });
+    const servers = d.mailServers.list();
+    const ms = t.mailServers;
+    const mailServers = servers.length
+      ? ui.card({
+          title: ms.title,
+          description: ms.text,
+          flush: true,
+          body: ui.table({
+            caption: ms.title,
+            columns: [{ label: ms.secret, primary: true }, { label: ms.server }, { label: ms.user }, { label: ms.state }, { label: "", actions: true }],
+            rows: servers.map((r) => [
+              html`<span class="kb-mono">${r.secret}</span>`,
+              html`<span class="kb-mono">${r.host}:${String(r.port)}</span>`,
+              html`<span class="kb-mono">${r.username}</span>`,
+              r.state === "confirmed" ? ui.badge(ms.confirmed(r.by), "success") : ui.badge(ms.waiting, "warning"),
+              r.state === "requested"
+                ? html`<form method="post" action="/_/settings/mail-server/confirm"><input type="hidden" name="secret" value="${r.secret}"><input type="hidden" name="host" value="${r.host}"><input type="hidden" name="port" value="${String(r.port)}"><input type="hidden" name="username" value="${r.username}">${ui.button({ label: ms.confirm, type: "submit", size: "sm", disabled: !ok, confirm: { text: ms.confirmQuestion(r.secret, `${r.host}:${r.port}`, r.username), confirmLabel: ms.confirm } })}</form>`
+                : "",
+            ]),
+          }),
+        })
+      : "";
+    const mailTest = ui.card({
+      title: t.settings.mailTest,
+      description: t.settings.mailTestText(s.email),
+      form: { method: "post", action: "/_/settings/test-mail" },
+      footer: { actions: ui.button({ label: t.settings.sendTest, type: "submit", size: "sm", icon: "mail" }) },
+    });
+    return page(c, s, {
+      title: t.nav.settings,
+      description: t.settings.description,
+      main: html`${flash(c)}${ok ? "" : reauthCard("/_/settings")}<div class="kb-settings">${recommend}${settings}${secretCard}${superadmins}${mailServers}${migrations}${mailTest}</div>`,
+    });
+  });
+
+  root.post("/_/settings/superadmins/add", async (c) => {
+    const s = await fresh(c, "/_/settings");
+    if (s instanceof Response) return s;
+    const email = (await form(c)).email;
+    d.limits.mail(c, s.email);
+    const error = pool.add(s.email, email);
+    return back(c, "/_/settings", error ? { error } : { done: "added" });
+  });
+  root.post("/_/settings/superadmins/remove", async (c) => {
+    const s = await fresh(c, "/_/settings");
+    if (s instanceof Response) return s;
+    const error = pool.remove(s.email, (await form(c)).email);
+    return back(c, "/_/settings", error ? { error } : { done: "removed" });
+  });
+  root.post("/_/settings/superadmins/two-factor-reset", async (c) => {
+    const s = await fresh(c, "/_/settings");
+    if (s instanceof Response) return s;
+    const email = ((await form(c)).email ?? "").trim().toLowerCase();
+    if (email === s.email) return back(c, "/_/settings", { error: "twoFactorSelf" });
+    if (!pool.member(email)) return back(c, "/_/settings", { error: "notMember" });
+    if (!pool.twoFactor.reset(email)) return back(c, "/_/settings", { error: "twoFactorNone" });
+    sa("superadmin", s.email, "superadmin.two_factor_reset", email);
+    pool.send(email, t.mailTwoFactor(site.name, "reset", s.email, pool.doorUrl));
+    return back(c, "/_/settings", { done: "twoFactorReset" });
+  });
+  // A mail secret's server: only the one an app asked for (shown on the page), with a fresh sign-in, audited.
+  root.post("/_/settings/mail-server/confirm", async (c) => {
+    const s = await fresh(c, "/_/settings");
+    if (s instanceof Response) return s;
+    const input = await form(c);
+    const server = { host: input.host ?? "", port: Number(input.port), username: input.username ?? "" };
+    if (!input.secret || !Number.isInteger(server.port) || !d.mailServers.confirm(input.secret, server, s.email)) return back(c, "/_/settings", { error: "mailServer" });
+    sa("superadmin", s.email, "mail.server_confirm", input.secret, `${server.host}:${server.port} ${server.username}`);
+    return back(c, "/_/settings", { done: "mailServer" });
+  });
+  root.post("/_/settings/test-mail", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    d.limits.mail(c, s.email);
+    const r = await d.sendEmail({ to: s.email, ...t.mailTest(site.name) });
+    sa("superadmin", s.email, "mail.test", null, r.status);
+    return back(c, "/_/settings", { done: r.status === "suppressed" ? "mailSuppressed" : r.status === "logged" ? "mailLogged" : "mailQueued" });
+  });
+
+  // ---------- The instance, for an agent ----------
+
+  root.get("/_/api/describe", async (c) => {
+    await d.requireSuperadmin(c);
+    const roleDefs = d.roles?.definitions() ?? [];
+    return c.json({
+      principle: "The control plane looks and operates; what the app is lives in its repo (migrations, routes). Change code, not this.",
+      instance: { url: d.config.baseUrl, version: d.version, instanceId: d.config.instanceId || null, site: site.name, language: site.lang },
+      tables: tables().map((x) => ({
+        name: x.name,
+        rows: rowCount(x.name),
+        editable: x.editable,
+        definedIn: definedIn(x.name) || null,
+        columns: x.columns.map((col) => ({ ...col, definedIn: definedIn(x.name, col.name) || null })),
+        foreignKeys: fks(x.name),
+      })),
+      hiddenTables: {
+        rule: "Tables starting with _ or sqlite_, and the auth tables of both pools, are hidden from the data browser and unreadable from the SQL box.",
+        names: (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name).filter((n) => !tables().some((x) => x.name === n)),
+      },
+      userPool: d.roles !== null,
+      roles: roleDefs.map((r) => ({ name: r.name, label: roleText(r.label, site.lang), description: roleText(r.description, site.lang) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length })),
+      places: d.places(),
+      routes: d.routes(),
+      settings: d.settings().map((x) => ({ name: x.name, set: x.value !== "", source: x.source })),
+      secrets: d.secretNames(),
+      exports: allExports().map((e) => ({ id: e.id, label: e.label, columns: e.columns })),
+      cron: d.cron.jobs().map((j) => ({
+        name: j.name,
+        schedule: j.schedule,
+        timeoutSeconds: j.timeoutSeconds,
+        next: j.nextDue === null ? null : new Date(j.nextDue).toISOString(),
+        last: j.last && { status: j.last.status, startedAt: j.last.startedAt, durationMs: j.last.durationMs },
+      })),
+      migrations: listMigrations(db),
+    });
+  });
+}

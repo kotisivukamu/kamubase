@@ -1,0 +1,50 @@
+# An example for running this app by hand on Fly.io; a hosting platform that
+# creates instances through an API does not read this file. One app per
+# instance, on its own private network:
+#   fly apps create <app-name> --org <your-org> --network <app-name>
+#   fly deploy . --config templates/news/fly.toml --dockerfile Dockerfile --build-arg APP=@kamubase/newsletter --ha=false
+# Secrets (KAMUBASE_MAIL_TOKEN, bucket keys) are never in
+# this file: the platform sets them on the app as env KB_SECRET_<NAME>
+# (e.g. KB_SECRET_KAMUBASE_MAIL_TOKEN) and restarts the machine.
+app = "<app-name>"
+primary_region = "fra"
+
+[env]
+  # The only hostname the instance answers on; the fly.dev address is refused.
+  # Every unsubscribe and confirmation link points here, so keep it stable.
+  KAMUBASE_URL = "https://<hostname>"
+  KAMUBASE_INSTANCE_ID = "<app-name>"
+  # The customer site(s) the subscribe form is on, comma separated.
+  KAMUBASE_TRUSTED_ORIGINS = "https://<site-hostname>"
+  # The front door at / (KAMUBASE_SITE_*, the same for every app); optional:
+  # KAMUBASE_SITE_INTRO, KAMUBASE_SITE_LOGO_URL, KAMUBASE_SITE_ACCENT.
+  KAMUBASE_SITE_LANG = "fi"
+  KAMUBASE_SITE_NAME = "<site name>"
+
+# SQLite lives here. One volume means exactly one machine.
+[mounts]
+  source = "data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # A campaign is sent by the machine itself, in the background, with no
+  # request coming in; Fly's proxy would stop an idle machine mid-send (the
+  # send would then continue only at the next request). So it keeps running.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  max_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "3s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

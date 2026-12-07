@@ -1,0 +1,1453 @@
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+import type { Server as HttpServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import type { DatabaseSync } from "node:sqlite";
+import { serve, type ServerType } from "@hono/node-server";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError, isAPIError } from "better-auth/api";
+import { getSchema } from "better-auth/db";
+import { getMigrations } from "better-auth/db/migration";
+import { magicLink } from "better-auth/plugins";
+import { oauthProvider } from "@better-auth/oauth-provider";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
+import { type AreaPlace, areaTexts, mountAppArea } from "./apparea.ts";
+import { loadAssets } from "./assets.ts";
+import { defaultName, endpointsOf, listed, recordSurface, refuseName, SUPERADMIN_AUTH_OPEN, USER_AUTH_OPEN } from "./authsurface.ts";
+import { createAudit } from "./audit.ts";
+import { type CronClock, type CronDefinition, type CronRun, createCron, CRON_SHUTDOWN_GRACE_MS, CRON_TICK_PATH } from "./cron.ts";
+import { type Config, loadConfig, serverLimits } from "./config.ts";
+import { CP, cpNav, mountControlPlane, safeNext, type SettingSource, type UsageSeries } from "./controlplane.ts";
+import { cpTexts } from "./cptext.ts";
+import { type DataExport, deleteUser, mountDataPages, type SetupStep, type UserDeleteHook } from "./datapages.ts";
+import { backupHealth } from "./backup.ts";
+import { openDatabase, runMigrations, schemaSources, volumeAuthSecret } from "./db.ts";
+import { createMailServers } from "./mailservers.ts";
+import { CSRF_FIELD, CSRF_HEADER, csrfTokens, withCsrf } from "./csrf.ts";
+import { createOwnMailer, type OwnMailer, type TransportSettings } from "./outbound.ts";
+import type { Sender } from "./mime.ts";
+import { createMailer, type MailEvents, type SendEmail, type SendEmailBatch, type SendEmailOverride } from "./email.ts";
+import { type Env, readEnv } from "./env.ts";
+import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
+import { iconIco, iconPng, iconSvg } from "./icons.ts";
+import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellUser } from "./layout.ts";
+import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
+import { migrateToRolesV2 } from "./migrate.ts";
+import { clientKey, createLimitStore, LIBRARY_LIMITS, type LimitResult, type LimitRule, networkKey, normalizeKey } from "./ratelimit.ts";
+import type { User } from "./pools.ts";
+import { createRoleStore, ensureRoleTables, type RoleDefinition, type Roles, type RoleStore, validateRoles } from "./roles.ts";
+import { dropLegacySecretsTable, type Secrets, secretsFromEnv } from "./secrets.ts";
+import { loadSite, type Site, type SiteLang, themeCss } from "./site.ts";
+import { createLocalStorage, createS3Storage, type Storage } from "./storage.ts";
+import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
+import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
+import { createUi, type Ui } from "./ui.ts";
+import { type Agents, agentOAuthOptions, agentOf, MCP_BODY_LIMIT, mountAgents, type ToolDefinition } from "./mcp.ts";
+import { createUsage } from "./usage.ts";
+
+export { HTTPException } from "hono/http-exception";
+export type { Context } from "hono";
+export type { DatabaseSync } from "node:sqlite";
+export type { BackupConfig, Config, S3Config, ServerLimits } from "./config.ts";
+export type { BackupHealth } from "./backup.ts";
+export { serverLimits, UPLOAD_FLOOR_BYTES_PER_SECOND } from "./config.ts";
+export type { EmailMessage, MailEvent, MailEvents, SendEmail, SendEmailBatch, SendEmailOverride, SendResult } from "./email.ts";
+export { buildMessage, isMailAddress, type OutgoingMail, type Sender } from "./mime.ts";
+export { type DeliveryResult, dotStuff, isPrivateAddress, MailTransportError, openSmtp, resolveMailHost, type SendHooks, SMTP_PORTS, type SmtpConnection, type SmtpOptions, type SmtpSettings } from "./smtp.ts";
+export { MAIL_SECRETS, MailServerNotConfirmedError, type MailSession, type OwnMailer, signAwsRequest, type TransportSettings, transportProblem } from "./outbound.ts";
+export {
+  checkSenderDomain,
+  COMMON_DKIM_SELECTORS,
+  confirmSnsSubscription,
+  type SenderDomainCheck,
+  sesFeedbackEvents,
+  SNS_CERT_FETCHES_PER_HOUR,
+  SNS_MAX_AGE_SECONDS,
+  type SnsMessage,
+  snsStringToSign,
+  verifySnsMessage,
+} from "./feedback.ts";
+export { csvChunks, type DataExport, type SetupStep, toCsv, type UserDeleteHook } from "./datapages.ts";
+export type { UsageSeries } from "./controlplane.ts";
+export { AGENT_SCOPES, type AgentScope, agentOf, checkToolInput, LEGACY_VERSIONS, type Localized, MCP_BODY_LIMIT, MODERN_VERSIONS, type ToolContext, type ToolDefinition, type ToolField, type ToolInput } from "./mcp.ts";
+export { iconLinks } from "./icons.ts";
+export {
+  CRON_DEFAULT_TIMEOUT_SECONDS,
+  CRON_HISTORY,
+  CRON_MAX_TIMEOUT_SECONDS,
+  CRON_SHUTDOWN_GRACE_MS,
+  CRON_TICK_PATH,
+  type CronClock,
+  type CronLog,
+  type CronRun,
+  type CronRunRow,
+  type CronStatus,
+  type CronTrigger,
+} from "./cron.ts";
+export { CRON_MAX_INTERVAL_MINUTES, CRON_MIN_INTERVAL_MINUTES, type CronSchedule, describeSchedule, nextDue, parseSchedule, type Schedule, type Weekday } from "./schedule.ts";
+export type { RoleDefinition, RoleHolder, Roles } from "./roles.ts";
+export type { Superadmin, User } from "./pools.ts";
+export { SUPERADMIN_FRESH_SECONDS, SUPERADMIN_SESSION_SECONDS } from "./superadmin.ts";
+export type { Secrets } from "./secrets.ts";
+export type { DownloadUrlOptions, FileEntry, Storage, UploadUrlOptions } from "./storage.ts";
+export { type Assets, loadAssets } from "./assets.ts";
+export { randomToken, sha256Hex, verifyHmacSha256Hex } from "./crypto.ts";
+export { type Env, readEnv } from "./env.ts";
+export type { Place } from "./frontdoor.ts";
+export { type Attrs, attrs, type Content, cx, Html, html, ICON_NAMES, icon, type IconName, raw, render } from "./html.ts";
+export type { AppPageOptions, CspAllow, NavItem, PageOptions } from "./layout.ts";
+export {
+  type ButtonOptions,
+  type ButtonVariant,
+  type CardOptions,
+  type Column,
+  type Crumb,
+  createUi,
+  type FormOptions,
+  type MenuItem,
+  type Tab,
+  type TableOptions,
+  type Target,
+  type Tone,
+  type Ui,
+} from "./ui.ts";
+export { escapeHtml, loadSite, type Site, type SiteLang, siteImageOrigins, themeCss } from "./site.ts";
+export { isSpeculative, PARTIAL_HEADER, partialTargets } from "./partial.ts";
+export { clientKey, LIBRARY_LIMITS, networkKey, type LimitBy, type LimitOverrides, type LimitResult, type LimitRule } from "./ratelimit.ts";
+
+/**
+ * A named rate limit of the app (`app.rateLimit(rule)`). Methods take the
+ * request and, for limits by `account` or `recipient`, the key (a user id
+ * or an address; addresses are compared lowercased); limits by `client`
+ * count the caller's address (`clientKey`: IPv4, or the IPv6 /64), by
+ * `network` its wider network (`networkKey`: the IPv4 /24, the IPv6 /48).
+ */
+export interface RateLimit {
+  readonly rule: Readonly<Required<LimitRule>>;
+  /** Counts one hit if within the limit, and says whether it was. A refused hit is not counted. */
+  check(c: Context, key?: string): LimitResult;
+  /** `check`, and over the limit throws: the library answers 429 with Retry-After (a page, a partial's toast, or JSON). */
+  enforce(c: Context, key?: string): void;
+  /** Whether a hit would be allowed now, without counting one. */
+  peek(c: Context, key?: string): LimitResult;
+  /** Counts one hit whatever the count (a failure noticed after the fact, e.g. a wrong signature). */
+  hit(c: Context, key?: string): void;
+  /** Forgets the key's hits. */
+  reset(c: Context, key?: string): void;
+}
+
+export type AuthOptions = Omit<BetterAuthOptions, "database" | "secret" | "baseURL" | "basePath" | "databaseHooks">;
+
+/** What Better Auth callbacks (magic links, verification mails) need before the app exists. */
+export interface AuthHelpers {
+  sendEmail: SendEmail;
+  config: Config;
+  env: Env;
+}
+
+/** Role powers count only for a sign-in at most this old (a sliding session renewal does not extend them). */
+export const ROLE_SESSION_SECONDS = 7 * 24 * 3600;
+
+/** The largest request body any route takes unless the app raises it for that route (`app.bodyLimit`). */
+export const DEFAULT_BODY_LIMIT = 1024 * 1024;
+/** The most `app.bodyLimit` may allow. File uploads go to storage (`app.storage.uploadUrl`), not through a route. */
+export const MAX_BODY_LIMIT = 64 * 1024 * 1024;
+
+export interface CreateAppOptions {
+  /**
+   * Folder of `*.sql` migration files, usually `new URL("../migrations", import.meta.url)`,
+   * or several folders applied in the order given (an app's, then a customer's).
+   * File names must be unique across the folders.
+   */
+  migrations?: string | URL | (string | URL)[];
+  /**
+   * The user pool, at `/auth`: the audience and the role-holders. `true`
+   * (default): anyone may sign up. `"invite-only"`: no sign-up surface at
+   * all; only an address a superadmin invited to a role may make an account,
+   * by emailed link (the newsletter's editors). `false`: no user accounts.
+   */
+  users?: boolean | "invite-only";
+  /** Extra Better Auth options for the user pool, e.g. a magic-link plugin with the app's own wording. */
+  auth?: AuthOptions | ((helpers: AuthHelpers) => AuthOptions);
+  /** The app's roles (moderator, teacher, editor). Superadmins grant only these, in the control plane. */
+  roles?: RoleDefinition[];
+  /**
+   * The role the admins of the earlier staff pool become, once per
+   * instance (kamutalk `moderator`). See AGENTS.md, "Existing instances".
+   */
+  adminRole?: string;
+  /** Replaces the send-API/log mailer; tests use it to capture messages. Returning nothing counts as logged. */
+  sendEmail?: SendEmailOverride;
+  /** Reaches the platform's mail API (sends, events). Default the global fetch; tests stub it. */
+  fetch?: typeof fetch;
+  /** Extra CA certificates (PEM) the SMTP client of `app.mailer` trusts besides the system's; for tests with a local server. */
+  smtpCa?: string;
+  /** The app's defaults for the site settings (e.g. its name); `KAMUBASE_SITE_*` in env win. */
+  site?: Partial<Site>;
+  /** What the front door says when `KAMUBASE_SITE_INTRO` is unset, per language. */
+  defaultIntro?: Partial<Record<SiteLang, string>>;
+  /** The app's kind, for agents and the platform's dashboard (`talk`, `lms`, `news`). Default `base`. */
+  appType?: string;
+  /** More for the agents' instructions (the MCP server's `instructions`), after the library's. English. */
+  agentInstructions?: string;
+  /** Time and timers of the scheduled jobs (`app.cron`); tests pass a fake clock. */
+  clock?: CronClock;
+  /** Overrides the environment; meant for tests. */
+  config?: Config;
+  /** Where `app.env` and (without `config`) the config are read from. Default the process environment. */
+  env?: Env;
+}
+
+export interface App {
+  config: Config;
+  /** The environment the app was started with. App code reads its own variables here, never from `process.env`. */
+  env: Env;
+  /** The SQLite database on the volume. Synchronous API (`node:sqlite`). */
+  db: DatabaseSync;
+  /** Add the app's own routes here. They win over `pages` and the library's front door. */
+  routes: Hono;
+  /** An app's default pages: they answer only where no route in `routes` does. */
+  pages: Hono;
+  /** Name, intro, logo, language and accent, from `KAMUBASE_SITE_*`. */
+  site: Site;
+  /** Whether the app has user accounts (`createApp({ users })`). */
+  hasUserPool: boolean;
+  /** Adds a place to the admin home at /admin and, with an `href`, to the admin shell's sidebar. */
+  addPlace(place: Place): void;
+  /** The design system's HTML helpers (buttons, fields, tables, ...) in the site's language. */
+  ui: Ui;
+  /**
+   * Path prefixes of the app's GET routes that do something (a download
+   * that is audited, a link that uses up a token): ui.js never prefetches
+   * them and a speculative request for them is refused. Better: keep GET
+   * routes free of side effects (show a page with a POST button).
+   */
+  noPrefetch(...prefixes: string[]): void;
+  /** For a partial update (`ui.partial`): the region names the request asks for, or null for an ordinary request. */
+  partialTargets(c: Context): string[] | null;
+  /** A page in the `page` (default) or `focus` layout, with the strict CSP. */
+  renderPage(c: Context, page: PageOptions): Response;
+  /**
+   * A view of the app's admin area in the `app` shell, for role-holders:
+   * the signed-in user must hold one of the app's roles (`requireRole`'s
+   * rules). Otherwise a browser is sent to sign in, or gets a 403 page.
+   * Checks of a particular role stay the route's own.
+   */
+  renderAppPage(c: Context, page: AppPageOptions): Promise<Response>;
+  /** The signed-in user, or a 401. */
+  requireUser(c: Context): Promise<User>;
+  /** The signed-in user, or null. */
+  getUser(c: Context): Promise<User | null>;
+  /**
+   * The signed-in user holding `role` (or any of the roles), or a 401/403
+   * (a page is sent to the sign-in, `/?next=`). Counts only: a verified
+   * address, a sign-in at most `ROLE_SESSION_SECONDS` old, an account not
+   * disabled, and a request from this instance's own pages, or from the
+   * customer's trusted sites for a role declared `crossSite`.
+   */
+  requireRole(c: Context, role: string | readonly string[]): Promise<User>;
+  /** `requireRole`'s nullable form. */
+  getUserWithRole(c: Context, role: string | readonly string[]): Promise<User | null>;
+  /** Records what a role-holder did in the audit trail (the control plane's Audit). Never a secret. */
+  audit(user: User, action: string, target?: string, detail?: string): void;
+  sendEmail: SendEmail;
+  sendEmailBatch: SendEmailBatch;
+  mailEvents: MailEvents;
+  /**
+   * The customer's own sending account (SMTP or Amazon SES) for an app's
+   * mass mail, From `from`. Credentials are the secrets `MAIL_SECRETS`
+   * names, read at each use; nothing is cached. See AGENTS.md, "The
+   * customer's own mail".
+   */
+  mailer(settings: TransportSettings, from: Sender): OwnMailer;
+  /** The caller's IP as the library trusts it (the proxy's one header, `config.clientIpHeader`, else the TCP peer). */
+  clientIp(c: Context): string | undefined;
+  /**
+   * A rate limit of the app's own, named by the app ("subscribe", 5 per
+   * hour by client). Define each once, when the app is made; the name is
+   * unique among the app's and the library's limits. Limits by recipient
+   * are kept in SQLite across restarts; see AGENTS.md, "Rate limits".
+   */
+  rateLimit(rule: LimitRule): RateLimit;
+  /** The answer the library gives a request over a limit: 429 with Retry-After, as a page, a partial's message or JSON. */
+  tooMany(c: Context, retryAfter: number): Response;
+  /**
+   * The largest request body `path` takes, in bytes, instead of
+   * `DEFAULT_BODY_LIMIT` (1 MiB): higher for an import, lower for a webhook.
+   * `path` is exact (`/admin/subscribers/import`) or a prefix ending in
+   * `/*` (`/hooks/*`); the longest match wins. At most `MAX_BODY_LIMIT`.
+   * The library's own paths (`/auth/*`, `/_/*`, ...) keep theirs. A bigger
+   * body gets a 413 before the route runs.
+   */
+  bodyLimit(path: string, maxBytes: number): void;
+  /** A first-run step on /admin and the control plane's overview, shown until every step is done. */
+  addSetupStep(step: SetupStep): void;
+  /** One of the app's data sets, downloadable as CSV in the control plane (audited). */
+  addExport(dataset: DataExport): void;
+  /** One of the app's daily figures on the control plane's usage page (comments per day). */
+  addUsage(series: UsageSeries): void;
+  /** Runs, in the deletion's transaction, when an account is deleted (by its owner or a superadmin). */
+  onUserDelete(hook: UserDeleteHook["run"], note?: string): void;
+  /** Words for the app's own audit actions (`{ "comment.approve": "approved a comment" }`). */
+  addAuditLabels(labels: Record<string, string>): void;
+  /**
+   * A tool agents may call at `/mcp` (see AGENTS.md, "Agents (MCP)"): acts
+   * as the person who connected the agent, with their role. The handler
+   * calls the same shared operation the app's route calls. User pool only.
+   */
+  tool<I = Record<string, unknown>>(def: ToolDefinition<I>): void;
+  /**
+   * A scheduled job (see AGENTS.md, "Scheduled jobs"): `{ every: "15m" }` or
+   * `{ at: "03:00", days?, timeZone }`. Runs on its due times while the
+   * machine is up, and when the platform wakes it through `POST /_cron/tick`.
+   * Declared when the app is made, next to its routes and tools.
+   */
+  cron(job: CronJob): void;
+  /** Roles of user accounts. Granted by superadmins in the control plane only. */
+  roles: Roles;
+  storage: Storage;
+  /** The instance's secrets, from env `KB_SECRET_<NAME>` as it was at start (`app.secrets.get("NAME")`). Read-only. */
+  secrets: Secrets;
+  fetch(request: Request): Response | Promise<Response>;
+  listen(): ServerType;
+  close(): void;
+  /**
+   * What a stop signal does: stops the scheduler, gives running jobs
+   * `graceMs` (default `CRON_SHUTDOWN_GRACE_MS`) with their signals aborted,
+   * then `close()`.
+   */
+  shutdown(graceMs?: number): Promise<void>;
+}
+
+/** The app's things a scheduled job's handler gets, besides its run (`CronRun`): no request. */
+export interface CronAppContext {
+  app: App;
+  db: DatabaseSync;
+  storage: Storage;
+  secrets: Secrets;
+  sendEmail: SendEmail;
+  sendEmailBatch: SendEmailBatch;
+}
+/** A scheduled job's handler context: the app's things and the run's own (name, signal, dueAt, log, audit). */
+export type CronContext = CronAppContext & CronRun;
+/** A scheduled job, as `app.cron` takes it. */
+export type CronJob = CronDefinition<CronAppContext>;
+
+const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+
+/** The one header Better Auth reads the client IP from (sessions' ipAddress), set by the library alone. */
+const CLIENT_IP_HEADER = "x-kamubase-client-ip";
+/** Strict-Transport-Security of an https instance: a year, this host only, no preload. */
+const HSTS = "max-age=31536000";
+
+/**
+ * Who is calling, for rate limits and consent records. The one header the
+ * proxy sets (`config.clientIpHeader`: Fly-Client-IP on Fly) when it holds
+ * exactly one IP address; otherwise, and off a proxy, the TCP peer. Never a
+ * chain such as X-Forwarded-For, to which a client can add.
+ */
+export function clientIp(headers: Headers, peer: string | undefined, trustedHeader?: string): string | undefined {
+  if (trustedHeader) {
+    const value = headers.get(trustedHeader)?.trim();
+    if (value && isIP(value)) return value;
+  }
+  return peer || undefined;
+}
+
+// Thrown by a rate limit; the error handler turns it into the 429 answer.
+const RATE_LIMITED = Symbol("kamubase.rate-limited");
+const rateLimited = (retryAfter: number) => Object.assign(new HTTPException(429, { message: "Too many requests", cause: RATE_LIMITED }), { retryAfter });
+
+/**
+ * Instances of different customers are sibling subdomains of one domain; a
+ * sibling can set a cookie for the whole domain but not a `__Host-` one.
+ * The prefix needs Secure, so it applies on https only.
+ */
+function hostLockedCookies(baseUrl: string): BetterAuthOptions["advanced"] {
+  if (new URL(baseUrl).protocol !== "https:") return {};
+  const named = (name: string) => ({ name: `__Host-kamubase.${name}` });
+  return {
+    useSecureCookies: false,
+    defaultCookieAttributes: { secure: true },
+    cookies: { session_token: named("session_token"), session_data: named("session_data"), account_data: named("account_data"), dont_remember: named("dont_remember") },
+  };
+}
+
+// Thrown by the access checks; the error handler turns them into a sign-in redirect or a 403 page.
+const AREA_SIGN_IN = Symbol("kamubase.area-sign-in");
+const AREA_FORBIDDEN = Symbol("kamubase.area-forbidden");
+const CP_SIGN_IN = Symbol("kamubase.cp-sign-in");
+const CP_FORBIDDEN = Symbol("kamubase.cp-forbidden");
+
+const isAreaPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
+const isCpPath = (p: string) => p === CP || p.startsWith(`${CP}/`);
+/** Paths that answer this instance's own pages only: no CORS, writes need the exact Origin. */
+const isOwnOnlyPath = (p: string) => isAreaPath(p) || isCpPath(p) || p === "/mcp/approve";
+/** Agents' paths: no CORS at all (agents are not browsers; the dashboard reads the metadata server-side). */
+const isAgentPath = (p: string) => p === "/mcp" || p.startsWith("/.well-known/");
+/** User-pool Better Auth endpoints that take a form body (OAuth's token and revocation requests); every other POST under /auth and /_/auth takes JSON only. */
+const FORM_OAUTH = new Set(["/oauth2/token", "/oauth2/revoke"]);
+const isJson = (type: string | undefined) => (type ?? "").split(";")[0]!.trim().toLowerCase() === "application/json";
+
+const SITE_SETTINGS: [keyof Site, string][] = [
+  ["name", "KAMUBASE_SITE_NAME"],
+  ["intro", "KAMUBASE_SITE_INTRO"],
+  ["logoUrl", "KAMUBASE_SITE_LOGO_URL"],
+  ["iconUrl", "KAMUBASE_SITE_ICON_URL"],
+  ["lang", "KAMUBASE_SITE_LANG"],
+  ["accent", "KAMUBASE_SITE_ACCENT"],
+];
+
+export async function createApp(options: CreateAppOptions = {}): Promise<App> {
+  for (const gone of ["ownerRole", "legacyStaffRoles"] as const) {
+    if (gone in options) {
+      throw new Error(`createApp: ${gone} is gone. Day-to-day roles are user roles (createApp({ roles }), app.requireRole); superadmins use the control plane at /_/. See AGENTS.md.`);
+    }
+  }
+  const userPool = options.users !== false;
+  const inviteOnly = options.users === "invite-only";
+  if (!userPool && options.auth) throw new Error("createApp: `auth` configures the user pool, and `users: false` turns it off. Pass one of them.");
+  if (!userPool && options.roles?.length) throw new Error("createApp: roles belong to user accounts; `users: false` has none.");
+  const roleDefs = options.roles ?? [];
+  validateRoles(roleDefs);
+  if (options.adminRole && !roleDefs.some((r) => r.name === options.adminRole)) throw new Error(`createApp: adminRole ${options.adminRole} is not one of the roles`);
+  const env = options.env ?? readEnv();
+  const config = options.config ?? loadConfig(env);
+  const loaded = loadSite(env, config.baseUrl, options.site);
+  const site: Site = loaded.intro ? loaded : { ...loaded, intro: options.defaultIntro?.[loaded.lang] ?? "" };
+  // Only when Litestream really runs (its socket is set by the entrypoint): with nobody else checkpointing, the WAL would grow forever.
+  const db = openDatabase(config.dataDir, { replicated: Boolean(config.backup?.socket) });
+  dropLegacySecretsTable(db);
+  // The trail of the platform's admin API (/_admin), gone with the API.
+  db.exec("DROP TABLE IF EXISTS _kamubase_admin_audit");
+  const secrets = secretsFromEnv(env);
+  const mailer = createMailer(
+    { ...config, emailFromName: config.emailFromName || site.name },
+    options.fetch ?? fetch,
+    () => secrets.find("KAMUBASE_MAIL_TOKEN") ?? (config.mailToken || undefined),
+    options.sendEmail,
+  );
+  const sendEmail = mailer.send;
+  const secret = config.authSecret || volumeAuthSecret(config.dataDir);
+  const ownOrigin = new URL(config.baseUrl).origin;
+  // Where a signed-out role-holder is sent (with ?next=): the library's
+  // sign-in, unless the app has its own page there (the LMS's).
+  const signInPath = "/sign-in";
+  const base = config.baseUrl.replace(/\/+$/, "");
+  const at = areaTexts(site.lang);
+  const send = (to: string, mail: { subject: string; text: string }) =>
+    void sendEmail({ to, ...mail }).catch((err) => console.error(`kamubase: mail to ${to} failed:`, err));
+
+  // ---------- The user pool: the audience and the role-holders ----------
+
+  const extraAuth = typeof options.auth === "function" ? options.auth({ sendEmail, config, env }) : options.auth;
+  if (extraAuth && "databaseHooks" in extraAuth) throw new Error("createApp: the user pool's databaseHooks are the library's (roles, sign-in records).");
+  const ownMagicLink = (extraAuth?.plugins ?? []).some((p) => p.id === "magic-link");
+  if (inviteOnly && ownMagicLink) throw new Error("createApp: an invite-only user pool uses the library's own sign-in link.");
+  // Filled once the role tables exist (below); the hooks run only on requests.
+  let roleStore: RoleStore | null = null;
+  const userExists = (email: string) => db.prepare(`SELECT 1 FROM "user" WHERE lower(email) = ?`).get(email.toLowerCase()) !== undefined;
+  const linkPlugin = magicLink({
+    // Stored hashed: a read of the table (a backup, the control plane) yields no usable link.
+    storeToken: "hashed",
+    sendMagicLink: async ({ email, url }) => {
+      // Invite-only: a link only for an account or an invited address. The form answers the same either way.
+      if (inviteOnly && !userExists(email) && !roleStore?.invitedAddress(email)) return;
+      await sendEmail({ to: email, ...frontDoorTexts(site.lang).mail(site.name, url) });
+    },
+  });
+  // Agents (the MCP endpoint at /mcp) get OAuth 2.1 access tokens from the
+  // user pool: see mcp.ts and AGENTS.md, "Agents (MCP)".
+  const agentAuth = oauthProvider(agentOAuthOptions(base));
+  const authOptions: BetterAuthOptions = {
+    // The library's own rate limits apply in front of the pool (LIBRARY_LIMITS, ratelimit.ts).
+    rateLimit: { enabled: false },
+    ...extraAuth,
+    // A sign-up never signs in: Better Auth then answers a taken address
+    // the same as a new one (no USER_ALREADY_EXISTS), so the form does not
+    // tell anyone which addresses have accounts. The client signs in with
+    // the password next (kamutalk's widget does).
+    emailAndPassword: { ...(inviteOnly ? { enabled: false } : { enabled: true }), ...extraAuth?.emailAndPassword, autoSignIn: false },
+    plugins: [...(extraAuth?.plugins ?? []), ...(ownMagicLink ? [] : [linkPlugin]), agentAuth],
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (inviteOnly && !roleStore?.invitedAddress(user.email)) return false;
+            if (user.name) refuseName(user.name);
+            // A link sign-up has no name; the address's local part stands in.
+            return { data: { ...user, name: user.name || defaultName(user.email) } };
+          },
+          after: async (user) => {
+            usage.count("sign_ups");
+            // Made by a link: the address is proven from the start.
+            if (user.emailVerified) markVerified(user.id);
+          },
+        },
+        update: {
+          // /update-user changes the person's display name and nothing else
+          // (no picture URL, no other field); a name is checked wherever it is set.
+          before: async (data, ctx) => {
+            if (ctx?.path === "/update-user") {
+              const other = Object.entries(data).filter(([k, v]) => v !== undefined && k !== "name" && k !== "updatedAt");
+              if (other.length) throw new APIError("BAD_REQUEST", { message: "Only the name can be changed here" });
+            }
+            if ("name" in data) refuseName(data.name);
+            return { data };
+          },
+          // The address just proven (a link to an unverified account, after
+          // Better Auth stripped its password and sessions): every agent
+          // connected to the account before goes too, refresh tokens and
+          // approvals with it; whoever pre-registered the address keeps nothing.
+          after: async (user) => {
+            if (!user.emailVerified || verifiedAtOf(user.id) !== null) return;
+            markVerified(user.id);
+            agents?.endAll(user.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => !isDisabled(session.userId),
+          after: async (session, ctx) => {
+            const how = ctx?.path === "/sign-in/email" ? "password" : ctx?.path === "/magic-link/verify" ? "link" : ctx?.path?.startsWith("/sign-up") ? "sign-up" : null;
+            if (!how) return;
+            usage.count("sign_ins");
+            db.prepare(
+              `INSERT INTO _kamubase_user_state (user_id, last_sign_in_at) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET last_sign_in_at = excluded.last_sign_in_at`,
+            ).run(session.userId, new Date().toISOString());
+            const email = (db.prepare(`SELECT email FROM "user" WHERE id = ?`).get(session.userId) as { email: string } | undefined)?.email ?? "";
+            // A proven address takes up the roles a superadmin invited it to.
+            for (const role of roleStore?.claim(session.userId) ?? []) audit.record("system", "system", "role.grant", email, role);
+            const held = roleStore?.grantsOf(session.userId) ?? [];
+            if (held.length === 0) return;
+            audit.record("users", email, "user.sign_in", null, [how, session.ipAddress].filter(Boolean).join(" "));
+            // A role-holder's password could be anyone's who has it: the mailbox hears of it.
+            if (how === "password") send(email, at.mailPasswordSignIn(site.name, new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC", `${base}/`));
+          },
+        },
+      },
+    },
+    advanced: { ...hostLockedCookies(config.baseUrl), ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] }, ...extraAuth?.advanced },
+    database: db,
+    secret,
+    baseURL: config.baseUrl,
+    basePath: "/auth",
+    trustedOrigins: [...config.trustedOrigins, ...((extraAuth?.trustedOrigins as string[] | undefined) ?? [])],
+  };
+  const auth = userPool ? betterAuth(authOptions) : null;
+
+  // Auth tables first, so app migrations can reference user(id).
+  if (auth) {
+    await (await getMigrations(authOptions)).runMigrations();
+    ensureRoleTables(db);
+    db.exec(
+      `CREATE TABLE IF NOT EXISTS _kamubase_user_state (
+         user_id TEXT PRIMARY KEY REFERENCES user(id) ON DELETE CASCADE,
+         last_sign_in_at TEXT,
+         disabled_at TEXT
+       )`,
+    );
+    // When the address was proven (by the library's clock), for the agents' rule (mcp.ts, grantHolds).
+    if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'verified_at'").get())) {
+      db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN verified_at TEXT");
+    }
+  }
+  const verifiedAtOf = (userId: string): string | null =>
+    (db.prepare("SELECT verified_at FROM _kamubase_user_state WHERE user_id = ?").get(userId) as { verified_at: string | null } | undefined)?.verified_at ?? null;
+  const markVerified = (userId: string): string => {
+    const now = new Date().toISOString();
+    db.prepare("INSERT INTO _kamubase_user_state (user_id, verified_at) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET verified_at = excluded.verified_at").run(userId, now);
+    return now;
+  };
+  const isDisabled = (userId: string) =>
+    userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND disabled_at IS NOT NULL").get(userId) !== undefined;
+  if (auth) roleStore = createRoleStore(db, roleDefs);
+  const usage = createUsage(db, userPool);
+  const roles: Roles = roleStore ?? { has: () => noUserPool(), of: () => noUserPool(), holders: () => noUserPool(), definitions: () => [] };
+
+  const local = config.s3 ? null : createLocalStorage(db, config, secret);
+  const s3 = config.s3;
+  const storage = s3
+    ? createS3Storage(s3, () => ({
+        accessKeyId: secrets.find("AWS_ACCESS_KEY_ID") ?? s3.accessKeyId,
+        secretAccessKey: secrets.find("AWS_SECRET_ACCESS_KEY") ?? s3.secretAccessKey,
+      }))
+    : local!.storage;
+  const migrationDirs = (options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) =>
+    typeof d === "string" ? d : fileURLToPath(d),
+  );
+  if (migrationDirs.length) {
+    const applied = runMigrations(db, migrationDirs);
+    if (applied.length > 0) console.log(`kamubase: applied migrations ${applied.join(", ")}`);
+  }
+  const schema = schemaSources(migrationDirs);
+
+  // ---------- Superadmins: the control plane ----------
+
+  // After the app's migrations (kamutalk's 003 still turns old moderators into grants) and before the pool starts.
+  migrateToRolesV2(db, { adminRole: options.adminRole, userPool });
+  const audit = createAudit(db);
+  const mailServers = createMailServers(db);
+  const superadmins = await createSuperadminPool({ db, baseUrl: config.baseUrl, secret, site, sendEmail, audit, ipHeader: CLIENT_IP_HEADER });
+  superadmins.syncPlatform(config.ownerEmails ?? []);
+  const hiddenTables = new Set([...(userPool ? Object.keys(getSchema(authOptions)) : []), ...Object.keys(getSchema(superadmins.options))]);
+
+  // ---------- Rate limits ----------
+
+  const limitStore = createLimitStore(db, config.limits);
+  const keyOf = (rule: Required<LimitRule>, c: Context, key: string | undefined): string => {
+    if (rule.by === "client") return clientKey(callerIp(c));
+    if (rule.by === "network") return networkKey(callerIp(c));
+    if (typeof key !== "string" || key.trim() === "") {
+      throw new Error(`rate limit "${rule.name}" counts by ${rule.by}: pass the ${rule.by === "account" ? "account (a user id or address)" : "recipient's address"}`);
+    }
+    return normalizeKey(key);
+  };
+  const rateLimit = (given: LimitRule): RateLimit => {
+    const l = limitStore.limiter(given);
+    return {
+      rule: l.rule,
+      check: (c, key) => l.take(keyOf(l.rule, c, key)),
+      enforce: (c, key) => {
+        const r = l.take(keyOf(l.rule, c, key));
+        if (!r.ok) throw rateLimited(r.retryAfter);
+      },
+      peek: (c, key) => l.peek(keyOf(l.rule, c, key)),
+      hit: (c, key) => l.hit(keyOf(l.rule, c, key)),
+      reset: (c, key) => l.reset(keyOf(l.rule, c, key)),
+    };
+  };
+  const limits = Object.fromEntries(Object.entries(LIBRARY_LIMITS).map(([k, rule]) => [k, rateLimit(rule)])) as Record<keyof typeof LIBRARY_LIMITS, RateLimit>;
+
+  // ---------- Scheduled jobs (app.cron) ----------
+
+  // The app object, once made: a job's handler gets it (and its parts) in its context.
+  let self: App | undefined;
+  const cron = createCron<CronAppContext>({
+    db,
+    clock: options.clock,
+    context: () => ({ app: self!, db, storage, secrets, sendEmail, sendEmailBatch: mailer.sendBatch }),
+    audit: (job, action, target, detail) => audit.record("system", `cron: ${job}`, action, target ?? null, detail ?? null),
+    redact: (text) => {
+      let out = text;
+      for (const name of secrets.names()) {
+        const value = secrets.find(name);
+        if (value && value.length >= 4) out = out.split(value).join("[secret]");
+      }
+      return out;
+    },
+  });
+
+  const root = new Hono();
+  const ui = createUi(site.lang);
+  const noPrefetch: string[] = [...LIBRARY_NO_PREFETCH];
+  setNoPrefetch(ui, noPrefetch);
+  const ct = cpTexts(site.lang);
+  const renderPage = (c: Context, page: PageOptions): Response => pageResponse(c, renderShell(site, ui, page), page.status ?? 200, pageHeaders(site, page.allow));
+  const tooMany = (c: Context, retryAfter: number): Response => {
+    const seconds = Math.max(1, Math.ceil(retryAfter));
+    const headers = { "retry-after": String(seconds), "cache-control": "no-store" };
+    const text = ui.texts.tooManyText(seconds);
+    // A partial update shows the message as its toast; the page stays as it was.
+    if (partialTargets(c)) return c.json({ error: text }, 429, headers);
+    if ((c.req.header("accept") ?? "").includes("text/html")) {
+      const res = renderPage(c, {
+        layout: "focus",
+        status: 429,
+        noindex: true,
+        title: `${ui.texts.tooManyTitle} · ${site.name}`,
+        main: ui.result({ tone: "warning", icon: "clock", title: ui.texts.tooManyTitle, text, actions: isCpPath(c.req.path) ? ui.button({ label: ct.nav.overview, href: "/_/" }) : ui.button({ label: at.frontPage, href: "/" }) }),
+      });
+      for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
+      return res;
+    }
+    return c.json({ error: "Too many requests", code: "RATE_LIMITED", retryAfter: seconds }, 429, headers);
+  };
+  root.onError((err, c) => {
+    if (err instanceof HTTPException && err.cause === RATE_LIMITED) return tooMany(c, (err as HTTPException & { retryAfter: number }).retryAfter);
+    if (err instanceof HTTPException) {
+      const page = c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html");
+      const next = () => {
+        const url = new URL(c.req.url);
+        return encodeURIComponent(safeNext(url.pathname + url.search, "/"));
+      };
+      if (page && err.cause === AREA_SIGN_IN) return c.redirect(`${signInPath}?next=${next()}`, 303);
+      if (page && err.cause === CP_SIGN_IN) return c.redirect(`/_/?next=${next()}`, 303);
+      if (page && (err.cause === AREA_FORBIDDEN || err.cause === CP_FORBIDDEN)) {
+        const home = err.cause === CP_FORBIDDEN ? "/_/" : "/";
+        return renderPage(c, { layout: "focus", status: 403, noindex: true, main: ui.result({ tone: "danger", icon: "lock", title: err.message, actions: ui.button({ label: at.frontPage, href: home }) }) });
+      }
+      return c.json({ error: err.message }, err.status);
+    }
+    console.error(err);
+    return c.json({ error: "Internal error" }, 500);
+  });
+
+  // An https instance tells browsers to come back over https only, for a
+  // year: every answer, pages, JSON, assets and errors alike. Not for its
+  // subdomains (they are other customers' instances, or the customer's own
+  // site's) and no preload. Plain http (local development) gets none.
+  if (new URL(config.baseUrl).protocol === "https:") {
+    root.use("*", async (c, next) => {
+      await next();
+      try {
+        c.res.headers.set("strict-transport-security", HSTS);
+      } catch {
+        // A response with immutable headers (a fetch's): copied with the header added.
+        const res = new Response(c.res.body, c.res);
+        res.headers.set("strict-transport-security", HSTS);
+        c.res = res;
+      }
+    });
+  }
+  // Usage: every request but static assets counted (daily, no person); failed and slow ones logged without query or caller.
+  const notCounted = /^\/(healthz|_kamubase\/.*|favicon\.ico|icon\.svg|apple-touch-icon\.png|site\.css)$/;
+  // A prefetch of a GET that does something is refused before it counts or runs (see partial.ts).
+  root.use("*", refuseSpeculative(() => noPrefetch));
+  root.use("*", async (c, next) => {
+    if (notCounted.test(c.req.path)) return next();
+    const started = performance.now();
+    await next();
+    const status = c.res.status;
+    // A flood of 4xx from one client must not push everyone else's rows out of the kept log (R12).
+    const log = !(status >= 400 && status < 500 && status !== 404) || limits.loggedClientError.check(c).ok;
+    usage.request(c.req.method, c.req.path, status, performance.now() - started, status >= 500 ? c.error?.message : undefined, log);
+  });
+  // The backup add-on adds its state (times and the platform's restore id only); without it, just ok.
+  const backup = backupHealth(config.backup, config.dataDir);
+  // With scheduled jobs, the next due time (nothing else about them).
+  root.get("/healthz", async (c) => {
+    const next = cron.count > 0 ? cron.next() : undefined;
+    return c.json({ ok: true, ...(await backup()), ...(next !== undefined ? { cron: { next: next === null ? null : new Date(next).toISOString() } } : {}) });
+  });
+
+  // Everything but /healthz answers on the instance's own hostname only.
+  const ownHost = new URL(config.baseUrl).host;
+  root.use("*", async (c, next) => {
+    if (c.req.header("host") !== ownHost) throw new HTTPException(404, { message: "Not found" });
+    await next();
+  });
+  // No request body over its route's limit is read (L1): 1 MiB unless the
+  // app set another for the path. Local file uploads stream to disk with
+  // their own cap (KAMUBASE_MAX_UPLOAD_BYTES).
+  // Agents' JSON-RPC messages are small.
+  // The platform's wake-up call takes no body at all.
+  const bodyLimits: { path: string; prefix: boolean; max: number }[] = [
+    { path: "/mcp", prefix: false, max: MCP_BODY_LIMIT },
+    { path: CRON_TICK_PATH, prefix: false, max: 0 },
+  ];
+  const bodyLimitFor = (path: string): number => {
+    let best: { path: string; max: number } | undefined;
+    for (const l of bodyLimits) {
+      const hit = l.prefix ? path === l.path || path.startsWith(`${l.path}/`) : path === l.path;
+      if (hit && (!best || l.path.length > best.path.length || !l.prefix)) best = l;
+    }
+    return best?.max ?? DEFAULT_BODY_LIMIT;
+  };
+  root.use("*", async (c, next) => {
+    if (c.req.method === "PUT" && c.req.path.startsWith("/_files/")) return next();
+    return bodyLimit({
+      maxSize: bodyLimitFor(c.req.path),
+      onError: () => {
+        throw new HTTPException(413, { message: "Request body too large" });
+      },
+    })(c, next);
+  });
+  // Partial updates: a redirect back to the same page is followed here, in one round trip.
+  root.use("*", partialRedirects((request, env) => root.fetch(request, env as never)));
+
+  // The customer's sites may call the user pool's API with credentials. The
+  // admin area and the control plane answer no other origin at all.
+  const siteCors = cors({ origin: config.trustedOrigins, credentials: true, allowHeaders: ["content-type", "authorization"] });
+  root.use("*", async (c, next) => (isOwnOnlyPath(c.req.path) || isAgentPath(c.req.path) || c.req.path === CRON_TICK_PATH ? next() : siteCors(c, next)));
+  // Writes from anywhere but the customer's own sites are refused; under
+  // /admin and /_/ from anywhere but this instance (a missing Origin too).
+  root.use("*", async (c, next) => {
+    const origin = c.req.header("origin");
+    const safe = c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS";
+    if (!safe) {
+      if (isOwnOnlyPath(c.req.path) ? origin !== ownOrigin : origin && origin !== ownOrigin && !config.trustedOrigins.includes(origin)) {
+        throw new HTTPException(403, { message: "Origin not allowed" });
+      }
+    }
+    await next();
+  });
+  // The control plane's form token (csrf.ts): every state-changing request
+  // under /_/ made with a superadmin session (one that still owes its second
+  // factor too) carries the token of that session, as a form field or the
+  // KB-CSRF header; the Origin check above stays. Requests without a
+  // session (the sign-in itself) act as nobody and need none. Every HTML
+  // page under /_/ gets the token in its POST forms and a meta tag.
+  const csrf = csrfTokens(secret);
+  root.use(`${CP}/*`, async (c, next) => {
+    const session = await superadmins.session(c.req.raw.headers);
+    if (!session) return next();
+    const method = c.req.method;
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      let sent = c.req.header(CSRF_HEADER);
+      const type = (c.req.header("content-type") ?? "").toLowerCase();
+      if (!sent && (type.startsWith("application/x-www-form-urlencoded") || type.startsWith("multipart/form-data"))) {
+        const field = (await c.req.raw.clone().formData().catch(() => null))?.get(CSRF_FIELD);
+        sent = typeof field === "string" ? field : undefined;
+      }
+      if (!csrf.matches(sent, session.sessionId)) {
+        const text = ct.csrf.text;
+        if (partialTargets(c)) return c.json({ error: text }, 403, { "cache-control": "no-store" });
+        if ((c.req.header("accept") ?? "").includes("text/html")) {
+          return renderPage(c, { layout: "focus", status: 403, noindex: true, title: `${ct.csrf.title} · ${site.name}`, main: ui.result({ tone: "danger", icon: "lock", title: ct.csrf.title, text, actions: ui.button({ label: ct.nav.overview, href: "/_/" }) }) });
+        }
+        return c.json({ error: text, code: "CSRF" }, 403, { "cache-control": "no-store" });
+      }
+    }
+    await next();
+    if (!(c.res.headers.get("content-type") ?? "").includes("text/html") || c.res.body === null) return;
+    const headers = new Headers(c.res.headers);
+    headers.delete("content-length");
+    c.res = new Response(withCsrf(await c.res.text(), csrf.token(session.sessionId)), { status: c.res.status, statusText: c.res.statusText, headers });
+  });
+  const callerIp = (c: Context): string | undefined => {
+    const peer = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+    return clientIp(c.req.raw.headers, peer, config.clientIpHeader);
+  };
+  const withClientIp = (c: Context): Request => {
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete(CLIENT_IP_HEADER);
+    const ip = callerIp(c);
+    if (ip) headers.set(CLIENT_IP_HEADER, ip);
+    return new Request(c.req.raw, { headers, duplex: "half" } as RequestInit);
+  };
+  // Rate limits in front of both pools (LIBRARY_LIMITS). A link to an
+  // address over its limit is answered exactly as a sent one, so the limit
+  // tells nothing about which addresses have accounts.
+  const emailIn = async (c: Context): Promise<string> => {
+    const body = (await c.req.raw.clone().json().catch(() => null)) as { email?: unknown } | null;
+    return typeof body?.email === "string" ? normalizeKey(body.email) : "";
+  };
+  const poolLimits = (cp: boolean): MiddlewareHandler => async (c, next) => {
+    const sub = c.req.path.slice(cp ? SUPERADMIN_BASE_PATH.length : "/auth".length);
+    // Better Auth's endpoints answer over HTTP only where authsurface.ts lists
+    // them as open; every other one (and any a Better Auth upgrade adds) is a
+    // 404 here, before any limit counts it. The library calls what it needs
+    // of the rest on the server, after its own checks.
+    if (!listed(cp ? SUPERADMIN_AUTH_OPEN : USER_AUTH_OPEN, c.req.method, sub)) throw new HTTPException(404, { message: "Not found" });
+    if (c.req.method !== "POST") return next();
+    // The limits below read the address from a JSON body, and Better Auth
+    // also takes form-encoded ones: a body of another type would be a guess
+    // nobody counts. So JSON only, but for the agents' token and revocation
+    // endpoints, which OAuth says take forms (and which no limit keys on a field).
+    if (!(!cp && FORM_OAUTH.has(sub)) && !isJson(c.req.header("content-type"))) {
+      return c.json({ error: "Send JSON (content-type: application/json)", code: "UNSUPPORTED_MEDIA_TYPE" }, 415);
+    }
+    if (sub === "/sign-in/magic-link") {
+      (cp ? limits.cpLinkRequest : limits.linkRequest).enforce(c);
+      const to = await emailIn(c);
+      if (to && !(cp ? limits.cpLink : limits.link).check(c, to).ok) return c.json({ status: true });
+      return next();
+    }
+    if (sub === "/sign-in/email") {
+      (cp ? limits.cpPassword : limits.password).enforce(c);
+      const account = await emailIn(c);
+      const failures = cp ? limits.cpFailedPassword : limits.failedPassword;
+      if (account) {
+        const r = failures.peek(c, account);
+        if (!r.ok) throw rateLimited(r.retryAfter);
+      }
+      await next();
+      if (account && c.res.status === 401) failures.hit(c, account);
+      return;
+    }
+    if (!cp && sub.startsWith("/sign-up/")) limits.signUp.enforce(c);
+    else limits.authRequest.enforce(c);
+    return next();
+  };
+  if (auth) {
+    root.use("/auth/*", poolLimits(false));
+    root.on(["GET", "POST"], "/auth/*", async (c) => {
+      // Only the endpoints authsurface.ts opens get here (poolLimits): the
+      // agents' authorization server answers what an agent calls, never
+      // client or consent management.
+      if (c.req.path.startsWith("/auth/oauth2/")) {
+        // A connection past its 90 days refreshes no more: the person approves again.
+        if (c.req.path === "/auth/oauth2/token" && agents) {
+          const form = await c.req.raw
+            .clone()
+            .formData()
+            .catch(() => null);
+          const refresh = form?.get("grant_type") === "refresh_token" ? form.get("refresh_token") : null;
+          if (typeof refresh === "string" && !(await agents.refreshAllowed(refresh))) {
+            return c.json({ error: "invalid_grant", error_description: "The approval has expired; approve the agent again" }, 400, { "cache-control": "no-store" });
+          }
+        }
+        if (c.req.path === "/auth/oauth2/register") {
+          limits.agentRegistration.enforce(c);
+          const res = await auth.handler(withClientIp(c));
+          agents?.pruneClients();
+          return res;
+        }
+      }
+      return auth.handler(withClientIp(c));
+    });
+  }
+  // The superadmin pool answers over HTTP only what the control plane's own
+  // pages call (SUPERADMIN_AUTH_OPEN, checked in poolLimits). The rest of
+  // Better Auth's endpoints (the two-factor plugin's enable, disable and
+  // backup codes, account and session changes) the library calls on the
+  // server after its own checks (fresh sign-in, rate limits, audit), so a
+  // session that still owes its second factor, or a stolen one, cannot
+  // reach them directly.
+  root.use(`${SUPERADMIN_BASE_PATH}/*`, poolLimits(true));
+  root.on(["GET", "POST"], `${SUPERADMIN_BASE_PATH}/*`, (c) => superadmins.auth.handler(withClientIp(c)));
+  if (local) root.on(["GET", "PUT"], "/_files/*", (c) => local.handle(c));
+
+  // The platform's wake-up call (AGENTS.md, "Scheduled jobs"): runs what is
+  // due without waiting for it and says when to call next. Nothing goes in
+  // (no body, no parameters read), nothing about the jobs comes out.
+  root.post(CRON_TICK_PATH, (c) => {
+    // Called server-side by the platform: a browser (any Origin) has no business here.
+    if (c.req.header("origin") !== undefined) throw new HTTPException(403, { message: "Origin not allowed" });
+    limits.cronTick.enforce(c);
+    const next = cron.tick("tick");
+    return c.json({ next: next === null ? null : new Date(next).toISOString() }, 200, { "cache-control": "no-store" });
+  });
+  // The instance's public description for the platform: what app this is,
+  // where agents connect, and the scheduled jobs with their next due times.
+  // No run results, no error texts, nothing about people. Reading it runs nothing.
+  root.get("/.well-known/kamubase", (c) =>
+    c.json(
+      {
+        version: 1,
+        app: { type: options.appType ?? "base", name: site.name, lang: site.lang },
+        mcp: agents ? { url: `${base}/mcp`, metadata: `${base}/.well-known/oauth-protected-resource/mcp` } : null,
+        cron: {
+          tick: `${base}${CRON_TICK_PATH}`,
+          next: ((n) => (n === null ? null : new Date(n).toISOString()))(cron.next()),
+          jobs: cron.jobs().map((j) => ({
+            name: j.name,
+            title: j.title === undefined ? null : typeof j.title === "string" ? { en: j.title } : j.title,
+            schedule: j.schedule,
+            next: j.nextDue === null ? null : new Date(j.nextDue).toISOString(),
+          })),
+        },
+      },
+      200,
+      { "cache-control": "no-store" },
+    ),
+  );
+
+  // ---------- Who is asking ----------
+
+  /**
+   * A request this instance's own pages made: no other Origin (a customer's
+   * site may share the cookie's site, so SameSite alone does not cover it),
+   * no cross-site fetch. A top-level navigation from elsewhere (a link in a
+   * mail) may still show a page.
+   */
+  const fromOwnPages = (c: Context): boolean => {
+    const origin = c.req.header("origin");
+    if (origin !== undefined && origin !== ownOrigin) return false;
+    const fetchSite = c.req.header("sec-fetch-site");
+    if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return c.req.method === "GET" && c.req.header("sec-fetch-mode") === "navigate";
+    return true;
+  };
+  const fromTrustedSite = (c: Context): boolean => {
+    const origin = c.req.header("origin");
+    return origin !== undefined && config.trustedOrigins.includes(origin);
+  };
+
+  type Session = { user: User; createdAt: Date; sessionId: string };
+  const sessionOf = async (c: Context): Promise<Session | null> => {
+    if (!auth) return noUserPool();
+    const found = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!found || isDisabled(found.user.id)) return null;
+    const { id, email, name, emailVerified } = found.user;
+    usage.active(id);
+    return { user: { pool: "users", id, email, name, emailVerified } as User, createdAt: new Date(found.session.createdAt), sessionId: found.session.id };
+  };
+  const getUser = async (c: Context): Promise<User | null> => (await sessionOf(c))?.user ?? null;
+  const requireUser = async (c: Context): Promise<User> => {
+    const user = await getUser(c);
+    if (!user) throw new HTTPException(401, { message: "Sign in required" });
+    return user;
+  };
+
+  type RoleCheck = { user: User } | { error: HTTPException; stale?: string };
+  const checkRole = async (c: Context, wanted: string | readonly string[]): Promise<RoleCheck> => {
+    const names = typeof wanted === "string" ? [wanted] : [...wanted];
+    for (const n of names) if (!roleDefs.some((r) => r.name === n)) throw new Error(`requireRole: ${n} is not one of the app's roles (createApp({ roles }))`);
+    const session = await sessionOf(c);
+    if (!session) return { error: new HTTPException(401, { message: "Sign in required", cause: AREA_SIGN_IN }) };
+    // Which of the wanted roles may act from where this request came. The
+    // admin area (/admin) is this instance's own pages only, whatever the role.
+    const own = fromOwnPages(c);
+    const crossSite = fromTrustedSite(c) && !isOwnOnlyPath(c.req.path);
+    const allowed = own ? names : crossSite ? names.filter((n) => roleDefs.find((r) => r.name === n)?.crossSite) : [];
+    if (allowed.length === 0) return { error: new HTTPException(403, { message: "Not allowed from this site", cause: AREA_FORBIDDEN }) };
+    const store = roleStore!;
+    const holds = () => allowed.some((n) => store.has(session.user, n));
+    if (!holds() && session.user.emailVerified) for (const r of store.claim(session.user.id)) audit.record("system", "system", "role.grant", session.user.email, r);
+    if (!holds()) return { error: new HTTPException(403, { message: at.noAccessTitle, cause: AREA_FORBIDDEN }) };
+    if (Date.now() - session.createdAt.getTime() > ROLE_SESSION_SECONDS * 1000) {
+      return { error: new HTTPException(401, { message: at.staleTitle, cause: AREA_SIGN_IN }), stale: session.sessionId };
+    }
+    return { user: session.user };
+  };
+  const requireRole = async (c: Context, role: string | readonly string[]): Promise<User> => {
+    const r = await checkRole(c, role);
+    if ("error" in r) {
+      // A role-holder's sign-in too old for the role: that session ends, so
+      // the sign-in page it is sent to asks for a fresh link (no loop back).
+      if (r.stale) db.prepare(`DELETE FROM "session" WHERE id = ?`).run(r.stale);
+      throw r.error;
+    }
+    return r.user;
+  };
+  const getUserWithRole = async (c: Context, role: string | readonly string[]): Promise<User | null> => {
+    if (!userPool) return null;
+    const r = await checkRole(c, role);
+    return "user" in r ? r.user : null;
+  };
+  const allRoles = roleDefs.map((r) => r.name);
+
+  // ---------- Agents (MCP at /mcp) ----------
+
+  const viaOf = (user: User): string | null => {
+    const agent = agentOf(user);
+    return agent ? `agent: ${agent.name}` : null;
+  };
+  const agents: Agents | null =
+    auth && roleStore
+      ? mountAgents({
+          root,
+          db,
+          site,
+          ui,
+          base,
+          version,
+          appType: options.appType ?? "base",
+          instructions: options.agentInstructions,
+          secret,
+          roleDefs,
+          roles: roleStore,
+          isDisabled,
+          verifiedSince: (userId) => {
+            const verified = (db.prepare(`SELECT emailVerified FROM "user" WHERE id = ?`).get(userId) as { emailVerified: number } | undefined)?.emailVerified === 1;
+            if (!verified) {
+              // Not (or no longer) proven: a later proof starts afresh.
+              db.prepare("UPDATE _kamubase_user_state SET verified_at = NULL WHERE user_id = ?").run(userId);
+              return null;
+            }
+            // Verified before the library kept the time: from now, so no older approval counts.
+            return verifiedAtOf(userId) ?? markVerified(userId);
+          },
+          session: sessionOf,
+          roleSessionSeconds: ROLE_SESSION_SECONDS,
+          consent: async (c, body) => (await (auth.api as unknown as { oauth2Consent(o: unknown): Promise<{ url: string }> }).oauth2Consent({ body, headers: c.req.raw.headers })),
+          authServerMetadata: (c) => auth.handler(new Request(`${base}/auth/.well-known/oauth-authorization-server`, { headers: c.req.raw.headers })),
+          record: (user, action, target, detail) => audit.record("users", user.email, action, target ?? null, detail ?? null, viaOf(user)),
+          limits: {
+            request: (c, key) => limits.agentRequest.check(c, key),
+            person: (c, key) => limits.agentPerson.check(c, key),
+            unauthorized: (c) => limits.agentUnauthorized.check(c),
+            write: (c, key) => limits.agentWrite.check(c, key),
+          },
+          renderPage,
+        })
+      : null;
+
+  const getSuperadmin = async (c: Context): Promise<SuperadminIdentity | null> => (fromOwnPages(c) ? superadmins.identify(c.req.raw.headers) : null);
+  const requireSuperadmin = async (c: Context): Promise<SuperadminIdentity> => {
+    const s = await getSuperadmin(c);
+    if (!s) throw new HTTPException(401, { message: "Superadmin sign-in required", cause: CP_SIGN_IN });
+    return s;
+  };
+
+  // After a link sign-in the front door offers a password; Better Auth's setPassword is server-only.
+  const passwords = userPool && authOptions.emailAndPassword?.enabled === true;
+  const passwordOf = userPool ? db.prepare("SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL") : null;
+  if (auth && passwords) {
+    root.post("/auth-password/set", async (c) => {
+      await requireUser(c);
+      const input = await c.req.json().catch(() => null);
+      const newPassword = typeof input?.password === "string" ? input.password : "";
+      try {
+        await auth.api.setPassword({ body: { newPassword }, headers: c.req.raw.headers });
+      } catch (err) {
+        if (isAPIError(err)) return c.json({ error: err.message }, err.statusCode as 400);
+        throw err;
+      }
+      return c.json({ ok: true });
+    });
+  }
+
+  const assets = await loadAssets(new URL("../public", import.meta.url));
+  const theme = themeCss(site);
+  root.get("/_kamubase/theme.css", (c) => c.body(theme, 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));
+
+  // ---------- Pages ----------
+
+  const routes = root;
+  const pages = new Hono();
+  const places: Place[] = [];
+  const setupSteps: SetupStep[] = [];
+  const exports: DataExport[] = [];
+  const usageSeries: UsageSeries[] = [];
+  const userDeleteHooks: UserDeleteHook[] = [];
+  const auditLabels: Record<string, string> = {};
+  const visiblePlaces = async (user: User): Promise<AreaPlace[]> => {
+    const mine = roleStore?.of(user) ?? [];
+    const out: AreaPlace[] = [];
+    for (const p of places) {
+      if (p.roles && !p.roles.some((r) => mine.includes(r))) continue;
+      if (p.show && !(await p.show(user))) continue;
+      out.push(p);
+    }
+    return out;
+  };
+  /** The admin area's shell for a role-holder, with no check: the callers check. */
+  const renderAreaShell = async (c: Context, user: User, page: AppPageOptions): Promise<Response> => {
+    const nav: NavItem[] = page.nav ?? [
+      { label: at.home, href: "/admin", icon: "home" },
+      ...(await visiblePlaces(user)).flatMap((p) => (p.href ? [{ label: p.label, href: p.href, icon: p.icon }] : [])),
+    ];
+    const shellUser: ShellUser = {
+      email: user.email,
+      name: user.name,
+      menu: [
+        { label: at.account, href: "/auth-account", icon: "user" },
+        { label: at.publicSite, href: "/", icon: "globe" },
+        "separator",
+        { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/auth", "data-kb-home": "/" } },
+      ],
+    };
+    const path = new URL(c.req.url).pathname;
+    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav }, "/admin"), page.status ?? 200, pageHeaders(site, page.allow));
+  };
+  const renderAppPage = async (c: Context, page: AppPageOptions): Promise<Response> => {
+    if (allRoles.length === 0) throw new HTTPException(403, { message: at.noAccessTitle, cause: AREA_FORBIDDEN });
+    return renderAreaShell(c, await requireRole(c, allRoles), page);
+  };
+  const renderCpShell = (c: Context, sa: SuperadminIdentity, page: AppPageOptions): Response => {
+    const shellUser: ShellUser = {
+      email: sa.email,
+      name: sa.name,
+      menu: [
+        { label: ct.menu.account, href: "/_/account", icon: "key" },
+        ...(allRoles.length ? [{ label: ct.menu.appArea, href: "/admin", icon: "settings" as const }] : []),
+        { label: ct.menu.publicSite, href: "/", icon: "globe" },
+        "separator",
+        { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": SUPERADMIN_BASE_PATH, "data-kb-home": "/_/" } },
+      ],
+    };
+    const path = new URL(c.req.url).pathname;
+    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav: cpNav(ct), styles: [...(page.styles ?? [])] }, "/_/", ct.badge), page.status ?? 200, pageHeaders(site, page.allow));
+  };
+
+  if (roleStore) {
+    mountAppArea(root, {
+      site,
+      ui,
+      roles: roleStore,
+      signInPath,
+      renderPage,
+      renderAppPage: (c, page) => renderAppPage(c, page),
+      getUser,
+      requireAnyRole: (c) => requireRole(c, allRoles),
+      places: visiblePlaces,
+      setupSteps: async (user) => {
+        const out: { label: string; text?: string; href?: string; done: boolean }[] = [];
+        for (const step of setupSteps) {
+          if (step.show && !(await step.show(user))) continue;
+          out.push({ label: step.label, text: step.text, href: step.href, done: await step.done() });
+        }
+        return out;
+      },
+    });
+  }
+  mountDataPages(root, {
+    db,
+    site,
+    ui,
+    audit,
+    userDeleteHooks,
+    userPool,
+    renderPage,
+    getUser,
+    https: new URL(config.baseUrl).protocol === "https:",
+    accountCards: (c, user) => agents?.accountCards(c, user) ?? [],
+  });
+
+  const settings = (): SettingSource[] => {
+    const from = (name: string, fallback: string) => (env[name] !== undefined ? `env ${name}` : fallback);
+    const out: SettingSource[] = [{ name: "KAMUBASE_URL", value: config.baseUrl, source: from("KAMUBASE_URL", "default") }];
+    for (const [key, name] of SITE_SETTINGS) {
+      const value = String(site[key] ?? "");
+      const appDefault = options.site?.[key] !== undefined || (key === "intro" && !loaded.intro && options.defaultIntro?.[site.lang]);
+      out.push({ name, value, source: from(name, appDefault ? "app default (createApp)" : "library default") });
+    }
+    const listed: [string, string][] = [
+      ["KAMUBASE_TRUSTED_ORIGINS", config.trustedOrigins.join(", ")],
+      ["KAMUBASE_OWNER_EMAILS", (config.ownerEmails ?? []).join(", ")],
+      ["KAMUBASE_MAIL_URL", config.mailUrl ?? ""],
+      ["KAMUBASE_EMAIL_FROM_NAME", config.emailFromName || ""],
+      ["BUCKET_NAME", config.s3?.bucket ?? ""],
+      ["AWS_ENDPOINT_URL_S3", config.s3?.endpoint ?? ""],
+      ["KAMUBASE_INSTANCE_ID", config.instanceId],
+      ["KAMUBASE_MAIL_ALLOW_PRIVATE", config.mailAllowPrivate ? "1" : ""],
+      ["KAMUBASE_CLIENT_IP_HEADER", config.clientIpHeader ?? "none (TCP peer)"],
+    ];
+    for (const [name, value] of listed) out.push({ name, value, source: from(name, "default") });
+    return out;
+  };
+  mountControlPlane(root, {
+    db,
+    config,
+    site,
+    ui,
+    version,
+    pool: superadmins,
+    roles: roleStore,
+    audit,
+    usage,
+    hiddenTables,
+    schema,
+    exports,
+    usageSeries,
+    auditLabels,
+    settings,
+    secretNames: () => secrets.names(),
+    places: () => places.map((p) => ({ label: p.label, href: p.href, roles: p.roles })),
+    routes: () => {
+      const seen = new Set<string>();
+      return root.routes
+        .filter((r) => r.method !== "ALL" && !r.path.includes("*"))
+        .map((r) => ({ method: r.method, path: r.path }))
+        .filter((r) => !seen.has(`${r.method} ${r.path}`) && seen.add(`${r.method} ${r.path}`) !== undefined);
+    },
+    setupSteps: async () => {
+      const out: { label: string; text?: string; href?: string; done: boolean }[] = [];
+      for (const step of setupSteps) out.push({ label: step.label, text: step.text, href: step.href, done: await step.done() });
+      return out;
+    },
+    cron,
+    files: { list: () => storage.list(), delete: (key) => storage.delete(key), where: s3 ? `bucket ${s3.bucket}` : "volume (files/)" },
+    deleteUser: (id) => {
+      const u = db.prepare(`SELECT id, email, name, emailVerified FROM "user" WHERE id = ?`).get(id) as { id: string; email: string; name: string; emailVerified: number } | undefined;
+      if (u) deleteUser(db, { pool: "users", id: u.id, email: u.email, name: u.name, emailVerified: u.emailVerified === 1 } as User, userDeleteHooks);
+    },
+    sendEmail,
+    mailServers,
+    limits: {
+      mail: (c, account) => limits.cpMail.enforce(c, account),
+      link: (c, address) => limits.cpLink.enforce(c, address),
+      code: limits.cpCode,
+      failedCode: limits.cpFailedCode,
+      refuse: (retryAfter) => {
+        throw rateLimited(retryAfter);
+      },
+    },
+    renderPage,
+    renderShell: renderCpShell,
+    getSuperadmin,
+    requireSuperadmin,
+    pendingSuperadmin: async (c) => (fromOwnPages(c) ? superadmins.twoFactor.pending(c.req.raw.headers) : null),
+  });
+
+  // A living style guide of every component and blueprint, for whoever
+  // builds an app: on for a local base URL or with KAMUBASE_STYLEGUIDE=1.
+  if (styleGuideEnabled(env, config.baseUrl)) {
+    const sample = { pool: "users", id: "styleguide", email: "aino.virtanen@example.fi", name: "Aino Virtanen", emailVerified: true } as unknown as User;
+    const guide = styleGuide({ site, ui, renderPage, renderAppPage: (c, page) => renderAreaShell(c, sample, page) });
+    root.get("/_kamubase/styleguide", (c) => guide.page(c, ""));
+    root.get("/_kamubase/styleguide/:page", (c) => guide.page(c, c.req.param("page")));
+    root.post("/_kamubase/styleguide/partial", (c) => guide.post(c));
+  }
+
+  root.get("/_kamubase/:file", (c) => assets.response(c.req.param("file"), { "x-content-type-options": "nosniff" }) ?? c.json({ error: "Not found" }, 404));
+
+  // The defaults go in last, at the first request: a customer's route for the same path wins.
+  let sealed = false;
+  const seal = () => {
+    if (sealed) return;
+    sealed = true;
+    root.route("/", pages);
+    cron.seal();
+    const door = async (c: Context) => {
+      const user = auth ? await getUser(c) : null;
+      const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
+      if (user && next && next !== "/") return c.redirect(next, 303);
+      const page = frontDoorPage(site, ui, {
+        userPool,
+        user,
+        passwords,
+        inviteOnly,
+        next,
+        hasRole: user ? (roleStore?.of(user).length ?? 0) > 0 : false,
+        hasPassword: user && passwordOf ? passwordOf.get(user.id) !== undefined : false,
+        linkError: c.req.query("error") !== undefined,
+        deleted: c.req.query("deleted") !== undefined,
+      });
+      return renderPage(c, page);
+    };
+    root.get("/", door);
+    root.get("/sign-in", door);
+    const iconHeaders = { "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" };
+    const icons = site.iconUrl ? null : { svg: iconSvg(site), ico: iconIco(site), touch: iconPng(site, 180) };
+    const icon = (body: string | Uint8Array, type: string) => (c: Context) =>
+      icons ? c.body(body as never, 200, { ...iconHeaders, "content-type": type }) : c.redirect(site.iconUrl!, 302);
+    root.get("/icon.svg", icon(icons?.svg ?? "", "image/svg+xml"));
+    root.get("/favicon.ico", icon(icons?.ico ?? "", "image/x-icon"));
+    root.get("/apple-touch-icon.png", icon(icons?.touch ?? "", "image/png"));
+    root.get("/site.css", (c) => c.body("", 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));
+  };
+
+  let server: ServerType | undefined;
+  const close = () => {
+    server?.close();
+    // close() only stops new connections: a kept-alive one would go on being
+    // served by this app after its database is closed (a 500 for the client).
+    // Dropped, the client connects again, to whatever listens next.
+    (server as HttpServer | undefined)?.closeAllConnections();
+    if (db.isOpen) {
+      // A job still running is recorded interrupted while the database is open.
+      cron.stop();
+      usage.close();
+      limitStore.close();
+      db.close();
+    }
+  };
+
+  self = {
+    config,
+    env,
+    db,
+    routes,
+    pages,
+    site,
+    hasUserPool: userPool,
+    addPlace: (place) => {
+      for (const r of place.roles ?? []) if (!allRoles.includes(r)) throw new Error(`addPlace: ${r} is not one of the app's roles`);
+      places.push(place);
+    },
+    ui,
+    noPrefetch: (...prefixes) => {
+      for (const p of prefixes) if (!p.startsWith("/")) throw new Error(`noPrefetch: ${p} is not a path prefix`);
+      noPrefetch.push(...prefixes);
+    },
+    partialTargets,
+    renderPage,
+    renderAppPage,
+    fetch: (request) => {
+      seal();
+      return root.fetch(request);
+    },
+    getUser,
+    requireUser,
+    requireRole,
+    getUserWithRole,
+    audit: (user, action, target, detail) => {
+      if (user.pool !== "users") throw new Error("app.audit: records what a user (a role-holder) did");
+      audit.record("users", user.email, action, target ?? null, detail ?? null, viaOf(user));
+    },
+    tool: (def) => {
+      if (!agents) throw new Error("app.tool: an agent acts as a person of the user pool, and this app has none (users: false).");
+      agents.tool(def);
+    },
+    cron: (job) => cron.define(job),
+    sendEmail,
+    sendEmailBatch: mailer.sendBatch,
+    mailEvents: mailer.events,
+    mailer: (settings, from) =>
+      createOwnMailer(settings, from, {
+        find: (name) => secrets.find(name),
+        secretVersion: (name) => {
+          const value = secrets.find(name);
+          // Tells a changed value from the same one without keeping it: keyed
+          // with the instance secret and cut short, so the stored fingerprint
+          // cannot be used to check guesses of a password.
+          return value === undefined ? undefined : createHmac("sha256", secret).update(`kamubase-secret-version:${name}:${value}`).digest("hex").slice(0, 12);
+        },
+        fetch: options.fetch ?? fetch,
+        serverConfirmed: (secret, server) => mailServers.confirmed(secret, server),
+        requestServer: (secret, server) => mailServers.request(secret, server),
+        smtp: { clientName: new URL(config.baseUrl).hostname, allowPrivate: config.mailAllowPrivate ?? false, ca: options.smtpCa },
+      }),
+    clientIp: callerIp,
+    rateLimit,
+    tooMany,
+    bodyLimit: (path, maxBytes) => {
+      const prefix = path.endsWith("/*");
+      const bare = prefix ? path.slice(0, -2) : path;
+      if (!/^\/[^*?#]*$/.test(bare) || bare.length < 2) throw new Error(`bodyLimit: ${path} is not a path, or a prefix ending in /*`);
+      if (/^\/(_|auth(\/|-|$))/.test(bare)) throw new Error(`bodyLimit: ${path} is the library's; its limit stays`);
+      if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_BODY_LIMIT) throw new Error(`bodyLimit: maxBytes must be 1 to ${MAX_BODY_LIMIT}`);
+      bodyLimits.push({ path: bare, prefix, max: maxBytes });
+    },
+    addSetupStep: (step) => void setupSteps.push(step),
+    addExport: (dataset) => {
+      if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(dataset.id) || dataset.id === "audit" || exports.some((e) => e.id === dataset.id)) {
+        throw new Error(`addExport: id must be a unique slug, not ${dataset.id}`);
+      }
+      exports.push(dataset);
+    },
+    addUsage: (series) => void usageSeries.push(series),
+    onUserDelete: (run, note) => {
+      if (!userPool) noUserPool();
+      userDeleteHooks.push({ run, note });
+    },
+    addAuditLabels: (labels) => void Object.assign(auditLabels, labels),
+    roles,
+    storage,
+    secrets,
+    listen() {
+      seal();
+      const lim = { ...serverLimits(config.maxUploadBytes), ...config.server };
+      server = serve(
+        {
+          fetch: root.fetch,
+          port: config.port,
+          hostname: "0.0.0.0",
+          serverOptions: {
+            headersTimeout: lim.headersTimeout,
+            requestTimeout: lim.requestTimeout,
+            keepAliveTimeout: lim.keepAliveTimeout,
+            connectionsCheckingInterval: lim.connectionsCheckingInterval,
+            maxHeaderSize: lim.maxHeaderSize,
+          },
+        },
+        (info) => {
+          console.log(`kamubase ${version} listening on :${info.port}`);
+        },
+      );
+      // Idle sockets (no byte either way): server.timeout is not a constructor option.
+      (server as HttpServer).setTimeout(lim.socketTimeout);
+      // Fly stops idle machines with SIGINT/SIGTERM: running jobs get a few
+      // seconds, then the app closes (closing the db checkpoints the WAL).
+      for (const signal of ["SIGINT", "SIGTERM"] as const) {
+        process.once(signal, () => {
+          void self!.shutdown().finally(() => process.exit(0));
+        });
+      }
+      // What fell due while the machine slept runs now (once), then the timer takes over.
+      cron.start();
+      return server;
+    },
+    close,
+    async shutdown(graceMs = CRON_SHUTDOWN_GRACE_MS) {
+      await cron.drain(graceMs);
+      // The app's own close (an app may wrap it) on the same object.
+      self!.close();
+    },
+  };
+  recordSurface(self, auth ? endpointsOf(auth.api as unknown as Record<string, unknown>) : [], superadmins.endpoints);
+  return self;
+}
+
+function noUserPool(): never {
+  throw new Error("This app has no user pool (createApp({ users: false })): there are no user accounts.");
+}
+

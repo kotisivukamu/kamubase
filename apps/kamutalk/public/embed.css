@@ -1,0 +1,73 @@
+/*
+ * Kamutalk widget. It sits on the customer's own site, so it inherits the
+ * site's font and text colour and draws lines and fields from currentColor.
+ * A site restyles it with its own rules on .kamutalk .kt-*.
+ */
+.kamutalk { max-width: 44rem; font: inherit; color: inherit; line-height: 1.55; }
+.kamutalk .kt-title { font-size: 1.3em; line-height: 1.25; margin: 0 0 0.75em; }
+.kamutalk .kt-list { list-style: none; margin: 0 0 1.25em; padding: 0; }
+.kamutalk .kt-comment { padding: 0.9em 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.kamutalk .kt-comment:last-child { border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+.kamutalk .kt-reply { margin-left: 1.5em; padding-left: 1em; border-left: 2px solid color-mix(in srgb, currentColor 15%, transparent); }
+.kamutalk .kt-dim { opacity: 0.7; }
+.kamutalk .kt-deleted { font-style: italic; opacity: 0.72; font-size: 0.92em; }
+.kamutalk .kt-more { margin: 0 0 1.25em; }
+.kamutalk .kt-head { display: flex; flex-wrap: wrap; gap: 0.25em 0.75em; align-items: baseline; }
+.kamutalk .kt-body { margin: 0.35em 0 0.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kamutalk .kt-muted { opacity: 0.72; font-size: 0.92em; margin: 0; }
+.kamutalk .kt-badge { font-size: 0.78em; padding: 0.1em 0.55em; border: 1px solid currentColor; border-radius: 999px; opacity: 0.8; }
+.kamutalk .kt-notice {
+  margin: 0 0 1em;
+  padding: 0.65em 0.85em;
+  border-radius: 0.45em;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-size: 0.95em;
+}
+.kamutalk .kt-form { display: grid; gap: 0.7em; margin-top: 0.75em; max-width: 32rem; }
+.kamutalk .kt-field { display: grid; gap: 0.25em; font-size: 0.92em; font-weight: 600; }
+.kamutalk .kt-input {
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: transparent;
+  min-height: 2.6em;
+  padding: 0.5em 0.7em;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.45em;
+  width: 100%;
+  box-sizing: border-box;
+}
+.kamutalk textarea.kt-input { resize: vertical; }
+.kamutalk .kt-row { display: flex; flex-wrap: wrap; gap: 0.6em 1em; align-items: center; }
+.kamutalk .kt-button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 2.6em;
+  padding: 0.45em 1.15em;
+  border: 1px solid currentColor;
+  border-radius: 0.45em;
+  background: transparent;
+  color: inherit;
+}
+.kamutalk .kt-button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.kamutalk .kt-link {
+  font: inherit;
+  font-size: 0.92em;
+  cursor: pointer;
+  padding: 0.2em 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.kamutalk .kt-link:hover { text-decoration-thickness: 2px; }
+.kamutalk .kt-button:focus-visible, .kamutalk .kt-link:focus-visible, .kamutalk .kt-input:focus-visible, .kamutalk a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.kamutalk .kt-button:disabled { opacity: 0.55; cursor: default; }
+/* The bot trap: off-screen, never seen or tabbed to. */
+.kamutalk .kt-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.kamutalk .kt-who { display: flex; flex-wrap: wrap; gap: 0.25em 0.9em; align-items: baseline; }

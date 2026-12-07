@@ -1,0 +1,63 @@
+# Typecheck, tests, the browser tests and the generated customer repos, on
+# every push and every pull request (forks included). No secrets: nothing
+# here can publish or push anything, and the token is read-only.
+#
+# Third-party actions are pinned to a commit; see the TODO below.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # TODO(pin): replace each tag with the commit SHA of that release and
+      # keep the tag in a comment, e.g. actions/checkout@<40-hex sha> # v4.x.y
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - run: pnpm install --frozen-lockfile
+      # The Litestream the runtime image pins, for test/backup.test.ts
+      # (which skips without it).
+      - name: Litestream
+        run: |
+          v=$(sed -n 's/^ARG LITESTREAM_VERSION=//p' build/runtime.Dockerfile)
+          sum=$(sed -n 's/^ARG LITESTREAM_SHA256_AMD64=//p' build/runtime.Dockerfile)
+          curl -fsSL -o "$RUNNER_TEMP/litestream.tar.gz" \
+            "https://github.com/benbjohnson/litestream/releases/download/v$v/litestream-$v-linux-x86_64.tar.gz"
+          echo "$sum  $RUNNER_TEMP/litestream.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/litestream.tar.gz" -C "$RUNNER_TEMP/bin" litestream
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm typecheck
+      - run: pnpm test
+      # A customer repo generated from templates/ installs, typechecks and
+      # boots outside the workspace (scripts/repo-template/).
+      - run: pnpm test:repo
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: pnpm test:e2e
