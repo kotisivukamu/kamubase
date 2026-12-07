@@ -1820,10 +1820,11 @@ CI (`.github/workflows/`):
   variable `IMAGES_APP` names (secret `FLY_API_TOKEN`). A hosting platform
   pins one tag per app; a new build reaches customers only when the platform
   changes its pin.
-- `publish.yml`: on a `v*` tag only, see "Releases" below.
+- `publish.yml`: on a published GitHub release only, see "Releases" below.
 
 Every workflow has `permissions: contents: read` at the top; only
-`publish.yml`'s jobs add `id-token: write` (npm provenance) and
+`publish.yml`'s jobs add `id-token: write` (npm trusted publishing and
+provenance) and
 `contents: write` (attaching the templates to the release). Secrets are
 never used by a workflow that runs for pull requests, and none uses
 `pull_request_target`.
@@ -1838,9 +1839,13 @@ root `LICENSE` (`test/packages.test.ts` keeps the copies and the manifests in
 step). A customer backend has its own small repo that depends on one app
 package.
 
-- **Releases** (`.github/workflows/publish.yml`): `node scripts/set-version.ts
-  X.Y.Z`, commit, tag `vX.Y.Z`. The four packages share one version, and the
-  apps depend on `@kamubase/core` exactly (`workspace:*`), so a customer
+- **Releases** (`.github/workflows/publish.yml`): the release skill
+  (`.claude/skills/release/SKILL.md`) writes the notes and creates a draft
+  GitHub release `vX.Y.Z`; publishing the draft runs the workflow, which sets
+  the version from the tag (`scripts/set-version.ts`, no version commit; the
+  `package.json` files keep the last hand-set version). npm auth is trusted
+  publishing (OIDC): no token, no secret. The four packages share one
+  version, and the apps depend on `@kamubase/core` exactly (`workspace:*`), so a customer
   repo pins one version and gets one known set. Versions are immutable (npm
   refuses a second publish). The workflow tests (`test:repo` with the
   images), publishes in dependency order (`pnpm pack`, then

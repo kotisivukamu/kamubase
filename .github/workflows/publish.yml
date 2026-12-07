@@ -1,22 +1,30 @@
-# A release: on a tag vX.Y.Z, publishes @kamubase/core, @kamubase/comments,
-# @kamubase/courses and @kamubase/newsletter at X.Y.Z to the public npm registry (with
-# provenance), then attaches the customer repo template of each app at the
-# same version (talk.json, lms.json, news.json, base.json) to the GitHub
-# release of the tag, where a hosting platform fetches them.
+# A release: publishing a GitHub release vX.Y.Z publishes @kamubase/core,
+# @kamubase/comments, @kamubase/courses and @kamubase/newsletter at X.Y.Z to
+# the public npm registry (with provenance), then attaches the customer repo
+# template of each app at the same version (talk.json, lms.json, news.json,
+# base.json) to that release, where a hosting platform
+# fetches them.
 #
-# Cut a release: `node scripts/set-version.ts X.Y.Z`, commit, push, then tag
-# that commit `vX.Y.Z` (or create a GitHub release with that tag). The four
-# packages always share one version. A version is immutable: npm refuses to
-# publish one twice, and a re-run after a partial failure only adds what is
-# missing. Ordinary pushes and pull requests never publish.
+# Cut a release with the release skill (.claude/skills/release/SKILL.md): it
+# writes the notes and creates a draft release; publishing the draft runs
+# this. The version comes from the tag (scripts/set-version.ts runs here), so
+# there is no version commit. The four packages always share one version. A
+# version is immutable: npm refuses to publish one twice, and a re-run after a
+# partial failure only adds what is missing (workflow_dispatch with the tag).
+# Pushing a tag alone publishes nothing.
 #
-# Secret: NPM_TOKEN, an npm token that may publish the @kamubase packages.
-# It exists only in the publish step; installs and tests run without it.
+# npm auth: trusted publishing (OIDC), no token. Each package on npmjs.com has
+# a trusted publisher for this repository and this file, publish.yml.
 name: publish
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag to (re)publish, vX.Y.Z"
+        required: true
 
 permissions:
   contents: read
@@ -24,6 +32,9 @@ permissions:
 concurrency:
   group: publish
   cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
   test:
@@ -33,6 +44,7 @@ jobs:
       # keep the tag in a comment, e.g. actions/checkout@<40-hex sha> # v4.x.y
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -40,12 +52,8 @@ jobs:
       - run: npm install -g pnpm@11.3.0
       - name: The tag is the version of every package
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
-          for p in packages/kamubase apps/kamutalk apps/kamulms apps/kamunews; do
-            v=$(node -p "require('./$p/package.json').version")
-            [ "$v" = "$VERSION" ] || { echo "$p is $v, the tag says $VERSION"; exit 1; }
-          done
+          echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "tag $TAG is not vX.Y.Z"; exit 1; }
+          node scripts/set-version.ts "${TAG#v}"
       - run: pnpm install --frozen-lockfile
       # The Litestream the runtime image pins, for test/backup.test.ts.
       - name: Litestream
@@ -78,26 +86,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npm install -g pnpm@11.3.0
+      # Trusted publishing needs npm 11.5.1 or later.
+      - run: npm install -g npm@11 pnpm@11.3.0
+      - run: node scripts/set-version.ts "${TAG#v}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # pnpm pack turns workspace:* into the exact version; npm publishes the
-      # tarball with a provenance statement. In dependency order; a version
-      # already there (a re-run) is skipped, never replaced. The token is in
-      # a config file of this step only, removed when it ends.
+      # tarball, authenticated by the job's OIDC token (trusted publishing),
+      # which also signs the provenance statement. In dependency order; a
+      # version already there (a re-run) is skipped, never replaced.
       - name: Publish the packages
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           mkdir -p "$RUNNER_TEMP/tarballs"
-          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"
-          trap 'rm -f "$NPM_CONFIG_USERCONFIG"' EXIT
-          echo '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
           for name in @kamubase/core @kamubase/comments @kamubase/courses @kamubase/newsletter; do
             if npm view "$name@$VERSION" version >/dev/null 2>&1; then
               echo "$name@$VERSION is already published"
@@ -116,6 +122,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -123,7 +130,7 @@ jobs:
       - run: npm install -g pnpm@11.3.0
       - name: Make the repo templates against the registry
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           mkdir -p out
           for app in talk lms news base; do
             node scripts/repo-template/generate.ts template --app "$app" --version "$VERSION" --out "out/$app.json"
@@ -140,9 +147,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="$GITHUB_REF_NAME"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes "Packages @kamubase/* ${TAG#v} on npm."
           have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for app in talk lms news base; do
             if echo "$have" | grep -qx "$app.json"; then
