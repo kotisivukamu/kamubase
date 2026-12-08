@@ -8,6 +8,11 @@ import { legalLinks, legalTexts } from "./legal.ts";
 /** The library's public source, credited under the front door's card. */
 export const KAMUBASE_REPO = "https://github.com/kotisivukamu/kamubase";
 
+/** GitHub's mark, beside the credit: the link goes to the source. */
+const GITHUB_MARK = raw(
+  '<svg class="kb-door-gh" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
+);
+
 // The front door: every instance answers `/` with the site's name and intro.
 // With an audience (a user pool) it is their sign-in: an emailed link, a
 // password where the app allows one, and, signed in, the address, a
@@ -267,7 +272,7 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
   // In every card's foot: the privacy policy, the terms and the people who
   // run the service's own door (the control panel, a separate sign-in).
   const foot = html`<footer class="kb-door-foot"><a href="${links.privacy}"${external(links.privacy)}>${lt.privacy}</a><a href="${links.terms}"${external(links.terms)}>${lt.terms}</a><a href="/_/">${t.panelLink}</a></footer>`;
-  const credit = html`<p class="kb-door-credit"><a href="${KAMUBASE_REPO}" target="_blank" rel="noopener">Kamubase</a></p>`;
+  const credit = html`<p class="kb-door-credit"><a href="${KAMUBASE_REPO}" target="_blank" rel="noopener">${GITHUB_MARK}<span>Kamubase</span></a></p>`;
   const next = state.next ? raw(` data-next="${html`${state.next}`}"`) : "";
   const page = (main: Html): PageOptions => ({ main: html`${main}${credit}`, layout: "door", scripts: ["/_kamubase/front.js"] });
   if (!state.userPool) {

@@ -1551,7 +1551,8 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 :where(.kb) .kb-door-foot a { color: var(--muted); text-decoration: none; }
 :where(.kb) .kb-door-foot a:hover { color: var(--text); text-decoration: underline; }
 .kb-door-credit { text-align: center; font-size: var(--fs-xs); letter-spacing: 0.02em; }
-:where(.kb) .kb-door-credit a { color: var(--subtle); text-decoration: none; }
+:where(.kb) .kb-door-credit a { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--subtle); text-decoration: none; }
+.kb-door-gh { width: 0.95rem; height: 0.95rem; fill: currentColor; }
 :where(.kb) .kb-door-credit a:hover { color: var(--text); }
 
 /* The default privacy policy and terms */
