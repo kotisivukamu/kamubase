@@ -113,6 +113,7 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   assert.match(html, /data-kb="code"[\s\S]*autocomplete="one-time-code"/);
   // The door signs in by code or link only (the widget keeps passwords), after the terms.
   assert.doesNotMatch(html, /data-kb="password"/);
+  assert.match(html, /id="kb-signin">Sign in or create an account<\/h2>/);
   assert.match(html, /<input type="checkbox" name="consent" required>[\s\S]*href="\/terms"[\s\S]*href="\/privacy"/);
   assert.match(html, /<footer class="kb-door-foot"><a href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a><a href="\/_\/">Control panel<\/a><\/footer>/);
   assert.match(html, /href="https:\/\/github\.com\/kotisivukamu\/kamubase"/);

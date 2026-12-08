@@ -1564,6 +1564,8 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-legal-note { margin-top: var(--sp-4) !important; padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--warning-line); border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-sm); }
 @media (max-width: 40rem) { .kb-legal { --card-pad: var(--sp-5); } }
 
+.kb-door .kb-door-title { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.015em; }
+
 /* The code step */
 .kb-code-to { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); overflow-wrap: anywhere; }
 .kb-code-to strong { color: var(--text); }

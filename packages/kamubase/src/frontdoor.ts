@@ -43,6 +43,7 @@ export interface Place {
 
 interface Texts {
   signInTitle: string;
+  signInOrJoin: string;
   email: string;
   sendLink: string;
   linkHelp: string;
@@ -84,6 +85,7 @@ interface Texts {
 const TEXTS: Record<SiteLang, Texts> = {
   fi: {
     signInTitle: "Kirjaudu sisään",
+    signInOrJoin: "Kirjaudu tai luo tili",
     email: "Sähköpostiosoite",
     sendLink: "Lähetä kirjautumislinkki",
     linkHelp: "Saat sähköpostiisi linkin, joka kirjaa sinut sisään. Salasanaa ei tarvita.",
@@ -129,6 +131,7 @@ const TEXTS: Record<SiteLang, Texts> = {
   },
   en: {
     signInTitle: "Sign in",
+    signInOrJoin: "Sign in or create an account",
     email: "Email address",
     sendLink: "Send sign-in link",
     linkHelp: "We email you a link that signs you in. No password needed.",
@@ -174,6 +177,7 @@ const TEXTS: Record<SiteLang, Texts> = {
   },
   sv: {
     signInTitle: "Logga in",
+    signInOrJoin: "Logga in eller skapa ett konto",
     email: "E-postadress",
     sendLink: "Skicka inloggningslänk",
     linkHelp: "Du får en länk per e-post som loggar in dig. Inget lösenord behövs.",
@@ -308,7 +312,7 @@ ${ui.button({ label: t.resend, variant: "ghost", size: "sm", attrs: { "data-kb-c
     return page(html`${hero}
 <section class="kb-card kb-door-card kb-signin" aria-labelledby="kb-signin">
 <div class="kb-email-step">
-<h2 class="kb-card-title" id="kb-signin">${t.signInTitle}</h2>
+<h2 class="kb-card-title kb-door-title" id="kb-signin">${state.inviteOnly ? t.signInTitle : t.signInOrJoin}</h2>
 ${error}
 <form class="kb-form" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
 ${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : codes ? t.codeHelp : t.linkHelp })}
