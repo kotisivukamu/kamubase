@@ -64,11 +64,36 @@
   const codeStep = card?.querySelector(".kb-code-step");
   const codeForm = codeStep?.querySelector('form[data-kb="code"]');
   let sentTo = "";
-  const toCode = (linkForm) => {
-    sentTo = String(new FormData(linkForm).get("email") || "");
+  // A reload keeps the code step while the code is valid: the address and
+  // when it was sent, in this tab's sessionStorage (never in the URL).
+  const PENDING = "kb-code-pending";
+  const CODE_MS = 5 * 60 * 1000;
+  const remember = (email) => {
+    try {
+      if (email) sessionStorage.setItem(PENDING, JSON.stringify({ email, at: Date.now() }));
+      else sessionStorage.removeItem(PENDING);
+    } catch {}
+  };
+  const pending = () => {
+    try {
+      const p = JSON.parse(sessionStorage.getItem(PENDING) || "null");
+      return p && typeof p.email === "string" && Date.now() - p.at < CODE_MS ? p.email : null;
+    } catch {
+      return null;
+    }
+  };
+  const toCode = (linkForm, email) => {
+    sentTo = email ?? String(new FormData(linkForm).get("email") || "");
     const button = linkForm.querySelector("button[type=submit]");
     button.disabled = false;
     if (!codeStep || !codeForm) return show(linkForm, linkForm.dataset.ok, "ok");
+    if (!email) {
+      remember(sentTo);
+      // The step lives in the URL's hash (never sent to the server): back returns to the address.
+      if (location.hash !== "#code") history.pushState(null, "", "#code");
+    }
+    const emailInput = linkForm.querySelector('input[name="email"]');
+    if (emailInput) emailInput.value = sentTo;
     codeForm.querySelector('input[name="email"]').value = sentTo;
     codeStep.querySelector("[data-kb-email]").textContent = sentTo;
     show(codeForm, "", "info");
@@ -107,10 +132,20 @@
       paint();
       if (digits.length === 6 && !codeForm.querySelector("button[type=submit]").disabled) codeForm.requestSubmit();
     });
-    codeStep.querySelector('[data-kb-code="back"]').addEventListener("click", () => {
+    const toEmail = () => {
       codeStep.hidden = true;
       emailStep.hidden = false;
       emailStep.querySelector('input[name="email"]')?.focus();
+    };
+    codeStep.querySelector('[data-kb-code="back"]').addEventListener("click", () => {
+      remember(null);
+      if (location.hash === "#code") history.back();
+      else toEmail();
+    });
+    // The browser's back and forward move between the two steps.
+    window.addEventListener("popstate", () => {
+      if (location.hash === "#code" && pending()) toCode(emailStep.querySelector('form[data-kb="link"]'), pending());
+      else toEmail();
     });
     const resend = codeStep.querySelector('[data-kb-code="resend"]');
     resend.addEventListener("click", async () => {
@@ -118,6 +153,7 @@
       resend.disabled = true;
       try {
         await actions.link(new FormData(linkForm), linkForm);
+        remember(sentTo);
         show(codeForm, codeForm.dataset.resent, "ok");
       } catch (err) {
         show(codeForm, err.status === 429 ? codeForm.dataset.tooMany : codeForm.dataset.failed, "error");
@@ -125,6 +161,11 @@
       setTimeout(() => (resend.disabled = false), 15000);
     });
   }
+
+  // Back on the page (a reload) with a code still valid: straight to the code.
+  const waiting = codeForm && location.hash === "#code" ? pending() : null;
+  if (waiting) toCode(emailStep.querySelector('form[data-kb="link"]'), waiting);
+  else if (location.hash === "#code") history.replaceState(null, "", location.pathname + location.search);
 
   for (const form of document.querySelectorAll("form[data-kb]")) {
     form.addEventListener("submit", async (event) => {
@@ -155,6 +196,7 @@
       // Signed in: the server renders the page again. With two-step sign-in
       // on, the password was right but the session waits for the code
       // (data-two-factor is that step's page, on the control plane's door).
+      if (kind === "code") remember(null);
       if (kind === "code" || kind === "password") window.kb?.loading(true);
       if (kind === "code") return location.assign(sameOrigin(form.dataset.next, sameOrigin(form.dataset.home, "/")));
       if (kind === "link" && form.dataset.then === "code") return toCode(form);
