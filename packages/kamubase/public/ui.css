@@ -1616,6 +1616,10 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-otp:has(.kb-otp-input[aria-invalid="true"]) .kb-otp-slot { border-color: var(--danger); }
 .kb-otp:has(.kb-otp-input:disabled) { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .kb-otp-slot[data-caret]::after { animation: none; } }
+.kb-btn.kb-code-link { padding-inline: var(--sp-1); color: var(--accent-text); font-weight: 600; }
+.kb-btn.kb-code-link span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.kb-btn.kb-code-link:hover { background: var(--accent-soft); }
+.kb-btn.kb-code-link:hover span { text-decoration-color: currentColor; }
 .kb-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-4); }
 
 /* Signed in: the person's card */

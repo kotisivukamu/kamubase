@@ -312,8 +312,8 @@ ${ui.button({ label: t.signIn, type: "submit", variant: "primary", block: true }
 ${status}
 </form>
 <div class="kb-code-actions">
-${ui.button({ label: t.otherAddress, variant: "ghost", size: "sm", attrs: { "data-kb-code": "back" } })}
-${ui.button({ label: t.resend, variant: "ghost", size: "sm", attrs: { "data-kb-code": "resend" } })}
+${ui.button({ label: t.otherAddress, variant: "ghost", size: "sm", icon: "chevron-left", class: "kb-code-link", attrs: { "data-kb-code": "back" } })}
+${ui.button({ label: t.resend, variant: "ghost", size: "sm", icon: "mail", class: "kb-code-link", attrs: { "data-kb-code": "resend" } })}
 </div>
 </div>`
       : "";
