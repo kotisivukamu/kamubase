@@ -65,7 +65,7 @@ test("the template is the bare starting point: no migrations, no features", () =
   assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts"]);
 });
 
-test("src/server.ts as the image runs it: appType base, the default intro, /mcp with whoami only, no jobs", async () => {
+test("src/server.ts as the image runs it: appType base, no default intro, /mcp with whoami only, no jobs", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "kamubase-base-boot-"));
   const port = 19000 + Math.floor(Math.random() * 500);
   const base = `http://localhost:${port}`;
@@ -89,7 +89,10 @@ test("src/server.ts as the image runs it: appType base, the default intro, /mcp 
     const meta = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as Record<string, any>;
     assert.equal(meta.kamubase.app.type, "base");
     assert.deepEqual(meta.kamubase.tools.map((t: { name: string }) => t.name), ["whoami"]);
-    assert.match(await (await fetch(`${base}/`, { headers: HTML })).text(), /The backend of this site: user accounts and a control panel\./);
+    // No intro of its own: the door shows the name and the sign-in only.
+    const door = await (await fetch(`${base}/`, { headers: HTML })).text();
+    assert.match(door, /<h1>localhost<\/h1><\/header>/);
+    assert.doesNotMatch(door, /class="kb-intro"/);
   } finally {
     child.kill();
     rmSync(dataDir, { recursive: true, force: true });

@@ -252,7 +252,7 @@ export function mountControlPlane(root: Hono, d: CpDeps): void {
       const errorKey = c.req.query("error");
       const error = errorKey !== undefined ? ui.alert({ tone: "danger", text: errorKey === "expired" ? t.twoFactor.expired : t.linkInvalid, role: "alert" }) : "";
       const attrs = raw(`data-auth="/_/auth" data-home="/_/" data-next="${html`${next}`}" data-two-factor="/_/two-factor"`);
-      const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${t.doorTitle}</h1><div class="kb-intro"><p>${t.doorIntro(site.name)}</p></div></header>
+      const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${t.doorTitle}</h1></header>
 <section class="kb-card kb-signin" aria-labelledby="kb-signin">
 <h2 class="kb-card-title" id="kb-signin">${t.signIn}</h2>
 ${error}

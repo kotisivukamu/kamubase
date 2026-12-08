@@ -33,6 +33,7 @@ import type { Sender } from "./mime.ts";
 import { createMailer, type MailEvents, type SendEmail, type SendEmailBatch, type SendEmailOverride } from "./email.ts";
 import { type Env, readEnv } from "./env.ts";
 import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
+import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
 import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellUser } from "./layout.ts";
 import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
@@ -1332,6 +1333,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     };
     root.get("/", door);
     root.get("/sign-in", door);
+    // The default privacy policy and terms, or a redirect to the site's own (KAMUBASE_PRIVACY_URL, KAMUBASE_TERMS_URL).
+    root.get("/privacy", (c) => (site.privacyUrl ? c.redirect(site.privacyUrl, 302) : renderPage(c, legalPage(site, "privacy"))));
+    root.get("/terms", (c) => (site.termsUrl ? c.redirect(site.termsUrl, 302) : renderPage(c, legalPage(site, "terms"))));
     const iconHeaders = { "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" };
     const icons = site.iconUrl ? null : { svg: iconSvg(site), ico: iconIco(site), touch: iconPng(site, 180) };
     const icon = (body: string | Uint8Array, type: string) => (c: Context) =>

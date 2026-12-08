@@ -111,8 +111,11 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   assert.match(html, /src="https:\/\/cdn\.example\.fi\/logo\.svg"/);
   assert.match(html, />Continue</);
   assert.match(html, /data-kb="code"[\s\S]*autocomplete="one-time-code"/);
-  // The widget's commenters use passwords on this app, so the door offers one too.
-  assert.match(html, /Sign in with a password/);
+  // The door signs in by code or link only (the widget keeps passwords), after the terms.
+  assert.doesNotMatch(html, /data-kb="password"/);
+  assert.match(html, /<input type="checkbox" name="consent" required>[\s\S]*href="\/terms"[\s\S]*href="\/privacy"/);
+  assert.match(html, /<footer class="kb-door-foot"><a href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a><a href="\/_\/">Control panel<\/a><\/footer>/);
+  assert.match(html, /href="https:\/\/github\.com\/kotisivukamu\/kamubase"/);
   // Nothing inline: no style attribute, no inline script.
   assert.doesNotMatch(html, /style=|<script>|<script(?![^>]*\bsrc=)[^>]*>/);
   // The stylesheets in order, the customer's last.
@@ -148,7 +151,7 @@ test("a failed link lands on / with a notice", async () => {
 
 test("site settings: the hostname by default, validated, one set for every app", () => {
   const site = loadSite({}, "https://talk.example.com");
-  assert.deepEqual(site, { name: "talk.example.com", intro: "", logoUrl: null, lang: "fi", accent: "#1f3a5f", iconUrl: null });
+  assert.deepEqual(site, { name: "talk.example.com", intro: "", logoUrl: null, lang: "fi", accent: "#1f3a5f", iconUrl: null, operator: "", privacyUrl: null, termsUrl: null });
   assert.equal(loadSite({}, BASE, { name: "Kurssit" }).name, "Kurssit");
   assert.equal(loadSite({ KAMUBASE_SITE_NAME: "Oma" }, BASE, { name: "Kurssit" }).name, "Oma");
   assert.equal(loadSite({ KAMUBASE_SITE_LANG: "sv" }, BASE).lang, "sv");
@@ -197,7 +200,7 @@ test("the owner's address on the front door is an ordinary commenter; a stranger
   const door = await (await call("/", { cookie })).text();
   assert.doesNotMatch(door, /Moderointi|kb-place/);
   // The way to the control plane is a separate sign-in.
-  assert.match(door, /<a href="\/_\/" class="kb-btn[^"]*"[^>]*>.*Hallintapaneeli<\/span><\/a>/);
+  assert.match(door, /<a href="\/_\/">Hallintapaneeli<\/a>/);
 
   // The proof did not carry over to the stranger: their session and their
   // password are gone (Better Auth drops unproven access on a link sign-in).
@@ -226,14 +229,11 @@ test("over https the link sign-in sets __Host- cookies that sign the browser in;
   assert.match(cookie, /__Host-kamubase\.session_token=/);
   const door = await (await call("/", { cookie })).text();
   assert.match(door, /kb-profile-email">omistaja@example\.fi</);
-  // Offered, not forced.
-  assert.match(door, /Salasana \(valinnainen\)/);
 
   assert.equal((await call("/auth-password/set", { body: { password: "x" }, cookie })).status, 400);
   assert.equal((await call("/auth-password/set", { body: { password: "owners own password" } })).status, 401);
   assert.equal((await call("/auth-password/set", { body: { password: "owners own password" }, cookie })).status, 200);
   assert.equal((await call("/auth-password/set", { body: { password: "another password" }, cookie })).status, 400);
-  assert.doesNotMatch(await (await call("/", { cookie })).text(), /Salasana \(valinnainen\)/);
 
   const pw = await call("/auth/sign-in/email", { body: { email: OWNER, password: "owners own password" } });
   assert.equal(pw.status, 200);
@@ -323,4 +323,31 @@ test("the customer templates serve their own /site.css over the default", async 
   await lmsRoutes(lms);
   assert.match(await (await client(lms)("/site.css")).text(), /loaded last/);
   lms.close();
+});
+
+test("privacy and terms: the defaults say they are defaults until the operator is named; a site's own pages take over", async () => {
+  const mail: unknown[] = [];
+  const plain = await createApp({ config: config(), env: { KAMUBASE_SITE_NAME: "Kahvila" }, sendEmail: async (m) => void mail.push(m) });
+  const call = client(plain);
+  const privacy = await (await call("/privacy")).text();
+  assert.match(privacy, /<h1>Tietosuoja<\/h1>/);
+  assert.match(privacy, /Tämä on palvelun oletusteksti\./);
+  assert.match(privacy, /Palvelun Kahvila ylläpitäjä/);
+  assert.match(await (await call("/terms")).text(), /<h1>Käyttöehdot<\/h1>/);
+  plain.close();
+  const own = await createApp({
+    config: config(),
+    env: { KAMUBASE_SITE_OPERATOR: "Kahvila Oy, info@kahvila.example", KAMUBASE_PRIVACY_URL: "https://kahvila.example/tietosuoja" },
+    sendEmail: async (m) => void mail.push(m),
+  });
+  const call2 = client(own);
+  const redirect = await call2("/privacy");
+  assert.equal(redirect.status, 302);
+  assert.equal(redirect.headers.get("location"), "https://kahvila.example/tietosuoja");
+  const terms = await (await call2("/terms")).text();
+  assert.match(terms, /Palvelun tarjoaa Kahvila Oy, info@kahvila\.example\./);
+  assert.doesNotMatch(terms, /oletusteksti/);
+  assert.match(await (await call2("/")).text(), /<a href="https:\/\/kahvila\.example\/tietosuoja" target="_blank" rel="noopener">Tietosuoja<\/a>/);
+  assert.throws(() => loadSite({ KAMUBASE_TERMS_URL: "http://x.example/terms" }, BASE), /KAMUBASE_TERMS_URL must be an https URL/);
+  own.close();
 });

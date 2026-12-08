@@ -7,11 +7,6 @@ import { addRoutes } from "./routes.ts";
 const app = await createApp({
   appType: "base",
   migrations: new URL("../migrations", import.meta.url),
-  defaultIntro: {
-    fi: "Tämän sivuston taustapalvelu: käyttäjätilit ja hallintapaneeli.",
-    en: "The backend of this site: user accounts and a control panel.",
-    sv: "Den här webbplatsens bakgrundstjänst: användarkonton och en kontrollpanel.",
-  },
 });
 await addRoutes(app);
 app.listen();

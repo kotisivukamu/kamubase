@@ -1460,9 +1460,9 @@ body > .kb-topbar { view-transition-name: kb-topbar; }
 body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: var(--bg); }
 .kb-door-art { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .kb-art { width: 100%; height: 100%; display: block; }
-.kb-art-glow-1 { fill: var(--accent); opacity: 0.34; }
-.kb-art-glow-2 { fill: color-mix(in oklab, var(--accent), #ff4f9a 60%); opacity: 0.26; }
-.kb-art-glow-3 { fill: color-mix(in oklab, var(--accent), #22c7b8 60%); opacity: 0.24; }
+.kb-art-glow-1 { fill: var(--accent); opacity: 0.12; }
+.kb-art-glow-2 { fill: color-mix(in oklab, var(--accent), #ff4f9a 35%); opacity: 0.07; }
+.kb-art-glow-3 { fill: color-mix(in oklab, var(--accent), #22c7b8 35%); opacity: 0.07; }
 .kb-art-dot { fill: color-mix(in srgb, var(--text) 22%, transparent); }
 .kb-art-ring { fill: none; stroke: color-mix(in srgb, var(--accent-text) 22%, transparent); stroke-width: 1; }
 .kb-art-ring-dash { stroke-dasharray: 2 10; stroke-linecap: round; stroke-width: 1.5; }
@@ -1474,12 +1474,12 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-art-spin-4 { animation-duration: 320s; animation-direction: reverse; }
 @keyframes kb-art-turn { to { transform: rotate(360deg); } }
 @media (prefers-color-scheme: dark) {
-  .kb-art-glow-1 { opacity: 0.30; }
-  .kb-art-glow-2, .kb-art-glow-3 { opacity: 0.20; }
+  .kb-art-glow-1 { opacity: 0.16; }
+  .kb-art-glow-2, .kb-art-glow-3 { opacity: 0.08; }
   .kb-art-dot { fill: color-mix(in srgb, var(--text) 16%, transparent); }
   .kb-art-ring { stroke: color-mix(in srgb, var(--accent-text) 30%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .kb-art-spin, .kb-door-pulse { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kb-art-spin { animation: none; } }
 
 .kb-door-main {
   box-sizing: border-box;
@@ -1510,25 +1510,8 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
   box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.25);
 }
 .kb-door-mark .kb-logo { height: 3.5rem; max-width: 12rem; }
-.kb-door-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-5);
-  padding: 0.2rem 0.7rem;
-  border: 1px dashed color-mix(in srgb, var(--accent-text) 45%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 60%, transparent);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.kb-door-pulse { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); animation: kb-door-pulse 2.4s ease-out infinite; }
-@keyframes kb-door-pulse { 70% { box-shadow: 0 0 0 0.5rem transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 .kb-door .kb-hero h1 {
-  margin-top: var(--sp-3);
+  margin-top: var(--sp-5);
   font-size: clamp(2.1rem, 7vw, 3rem);
   line-height: 1.05;
   letter-spacing: -0.035em;
@@ -1551,6 +1534,35 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-door .kb-door-other { margin-top: 0; }
 .kb-door-other .kb-btn { color: var(--muted); }
 
+/* Consent, the card's foot, the credit */
+.kb-consent { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
+.kb-consent input { flex: none; width: 1rem; height: 1rem; margin-top: 0.15rem; accent-color: var(--accent); }
+.kb-consent a { color: var(--accent-text); }
+.kb-door-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-1) var(--sp-5);
+  margin: var(--sp-6) calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad));
+  padding: var(--sp-3) var(--card-pad);
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  font-size: var(--fs-sm);
+}
+:where(.kb) .kb-door-foot a { color: var(--muted); text-decoration: none; }
+:where(.kb) .kb-door-foot a:hover { color: var(--text); text-decoration: underline; }
+.kb-door-credit { text-align: center; font-size: var(--fs-xs); letter-spacing: 0.02em; }
+:where(.kb) .kb-door-credit a { color: var(--subtle); text-decoration: none; }
+:where(.kb) .kb-door-credit a:hover { color: var(--text); }
+
+/* The default privacy policy and terms */
+.kb-legal { --card-pad: var(--sp-8); max-width: 44rem; width: 100%; margin: 0 auto; }
+.kb-legal h1 { font-size: var(--fs-2xl); letter-spacing: -0.02em; }
+.kb-legal h2 { margin-top: var(--sp-6); font-size: var(--fs-md); font-weight: 600; }
+.kb-legal p, .kb-legal ul { margin-top: var(--sp-2); }
+.kb-legal ul { padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
+.kb-legal-note { margin-top: var(--sp-4) !important; padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--warning-line); border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-sm); }
+@media (max-width: 40rem) { .kb-legal { --card-pad: var(--sp-5); } }
+
 /* The code step */
 .kb-code-to { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); overflow-wrap: anywhere; }
 .kb-code-to strong { color: var(--text); }
@@ -1568,7 +1580,6 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-profile-head { display: flex; align-items: center; gap: var(--sp-4); }
 .kb-profile .kb-avatar-lg { --size: 3.5rem; font-size: 1.15rem; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 .kb-profile-who { min-width: 0; }
-.kb-profile-hello { color: var(--muted); font-size: var(--fs-sm); }
 .kb-profile-name { font-size: var(--fs-lg); font-weight: 650; overflow-wrap: anywhere; }
 .kb-profile-email { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .kb-profile-actions { display: grid; gap: var(--sp-2); margin-top: var(--sp-5); }

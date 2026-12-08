@@ -719,8 +719,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   `POST /auth/sign-in/email-otp` of that plugin is open. An app passing its
   own magic-link plugin (the LMS, for its own wording) keeps it, without
   the code. Email and password stays on unless the app turns it off
-  (the LMS does; kamutalk's widget commenters use it), and then the door also
-  offers it. A password sign-up never signs in: the library sets Better
+  (the LMS does; kamutalk's widget commenters use it). The door itself
+  never offers a password: code or link only. A password sign-up never signs in: the library sets Better
   Auth's `emailAndPassword.autoSignIn: false`, so a sign-up for a taken
   address answers exactly like one for a new address (no
   `USER_ALREADY_EXISTS`), and the client signs in with the password next
@@ -740,12 +740,27 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   (`users: false`) the door is only the landing. Either way a quiet link
   leads to `/_/`, the control plane's own sign-in. A failed link comes back
   to `/?error=...` and the door says so.
+- **Consent and the legal pages.** Before an email goes out the door asks
+  the person to accept the terms and confirm having read the privacy policy
+  (a required checkbox; a new account is made at the first sign-in). Every
+  card on the door ends in a footer: privacy, terms, control panel; under
+  it a credit links the public repo. `/privacy` and `/terms` are the
+  library's defaults (`legal.ts`, fi/en/sv): the privacy text names what
+  the library keeps of a person (address, name, password hash, sessions
+  with IP and browser, sign-in days, the role-holders' audit), and both say
+  they are defaults until `KAMUBASE_SITE_OPERATOR` names who runs the
+  service. `KAMUBASE_PRIVACY_URL` / `KAMUBASE_TERMS_URL` (`https:`) point
+  the links and the two paths (302) at the site's own pages; an app may
+  also route the paths itself. An app that keeps more personal data
+  (comments, course progress, subscribers) must say so in its own policy.
 - **Site settings** are env, not secret, and one set for every app:
   `KAMUBASE_SITE_NAME` (default the app's, else the hostname),
   `KAMUBASE_SITE_INTRO`, `KAMUBASE_SITE_LOGO_URL` (`https:`; its origin is
   added to `img-src`), `KAMUBASE_SITE_ICON_URL` (`https:`, see Icons),
   `KAMUBASE_SITE_LANG` (`fi`, `en`, `sv`; the LMS takes `fi`/`en`),
-  `KAMUBASE_SITE_ACCENT` (`#rrggbb`). A bad value stops the boot.
+  `KAMUBASE_SITE_ACCENT` (`#rrggbb`), `KAMUBASE_SITE_OPERATOR` (who runs
+  the service, plain text, at most 300 characters), `KAMUBASE_PRIVACY_URL`
+  and `KAMUBASE_TERMS_URL` (`https:`). A bad value stops the boot.
   `app.site` holds them; `createApp({ site })` gives the app's defaults, env
   wins. The display name on mail defaults to the site name.
 - **The front door is never bare.** Every app passes

@@ -21,6 +21,12 @@ export interface Site {
    * (the site's initial on the accent). Its origin is added to `img-src`.
    */
   iconUrl: string | null;
+  /** Who runs the service and how to reach them (name, address, email), plain text: the controller on the privacy page, the provider in the terms. */
+  operator: string;
+  /** An `https:` privacy policy elsewhere (the customer's own site); else the library's default at /privacy. */
+  privacyUrl: string | null;
+  /** An `https:` terms of use elsewhere; else the library's default at /terms. */
+  termsUrl: string | null;
 }
 
 export const SITE_LANGS: readonly SiteLang[] = ["fi", "en", "sv"];
@@ -28,10 +34,12 @@ export const DEFAULT_ACCENT = "#1f3a5f";
 const ACCENT = /^#[0-9a-fA-F]{6}$/;
 const MAX_NAME = 80;
 const MAX_INTRO = 1000;
+const MAX_OPERATOR = 300;
 
 /**
  * The site settings from `KAMUBASE_SITE_NAME`, `KAMUBASE_SITE_INTRO`,
- * `KAMUBASE_SITE_LOGO_URL`, `KAMUBASE_SITE_LANG` and `KAMUBASE_SITE_ACCENT`.
+ * `KAMUBASE_SITE_LOGO_URL`, `KAMUBASE_SITE_LANG`, `KAMUBASE_SITE_ACCENT`,
+ * `KAMUBASE_SITE_OPERATOR`, `KAMUBASE_PRIVACY_URL` and `KAMUBASE_TERMS_URL`.
  * `defaults` are the app's (e.g. the LMS's name "Kurssit"); env wins. Without
  * either, the name is the instance's hostname. A bad value stops the boot.
  */
@@ -46,7 +54,11 @@ export function loadSite(env: Env, baseUrl: string, defaults: Partial<Site> = {}
   if (!SITE_LANGS.includes(lang as SiteLang)) throw new Error(`KAMUBASE_SITE_LANG must be fi, en or sv, not ${lang}`);
   const logoUrl = httpsUrl("KAMUBASE_SITE_LOGO_URL", env.KAMUBASE_SITE_LOGO_URL || defaults.logoUrl || "");
   const iconUrl = httpsUrl("KAMUBASE_SITE_ICON_URL", env.KAMUBASE_SITE_ICON_URL || defaults.iconUrl || "");
-  return { name, intro, logoUrl, lang: lang as SiteLang, accent, iconUrl };
+  const operator = (env.KAMUBASE_SITE_OPERATOR ?? "").trim() || defaults.operator || "";
+  if (operator.length > MAX_OPERATOR) throw new Error(`KAMUBASE_SITE_OPERATOR must be at most ${MAX_OPERATOR} characters`);
+  const privacyUrl = httpsUrl("KAMUBASE_PRIVACY_URL", env.KAMUBASE_PRIVACY_URL || defaults.privacyUrl || "");
+  const termsUrl = httpsUrl("KAMUBASE_TERMS_URL", env.KAMUBASE_TERMS_URL || defaults.termsUrl || "");
+  return { name, intro, logoUrl, lang: lang as SiteLang, accent, iconUrl, operator, privacyUrl, termsUrl };
 }
 
 function httpsUrl(name: string, raw: string): string | null {
