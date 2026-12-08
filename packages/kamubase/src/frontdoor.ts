@@ -59,7 +59,19 @@ interface Texts {
   inviteOnly: string;
   account: string;
   deleted: string;
-  mail(site: string, url: string): { subject: string; text: string };
+  placeholder: string;
+  codeHelp: string;
+  next: string;
+  codeTitle: string;
+  codeSentTo: string;
+  code: string;
+  codeWrong: string;
+  otherAddress: string;
+  resend: string;
+  resent: string;
+  welcome: string;
+  myAccount: string;
+  mail(site: string, url: string, code: string | null): { subject: string; text: string };
 }
 
 const TEXTS: Record<SiteLang, Texts> = {
@@ -90,11 +102,24 @@ const TEXTS: Record<SiteLang, Texts> = {
     inviteOnly: "Kirjautuminen on vain kutsutuille. Saat linkin, jos osoitteesi on kutsuttu.",
     account: "Tilin tiedot ja poistaminen",
     deleted: "Tilisi on poistettu.",
-    mail: (site, url) => ({
-      subject: `Kirjautumislinkki: ${site}`,
+    placeholder: "Oletusetusivu",
+    codeHelp: "Lähetämme sähköpostiisi kirjautumiskoodin ja linkin. Uusi tili syntyy samalla.",
+    next: "Jatka",
+    codeTitle: "Tarkista sähköpostisi",
+    codeSentTo: "Kuusinumeroinen koodi on matkalla osoitteeseen",
+    code: "Kirjautumiskoodi",
+    codeWrong: "Koodi ei kelpaa. Tarkista se tai pyydä uusi.",
+    otherAddress: "Vaihda osoite",
+    resend: "Lähetä uusi koodi",
+    resent: "Uusi koodi on lähetetty.",
+    welcome: "Tervetuloa",
+    myAccount: "Oma tili",
+    mail: (site, url, code) => ({
+      subject: code ? `Kirjautumiskoodi ${code}: ${site}` : `Kirjautumislinkki: ${site}`,
       text:
-        `Kirjaudu palveluun ${site} tästä linkistä:\n\n${url}\n\n` +
-        "Linkki on voimassa 5 minuuttia ja toimii kerran. Jos et pyytänyt linkkiä, voit jättää tämän viestin huomiotta.\n",
+        (code ? `Kirjautumiskoodisi palveluun ${site}:\n\n    ${code}\n\nKirjoita koodi sivulle, jolla pyysit sitä, tai kirjaudu tästä linkistä:\n\n${url}\n\n` : `Kirjaudu palveluun ${site} tästä linkistä:\n\n${url}\n\n`) +
+        (code ? "Koodi ja linkki ovat voimassa 5 minuuttia." : "Linkki on voimassa 5 minuuttia ja toimii kerran.") +
+        " Jos et pyytänyt tätä, voit jättää viestin huomiotta.\n",
     }),
   },
   en: {
@@ -124,11 +149,24 @@ const TEXTS: Record<SiteLang, Texts> = {
     inviteOnly: "Sign-in is for invited people only. A link is sent if your address was invited.",
     account: "Account details and deletion",
     deleted: "Your account has been deleted.",
-    mail: (site, url) => ({
-      subject: `Sign-in link: ${site}`,
+    placeholder: "Default front page",
+    codeHelp: "We email you a sign-in code and a link. New here? Your account is made as you sign in.",
+    next: "Continue",
+    codeTitle: "Check your email",
+    codeSentTo: "A six-digit code is on its way to",
+    code: "Sign-in code",
+    codeWrong: "That code does not work. Check it or ask for a new one.",
+    otherAddress: "Use another address",
+    resend: "Send a new code",
+    resent: "A new code is on its way.",
+    welcome: "Welcome",
+    myAccount: "Your account",
+    mail: (site, url, code) => ({
+      subject: code ? `Sign-in code ${code}: ${site}` : `Sign-in link: ${site}`,
       text:
-        `Sign in to ${site} with this link:\n\n${url}\n\n` +
-        "The link is valid for 5 minutes and works once. If you did not ask for it, you can ignore this message.\n",
+        (code ? `Your sign-in code for ${site}:\n\n    ${code}\n\nType it on the page where you asked for it, or sign in with this link:\n\n${url}\n\n` : `Sign in to ${site} with this link:\n\n${url}\n\n`) +
+        (code ? "The code and the link are valid for 5 minutes." : "The link is valid for 5 minutes and works once.") +
+        " If you did not ask for this, you can ignore this message.\n",
     }),
   },
   sv: {
@@ -158,11 +196,24 @@ const TEXTS: Record<SiteLang, Texts> = {
     inviteOnly: "Inloggning är bara för inbjudna. En länk skickas om din adress är inbjuden.",
     account: "Kontouppgifter och borttagning",
     deleted: "Ditt konto har tagits bort.",
-    mail: (site, url) => ({
-      subject: `Inloggningslänk: ${site}`,
+    placeholder: "Standardstartsida",
+    codeHelp: "Vi skickar en inloggningskod och en länk till din e-post. Ett nytt konto skapas samtidigt.",
+    next: "Fortsätt",
+    codeTitle: "Kolla din e-post",
+    codeSentTo: "En sexsiffrig kod är på väg till",
+    code: "Inloggningskod",
+    codeWrong: "Koden fungerar inte. Kontrollera den eller be om en ny.",
+    otherAddress: "Byt adress",
+    resend: "Skicka en ny kod",
+    resent: "En ny kod är på väg.",
+    welcome: "Välkommen",
+    myAccount: "Ditt konto",
+    mail: (site, url, code) => ({
+      subject: code ? `Inloggningskod ${code}: ${site}` : `Inloggningslänk: ${site}`,
       text:
-        `Logga in på ${site} med den här länken:\n\n${url}\n\n` +
-        "Länken gäller i 5 minuter och fungerar en gång. Om du inte bad om den kan du strunta i det här meddelandet.\n",
+        (code ? `Din inloggningskod till ${site}:\n\n    ${code}\n\nSkriv den på sidan där du bad om den, eller logga in med den här länken:\n\n${url}\n\n` : `Logga in på ${site} med den här länken:\n\n${url}\n\n`) +
+        (code ? "Koden och länken gäller i 5 minuter." : "Länken gäller i 5 minuter och fungerar en gång.") +
+        " Om du inte bad om det här kan du strunta i meddelandet.\n",
     }),
   },
 };
@@ -187,6 +238,8 @@ export interface FrontDoorState {
   next?: string;
   /** The signed-in user holds an app role: the door leads on to /admin. */
   hasRole?: boolean;
+  /** The sign-in email carries a code too (the library's own link): the door asks for it after sending. */
+  codes?: boolean;
 }
 
 const paragraphs = (text: string): Html[] =>
@@ -202,19 +255,25 @@ const messages = (t: Texts, ok: string) =>
 
 const status = raw('<p class="kb-status" role="status" aria-live="polite" hidden></p>');
 
-/** The front door as a `focus` page. */
+/** The front door, in the `door` layout: the drawn background, the site's name and a sign-in or the signed-in person's card. */
 export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOptions {
   const t = TEXTS[site.lang];
   const intro = site.intro ? html`<div class="kb-intro">${raw(paragraphs(site.intro).join("\n"))}</div>` : "";
-  const hero = html`<header class="kb-hero"><h1>${site.name}</h1>${intro}</header>`;
+  const mark = site.logoUrl
+    ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="40">`
+    : html`<span class="kb-brand-mark" aria-hidden="true">${[...site.name.trim()][0]?.toUpperCase() ?? "K"}</span>`;
+  const hero = html`<header class="kb-hero">
+<span class="kb-door-mark">${mark}</span>
+<p class="kb-door-pill"><span class="kb-door-pulse" aria-hidden="true"></span>${t.placeholder}</p>
+<h1>${site.name}</h1>${intro}</header>`;
   // The people who run the service always find their door: a quiet link
   // under the audience's sign-in, the page's one button when there is no
   // audience to sign in.
   const panel = state.userPool
     ? html`<p class="kb-door-other">${ui.button({ label: t.panelLink, href: "/_/", variant: "ghost", size: "sm", icon: "lock" })}</p>`
-    : html`<section class="kb-card kb-door-staff"><h2 class="kb-card-title">${t.panelTitle}</h2><p class="kb-muted">${t.panelText}</p>${ui.button({ label: t.panelLink, href: "/_/", variant: "primary", block: true, icon: "lock" })}</section>`;
+    : html`<section class="kb-card kb-door-card kb-door-staff"><h2 class="kb-card-title">${t.panelTitle}</h2><p class="kb-muted">${t.panelText}</p>${ui.button({ label: t.panelLink, href: "/_/", variant: "primary", block: true, icon: "lock" })}</section>`;
   const next = state.next ? raw(` data-next="${html`${state.next}`}"`) : "";
-  const page = (main: Html): PageOptions => ({ main, layout: "focus", scripts: ["/_kamubase/front.js"] });
+  const page = (main: Html): PageOptions => ({ main, layout: "door", scripts: ["/_kamubase/front.js"] });
   if (!state.userPool) return page(html`${hero}${panel}`);
   if (!state.user) {
     const error = state.linkError
@@ -233,25 +292,47 @@ ${status}
 </form>
 </details>`
       : "";
+    const codes = state.codes === true;
+    // With codes: step one asks the address, step two (shown by front.js
+    // once the email is sent) the code; the link in the same email works too.
+    const codeStep = codes
+      ? html`<div class="kb-code-step" hidden>
+<h2 class="kb-card-title">${t.codeTitle}</h2>
+<p class="kb-muted kb-code-to">${t.codeSentTo} <strong data-kb-email></strong></p>
+<form class="kb-form" data-kb="code"${next} ${messages(t, "")} data-wrong="${t.codeWrong}" data-resent="${t.resent}">
+<input type="email" name="email" autocomplete="username" hidden>
+${ui.input({ label: t.code, name: "otp", type: "text", autocomplete: "one-time-code", required: true, attrs: { inputmode: "numeric", pattern: "[0-9]{6}", maxlength: 6, minlength: 6, spellcheck: "false" } })}
+${ui.button({ label: t.signIn, type: "submit", variant: "primary", block: true })}
+${status}
+</form>
+<div class="kb-code-actions">
+${ui.button({ label: t.otherAddress, variant: "ghost", size: "sm", attrs: { "data-kb-code": "back" } })}
+${ui.button({ label: t.resend, variant: "ghost", size: "sm", attrs: { "data-kb-code": "resend" } })}
+</div>
+</div>`
+      : "";
     return page(html`${hero}
-<section class="kb-card kb-signin" aria-labelledby="kb-signin">
+<section class="kb-card kb-door-card kb-signin" aria-labelledby="kb-signin">
+<div class="kb-email-step">
 <h2 class="kb-card-title" id="kb-signin">${t.signInTitle}</h2>
 ${error}
-<form class="kb-form" data-kb="link"${next} ${messages(t, t.linkSent)}>
-${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : t.linkHelp })}
-${ui.button({ label: t.sendLink, type: "submit", variant: "primary", block: true })}
+<form class="kb-form" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : codes ? t.codeHelp : t.linkHelp })}
+${ui.button({ label: codes ? t.next : t.sendLink, type: "submit", variant: "primary", block: true })}
 ${status}
 </form>
 ${password}
+</div>
+${codeStep}
 </section>
 ${panel}`);
   }
 
   const user = state.user;
-  const account = html`<div class="kb-account">${ui.avatar({ name: user.name || user.email })}<p class="kb-who">${t.signedInAs} <strong>${user.email}</strong></p>${ui.button({ label: t.signOut, icon: "logout", size: "sm", attrs: { "data-kb": "sign-out" } })}</div>`;
+  const name = user.name || user.email;
   const setPassword =
     state.passwords && !state.inviteOnly && !state.hasPassword
-      ? html`<details class="kb-details kb-card">
+      ? html`<details class="kb-details">
 <summary>${t.passwordTitle}</summary>
 <p class="kb-hint">${t.passwordHelp}</p>
 <form class="kb-form" data-kb="set-password" ${messages(t, t.passwordSet)}>
@@ -262,5 +343,14 @@ ${status}
 </form>
 </details>`
       : "";
-  return page(html`${hero}<section class="kb-card">${account}${state.hasRole ? html`<p class="kb-door-admin">${ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings" })}</p>` : html`<p class="kb-muted kb-nothing">${t.nothingHere}</p>`}<p class="kb-door-account"><a href="/auth-account">${t.account}</a></p></section>${setPassword}${panel}`);
+  return page(html`${hero}<section class="kb-card kb-door-card kb-profile">
+<div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
+<div class="kb-profile-who"><p class="kb-profile-hello">${t.welcome}</p><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="kb-muted kb-profile-email">${user.email}</p>` : ""}</div></div>
+<div class="kb-profile-actions">
+${state.hasRole ? ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings", block: true }) : ""}
+${ui.button({ label: t.myAccount, href: "/auth-account", icon: "user", block: true })}
+${ui.button({ label: t.signOut, icon: "logout", variant: "ghost", block: true, attrs: { "data-kb": "sign-out" } })}
+</div>
+${setPassword}
+</section>${panel}`);
 }

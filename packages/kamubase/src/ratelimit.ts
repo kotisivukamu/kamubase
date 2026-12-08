@@ -55,6 +55,10 @@ export const LIBRARY_LIMITS = {
   link: { name: "sign-in link", by: "recipient", max: 3, per: 15 * 60, window: "sliding" },
   /** R1: asking for sign-in links, per client. */
   linkRequest: { name: "sign-in link request", by: "client", max: 10, per: 15 * 60 },
+  /** R1: tries of an emailed code for one address (each code also takes at most 3), silently counted, 429 while over. */
+  code: { name: "sign-in code", by: "recipient", max: 10, per: 15 * 60, window: "sliding" },
+  /** R1: code sign-ins, per client. */
+  codeRequest: { name: "sign-in code request", by: "client", max: 20, per: 15 * 60 },
   /** R3: password sign-ins, per client. */
   password: { name: "password sign-in", by: "client", max: 20, per: 5 * 60 },
   /** R3: wrong passwords for one address; while over, that address's password sign-in answers 429. Kept across restarts (a machine stopped when idle must not reset it). */

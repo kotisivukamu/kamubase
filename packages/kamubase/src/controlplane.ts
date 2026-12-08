@@ -310,7 +310,6 @@ ${statusLine}
       : "";
     return page(c, s, {
       title: t.nav.overview,
-      description: t.overviewText,
       main: html`${flash(c)}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
     });
   });
@@ -599,7 +598,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       ]),
       empty: ui.empty({ title: t.data.noTables, text: t.data.noTablesText, bare: true }),
     });
-    return page(c, s, { title: t.nav.data, description: t.data.description, main: html`${ui.alert({ tone: "neutral", icon: "info", text: t.data.principle })}${ui.card({ flush: true, body: table })}` });
+    return page(c, s, { title: t.nav.data, main: html`${ui.alert({ tone: "neutral", icon: "info", text: t.data.principle })}${ui.card({ flush: true, body: table })}` });
   });
 
   /** A form value as a column value: empty means NULL (or the default, for a new row), numbers for numeric columns. */
@@ -977,7 +976,6 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const href = (n: number) => `/_/users?${new URLSearchParams({ ...(q ? { q } : {}), ...(roleFilter ? { role: roleFilter } : {}), page: String(n) })}`;
     return page(c, s, {
       title: t.nav.users,
-      description: t.users.description,
       // Giving a role, cancelling an invite, search and pages update the page in place (region "users").
       main: ui.region(
         "users",

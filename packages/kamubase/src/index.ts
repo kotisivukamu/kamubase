@@ -9,7 +9,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getSchema } from "better-auth/db";
 import { getMigrations } from "better-auth/db/migration";
-import { magicLink } from "better-auth/plugins";
+import { emailOTP, magicLink } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -457,9 +457,28 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     sendMagicLink: async ({ email, url }) => {
       // Invite-only: a link only for an account or an invited address. The form answers the same either way.
       if (inviteOnly && !userExists(email) && !roleStore?.invitedAddress(email)) return;
-      await sendEmail({ to: email, ...frontDoorTexts(site.lang).mail(site.name, url) });
+      // The same email carries a code for the device the person asked on
+      // (the link may open in another browser, or a scanner may spend it).
+      // Made here, not by the plugin's own send endpoint (closed), so one
+      // request is one email and one set of limits.
+      const code = codePlugin ? await createCode(email) : null;
+      await sendEmail({ to: email, ...frontDoorTexts(site.lang).mail(site.name, url, code) });
     },
   });
+  // The code: 6 digits, hashed at rest, 5 minutes, 3 tries per code. Only
+  // POST /sign-in/email-otp is open over HTTP (authsurface.ts). Not with an
+  // app's own magic-link plugin: that app sends its own mail.
+  const codePlugin = ownMagicLink
+    ? null
+    : emailOTP({
+        storeOTP: "hashed",
+        expiresIn: 300,
+        allowedAttempts: 3,
+        disableSignUp: inviteOnly,
+        // Never called: the plugin's send endpoint is closed, the code goes out with the link.
+        sendVerificationOTP: async () => {},
+      });
+  let createCode: (email: string) => Promise<string | null> = async () => null;
   // Agents (the MCP endpoint at /mcp) get OAuth 2.1 access tokens from the
   // user pool: see mcp.ts and AGENTS.md, "Agents (MCP)".
   const agentAuth = oauthProvider(agentOAuthOptions(base));
@@ -472,7 +491,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // tell anyone which addresses have accounts. The client signs in with
     // the password next (kamutalk's widget does).
     emailAndPassword: { ...(inviteOnly ? { enabled: false } : { enabled: true }), ...extraAuth?.emailAndPassword, autoSignIn: false },
-    plugins: [...(extraAuth?.plugins ?? []), ...(ownMagicLink ? [] : [linkPlugin]), agentAuth],
+    plugins: [...(extraAuth?.plugins ?? []), ...(ownMagicLink ? [] : [linkPlugin]), ...(codePlugin ? [codePlugin] : []), agentAuth],
     databaseHooks: {
       user: {
         create: {
@@ -514,7 +533,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         create: {
           before: async (session) => !isDisabled(session.userId),
           after: async (session, ctx) => {
-            const how = ctx?.path === "/sign-in/email" ? "password" : ctx?.path === "/magic-link/verify" ? "link" : ctx?.path?.startsWith("/sign-up") ? "sign-up" : null;
+            const how = ctx?.path === "/sign-in/email" ? "password" : ctx?.path === "/magic-link/verify" ? "link" : ctx?.path === "/sign-in/email-otp" ? "code" : ctx?.path?.startsWith("/sign-up") ? "sign-up" : null;
             if (!how) return;
             usage.count("sign_ins");
             db.prepare(
@@ -540,6 +559,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     trustedOrigins: [...config.trustedOrigins, ...((extraAuth?.trustedOrigins as string[] | undefined) ?? [])],
   };
   const auth = userPool ? betterAuth(authOptions) : null;
+  if (auth && codePlugin) {
+    const api = auth.api as unknown as { createVerificationOTP(o: { body: { email: string; type: "sign-in" } }): Promise<string> };
+    createCode = (email) =>
+      api.createVerificationOTP({ body: { email, type: "sign-in" } }).catch((err: unknown) => {
+        console.error("kamubase: sign-in code not made:", err);
+        return null;
+      });
+  }
 
   // Auth tables first, so app migrations can reference user(id).
   if (auth) {
@@ -847,6 +874,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       (cp ? limits.cpLinkRequest : limits.linkRequest).enforce(c);
       const to = await emailIn(c);
       if (to && !(cp ? limits.cpLink : limits.link).check(c, to).ok) return c.json({ status: true });
+      return next();
+    }
+    if (!cp && sub === "/sign-in/email-otp") {
+      limits.codeRequest.enforce(c);
+      const to = await emailIn(c);
+      if (to) {
+        const r = limits.code.check(c, to);
+        if (!r.ok) throw rateLimited(r.retryAfter);
+      }
       return next();
     }
     if (sub === "/sign-in/email") {
@@ -1282,6 +1318,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       if (user && next && next !== "/") return c.redirect(next, 303);
       const page = frontDoorPage(site, ui, {
         userPool,
+        codes: codePlugin !== null,
         user,
         passwords,
         inviteOnly,

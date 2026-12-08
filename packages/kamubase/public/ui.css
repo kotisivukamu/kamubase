@@ -1323,6 +1323,26 @@ body.kb-focus {
 .kb-region { display: flex; flex-direction: column; gap: inherit; min-width: 0; scroll-margin-top: calc(var(--topbar) + var(--sp-4)); }
 .kb-region:focus { outline: none; }
 .kb-region:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+/* The loading bar (ui.js): a page, a partial update or a form post on its way. */
+.kb-loadbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  width: 100%;
+  height: 3px;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  opacity: 0;
+  background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent), #ff4f9a 45%));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* Fast at first, then ever slower: it never claims to be done before it is. */
+.kb-loadbar-on { opacity: 1; animation: kb-loadbar 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards; }
+.kb-loadbar-done { animation: none; transform: scaleX(1); opacity: 0; transition: transform 0.15s ease-out, opacity 0.2s 0.1s; }
+@keyframes kb-loadbar { 0% { transform: scaleX(0); } 15% { transform: scaleX(0.4); } 100% { transform: scaleX(0.92); } }
+@media (prefers-reduced-motion: reduce) { .kb-loadbar-on { animation: none; transform: scaleX(0.6); } }
 /* Dimmed only when an answer takes longer than 150 ms (ui.js sets data-kb-loading). */
 .kb-region[data-kb-loading] { opacity: 0.6; pointer-events: none; transition: opacity 0.15s ease-out; }
 form[aria-busy="true"] [aria-disabled="true"] { pointer-events: none; }
@@ -1434,6 +1454,124 @@ body > .kb-topbar { view-transition-name: kb-topbar; }
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* ---------- The front door's page (layout: door) ---------- */
+
+body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: var(--bg); }
+.kb-door-art { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.kb-art { width: 100%; height: 100%; display: block; }
+.kb-art-glow-1 { fill: var(--accent); opacity: 0.34; }
+.kb-art-glow-2 { fill: color-mix(in oklab, var(--accent), #ff4f9a 60%); opacity: 0.26; }
+.kb-art-glow-3 { fill: color-mix(in oklab, var(--accent), #22c7b8 60%); opacity: 0.24; }
+.kb-art-dot { fill: color-mix(in srgb, var(--text) 22%, transparent); }
+.kb-art-ring { fill: none; stroke: color-mix(in srgb, var(--accent-text) 22%, transparent); stroke-width: 1; }
+.kb-art-ring-dash { stroke-dasharray: 2 10; stroke-linecap: round; stroke-width: 1.5; }
+.kb-art-node { fill: var(--accent); }
+.kb-art-node-alt { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.kb-art-spin { transform-box: view-box; transform-origin: 720px 450px; animation: kb-art-turn 120s linear infinite; }
+.kb-art-spin-2 { animation-duration: 170s; animation-direction: reverse; }
+.kb-art-spin-3 { animation-duration: 240s; }
+.kb-art-spin-4 { animation-duration: 320s; animation-direction: reverse; }
+@keyframes kb-art-turn { to { transform: rotate(360deg); } }
+@media (prefers-color-scheme: dark) {
+  .kb-art-glow-1 { opacity: 0.30; }
+  .kb-art-glow-2, .kb-art-glow-3 { opacity: 0.20; }
+  .kb-art-dot { fill: color-mix(in srgb, var(--text) 16%, transparent); }
+  .kb-art-ring { stroke: color-mix(in srgb, var(--accent-text) 30%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .kb-art-spin, .kb-door-pulse { animation: none; } }
+
+.kb-door-main {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 27rem;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: var(--sp-12) var(--sp-4) var(--sp-10);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--sp-6);
+}
+.kb-door .kb-hero { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.kb-door-mark .kb-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 1.1rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent), #ff4f9a 45%));
+  color: var(--on-accent);
+  box-shadow: 0 10px 30px -8px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+.kb-door-mark .kb-logo { height: 3.5rem; max-width: 12rem; }
+.kb-door-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
+  padding: 0.2rem 0.7rem;
+  border: 1px dashed color-mix(in srgb, var(--accent-text) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.kb-door-pulse { width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); animation: kb-door-pulse 2.4s ease-out infinite; }
+@keyframes kb-door-pulse { 70% { box-shadow: 0 0 0 0.5rem transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.kb-door .kb-hero h1 {
+  margin-top: var(--sp-3);
+  font-size: clamp(2.1rem, 7vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+  background: linear-gradient(120deg, var(--text) 35%, var(--accent-text) 75%, color-mix(in oklab, var(--accent-text), #ff4f9a 50%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.kb-door .kb-intro { margin-top: var(--sp-3); max-width: 24rem; }
+.kb-door-card {
+  --card-pad: var(--sp-6);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  border-color: color-mix(in srgb, var(--line-strong) 70%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.4) inset, 0 24px 60px -24px color-mix(in srgb, var(--accent) 35%, rgb(0 0 0 / 0.35));
+}
+.kb-door .kb-door-other { margin-top: 0; }
+.kb-door-other .kb-btn { color: var(--muted); }
+
+/* The code step */
+.kb-code-to { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); overflow-wrap: anywhere; }
+.kb-code-to strong { color: var(--text); }
+.kb-code-step input[name="otp"] {
+  font-family: var(--mono);
+  font-size: 1.75rem;
+  letter-spacing: 0.5em;
+  text-align: center;
+  padding-block: var(--sp-3);
+  text-indent: 0.5em;
+}
+.kb-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-4); }
+
+/* Signed in: the person's card */
+.kb-profile-head { display: flex; align-items: center; gap: var(--sp-4); }
+.kb-profile .kb-avatar-lg { --size: 3.5rem; font-size: 1.15rem; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+.kb-profile-who { min-width: 0; }
+.kb-profile-hello { color: var(--muted); font-size: var(--fs-sm); }
+.kb-profile-name { font-size: var(--fs-lg); font-weight: 650; overflow-wrap: anywhere; }
+.kb-profile-email { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.kb-profile-actions { display: grid; gap: var(--sp-2); margin-top: var(--sp-5); }
 
 /* ---------- Control plane and role area additions ---------- */
 .kb-topbar-badge { display: inline-flex; align-items: center; margin-left: var(--sp-3); padding: 0.125rem var(--sp-2); border-radius: 999px; border: 1px solid var(--accent-soft); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }

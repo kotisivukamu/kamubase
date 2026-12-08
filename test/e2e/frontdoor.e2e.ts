@@ -166,8 +166,8 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await mp.goto("/admin");
   await mp.waitForURL(`${base}/sign-in?next=%2Fadmin`);
   await mp.getByLabel("Sähköpostiosoite").first().fill("moderaattori@example.fi");
-  await mp.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await mp.getByText("Kirjautumislinkki on lähetetty.").waitFor();
+  await mp.getByRole("button", { name: "Jatka" }).click();
+  await mp.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await mp.goto(linkFor("moderaattori@example.fi", "/auth/magic-link/verify"));
   await mp.waitForURL(`${base}/admin`);
   await mp.getByText("Kirjautuneena moderaattori@example.fi").waitFor();
@@ -199,7 +199,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(mail.filter((m) => /odottaa hyväksyntää/.test(m.subject)).map((m) => m.to), ["moderaattori@example.fi"]);
   await rp.goto("/");
-  await rp.getByText("Tällä tunnuksella ei ole täällä muuta.").waitFor();
+  await rp.locator(".kb-profile").getByRole("link", { name: "Oma tili" }).waitFor();
   await shoot(rp, "talk-door-signed-in");
   // No role: the admin area says so.
   await rp.goto("/admin/comments");
@@ -497,8 +497,8 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
     await page.goto(`/auth/oauth2/authorize?${q}`);
     await page.waitForURL(`${base}/sign-in?next=%2Fmcp%2Fcontinue`);
     await page.getByLabel("Sähköpostiosoite").first().fill(email);
-    await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-    await page.getByText("Kirjautumislinkki on lähetetty.").waitFor();
+    await page.getByRole("button", { name: "Jatka" }).click();
+    await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
     await page.goto(linkFor(email, "/auth/magic-link/verify"));
     await page.waitForURL(/\/mcp\/approve\?/);
     await page.getByText("Claude Code pyytää pääsyä").waitFor();

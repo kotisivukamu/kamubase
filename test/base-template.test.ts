@@ -28,11 +28,11 @@ async function setup(lang: SiteLang) {
   return { app, mail, call: browser(app, BASE) };
 }
 
-test("the front page says what this is and whether the visitor is signed in, in fi, en and sv", async () => {
+test("the front page is the library's front door: what this is, a sign-in, the signed-in person's card, in fi, en and sv", async () => {
   const words = {
-    fi: { out: "Et ole kirjautunut.", signIn: "Kirjaudu", in: "Kirjautuneena:", account: "Oma tili" },
-    en: { out: "You are not signed in.", signIn: "Sign in", in: "Signed in as", account: "Your account" },
-    sv: { out: "Du är inte inloggad.", signIn: "Logga in", in: "Inloggad som", account: "Ditt konto" },
+    fi: { next: "Jatka", account: "Oma tili", signOut: "Kirjaudu ulos" },
+    en: { next: "Continue", account: "Your account", signOut: "Sign out" },
+    sv: { next: "Fortsätt", account: "Ditt konto", signOut: "Logga ut" },
   };
   for (const lang of ["fi", "en", "sv"] as const) {
     const { app, mail, call } = await setup(lang);
@@ -41,13 +41,15 @@ test("the front page says what this is and whether the visitor is signed in, in 
     assert.match(out.headers.get("content-security-policy")!, /default-src 'self'/);
     const page = await out.text();
     assert.match(page, new RegExp(`<html lang="${lang}"`));
-    assert.match(page, /<h2[^>]*>Kahvila<\/h2>[\s\S]*<p>Kahvilan oma palvelu\.<\/p>/);
-    assert.match(page, new RegExp(`<p>${words[lang].out}</p>[\\s\\S]*href="/sign-in"[\\s\\S]*${words[lang].signIn}`));
+    assert.match(page, /<h1>Kahvila<\/h1><div class="kb-intro"><p>Kahvilan oma palvelu\.<\/p>/);
+    assert.match(page, new RegExp(`data-kb="link"[\\s\\S]*>${words[lang].next}<`));
+    assert.match(page, /href="\/_\/"/, "the way to the control panel");
     assert.doesNotMatch(page, /\sstyle=|<script>|\son[a-z]+=/i);
     const cookie = await userSignIn(call, mail, "anna@example.fi");
     const signedIn = await (await call("/", { cookie, headers: HTML })).text();
-    assert.match(signedIn, new RegExp(`${words[lang].in} <strong>anna@example\\.fi</strong>`));
+    assert.match(signedIn, /kb-profile-email">anna@example\.fi</);
     assert.match(signedIn, new RegExp(`href="/auth-account"[\\s\\S]*${words[lang].account}`));
+    assert.match(signedIn, new RegExp(`data-kb="sign-out"[\\s\\S]*${words[lang].signOut}`));
     assert.doesNotMatch(signedIn, /href="\/admin"/, "no role, no admin link");
     // The library's pages stay: the sign-in, the account page, the control panel's door.
     assert.equal((await call("/sign-in", { headers: HTML })).status, 200);

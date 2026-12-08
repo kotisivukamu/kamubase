@@ -51,10 +51,60 @@
         callbackURL: form.dataset.next || form.dataset.home || "/",
         errorCallbackURL: form.dataset.home || "/",
       }),
+    code: (data, form) =>
+      post(`${form.dataset.auth || "/auth"}/sign-in/email-otp`, { email: data.get("email"), otp: String(data.get("otp") || "").replace(/\D/g, "") }),
     password: (data, form) =>
       post(`${form.dataset.auth || "/auth"}/sign-in/email`, { email: data.get("email"), password: data.get("password") }),
     "set-password": (data) => post("/auth-password/set", { password: data.get("password") }),
   };
+  // The code step: the email went out with a code and a link; ask for the
+  // code here (the link works as well, in any browser).
+  const card = document.querySelector(".kb-signin");
+  const emailStep = card?.querySelector(".kb-email-step");
+  const codeStep = card?.querySelector(".kb-code-step");
+  const codeForm = codeStep?.querySelector('form[data-kb="code"]');
+  let sentTo = "";
+  const toCode = (linkForm) => {
+    sentTo = String(new FormData(linkForm).get("email") || "");
+    const button = linkForm.querySelector("button[type=submit]");
+    button.disabled = false;
+    if (!codeStep || !codeForm) return show(linkForm, linkForm.dataset.ok, "ok");
+    codeForm.querySelector('input[name="email"]').value = sentTo;
+    codeStep.querySelector("[data-kb-email]").textContent = sentTo;
+    show(codeForm, "", "info");
+    emailStep.hidden = true;
+    codeStep.hidden = false;
+    const otp = codeForm.querySelector('input[name="otp"]');
+    otp.value = "";
+    otp.focus();
+  };
+  if (codeForm) {
+    const otp = codeForm.querySelector('input[name="otp"]');
+    // Six digits typed or pasted: sign in without a click.
+    otp.addEventListener("input", () => {
+      const digits = otp.value.replace(/\D/g, "").slice(0, 6);
+      if (otp.value !== digits) otp.value = digits;
+      if (digits.length === 6 && !codeForm.querySelector("button[type=submit]").disabled) codeForm.requestSubmit();
+    });
+    codeStep.querySelector('[data-kb-code="back"]').addEventListener("click", () => {
+      codeStep.hidden = true;
+      emailStep.hidden = false;
+      emailStep.querySelector('input[name="email"]')?.focus();
+    });
+    const resend = codeStep.querySelector('[data-kb-code="resend"]');
+    resend.addEventListener("click", async () => {
+      const linkForm = emailStep.querySelector('form[data-kb="link"]');
+      resend.disabled = true;
+      try {
+        await actions.link(new FormData(linkForm), linkForm);
+        show(codeForm, codeForm.dataset.resent, "ok");
+      } catch (err) {
+        show(codeForm, err.status === 429 ? codeForm.dataset.tooMany : codeForm.dataset.failed, "error");
+      }
+      setTimeout(() => (resend.disabled = false), 15000);
+    });
+  }
+
   for (const form of document.querySelectorAll("form[data-kb]")) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -67,7 +117,9 @@
       try {
         res = await actions[kind](new FormData(form), form);
       } catch (err) {
-        show(form, err.status === 429 ? form.dataset.tooMany : form.dataset.failed, "error");
+        const wrong = kind === "code" && (err.status === 400 || err.status === 401 || err.status === 403);
+        show(form, err.status === 429 ? form.dataset.tooMany : wrong ? form.dataset.wrong : form.dataset.failed, "error");
+        if (wrong) form.querySelector('input[name="otp"]')?.select();
         button.disabled = false;
         button.removeAttribute("aria-busy");
         return;
@@ -76,6 +128,9 @@
       // Signed in: the server renders the page again. With two-step sign-in
       // on, the password was right but the session waits for the code
       // (data-two-factor is that step's page, on the control plane's door).
+      if (kind === "code" || kind === "password") window.kb?.loading(true);
+      if (kind === "code") return location.assign(sameOrigin(form.dataset.next, sameOrigin(form.dataset.home, "/")));
+      if (kind === "link" && form.dataset.then === "code") return toCode(form);
       if (kind === "password") {
         const next = sameOrigin(form.dataset.next, sameOrigin(form.dataset.home, "/"));
         const answer = await res.json().catch(() => null);

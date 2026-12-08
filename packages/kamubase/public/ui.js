@@ -14,6 +14,9 @@
 //                                named [data-kb-region]s of the answer replace this page's
 //                                (data-kb-done: what to say after a successful post)
 //   links                        prefetched on hover (65 ms), touch and focus (body[data-kb-prefetch])
+//   loading                      a bar at the top while a page, a partial update or a form post is on
+//                                its way (shown after 120 ms); the clicked sidebar item and submit button
+//                                answer at once. kb.loading(true|false) for page scripts.
 // For page scripts: window.kb.toast(text, tone), kb.toastAfterReload(text, tone), kb.confirm(options),
 // kb.flushPrefetch() after a change made by a script of its own.
 // Under /_/ every fetch carries the KB-CSRF header from <meta name="kb-csrf">.
@@ -31,6 +34,56 @@ for (const type of ["pageswap", "pagereveal"]) {
 
 (() => {
   const body = document.body;
+
+  // The loading bar: one element at the top, shown only when something
+  // takes longer than 120 ms so a quick answer does not flash. Counted, so
+  // overlapping partial updates keep it until the last one is done.
+  const bar = document.createElement("div");
+  bar.className = "kb-loadbar";
+  bar.setAttribute("aria-hidden", "true");
+  body.append(bar);
+  let loads = 0;
+  let barTimer = 0;
+  const loading = (on) => {
+    loads = Math.max(0, loads + (on ? 1 : -1));
+    clearTimeout(barTimer);
+    if (loads > 0) {
+      if (!bar.classList.contains("kb-loadbar-on")) barTimer = setTimeout(() => bar.classList.add("kb-loadbar-on"), 120);
+    } else if (bar.classList.contains("kb-loadbar-on")) {
+      bar.classList.add("kb-loadbar-done");
+      barTimer = setTimeout(() => bar.classList.remove("kb-loadbar-on", "kb-loadbar-done"), 250);
+    }
+  };
+  // A full page load: the bar stays until the browser leaves this page. Back
+  // from the back-forward cache, the page is as it was left: clear it.
+  let leaveTimer = 0;
+  const leaving = (url) => {
+    // Downloads and other GETs that act (the server's list) never leave the page.
+    if (url && Array.isArray(noPrefetch) && noPrefetch.some((p) => url.pathname.startsWith(p))) return false;
+    if (leaveTimer) return true;
+    loading(true);
+    // A safety net: a page that never came (a download the list missed).
+    leaveTimer = setTimeout(() => {
+      leaveTimer = 0;
+      loading(false);
+      for (const b of document.querySelectorAll('.kb-btn[aria-busy="true"][data-kb-nav-busy]')) {
+        b.removeAttribute("aria-busy");
+        b.removeAttribute("data-kb-nav-busy");
+      }
+    }, 20000);
+    return true;
+  };
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    clearTimeout(leaveTimer);
+    leaveTimer = 0;
+    loads = 1;
+    loading(false);
+    for (const b of document.querySelectorAll('.kb-btn[aria-busy="true"][data-kb-nav-busy]')) {
+      b.removeAttribute("aria-busy");
+      b.removeAttribute("data-kb-nav-busy");
+    }
+  });
   // The control plane's form token (<meta name="kb-csrf">), sent with every fetch a page makes; other pages have none.
   const csrfHeader = () => {
     const token = document.querySelector('meta[name="kb-csrf"]')?.getAttribute("content");
@@ -525,7 +578,11 @@ for (const type of ["pageswap", "pagereveal"]) {
     for (const r of regions) r.setAttribute("aria-busy", "true");
     // A dim only when it takes a while: a quick answer should not flash.
     const slow = setTimeout(() => regions.forEach((r) => r.setAttribute("data-kb-loading", "")), 150);
+    loading(true);
+    let settled = false;
     const settle = () => {
+      if (!settled) loading(false);
+      settled = true;
       clearTimeout(slow);
       for (const r of regions) {
         r.removeAttribute("aria-busy");
@@ -664,6 +721,37 @@ for (const type of ["pageswap", "pagereveal"]) {
     partialGet(url.href, a.dataset.kbTarget.split(/\s+/), { trigger: a });
   });
 
+  // A plain link to another page of this site: the bar, and a sidebar item
+  // that turns current at the click rather than when the page arrives.
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const a = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!a || a.dataset.kbTarget || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || (url.pathname === location.pathname && url.search === location.search)) return;
+    if (a.classList.contains("kb-nav-link")) {
+      for (const other of document.querySelectorAll('.kb-nav-link[aria-current="page"]')) other.removeAttribute("aria-current");
+      a.setAttribute("aria-current", "page");
+    }
+    leaving(url);
+  });
+
+  // A plain form post or GET that loads a page: the bar and the button's
+  // spinner. Runs after the other submit handlers (bubbling, registered on
+  // window), so a form a script or a partial update took is left alone.
+  window.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented) return;
+    if ((form.target && form.target !== "_self") || form.getAttribute("method") === "dialog") return;
+    const submitter = event.submitter instanceof HTMLElement ? event.submitter : form.querySelector('[type="submit"], button:not([type])');
+    const action = new URL(submitter?.getAttribute("formaction") || form.getAttribute("action") || location.href, location.href);
+    if (!leaving(action)) return;
+    if (submitter?.classList.contains("kb-btn")) {
+      submitter.setAttribute("aria-busy", "true");
+      submitter.setAttribute("data-kb-nav-busy", "");
+    }
+  });
+
   const inflight = new WeakSet();
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -699,5 +787,5 @@ for (const type of ["pageswap", "pagereveal"]) {
     });
   });
 
-  window.kb = { toast, toastAfterReload, confirm, openDialog, flushPrefetch };
+  window.kb = { toast, toastAfterReload, confirm, openDialog, flushPrefetch, loading };
 })();

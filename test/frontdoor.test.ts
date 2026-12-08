@@ -109,7 +109,8 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   assert.match(html, /<h1>Kylätalon &lt;kommentit&gt;<\/h1>/);
   assert.match(html, /<p>Kommentit blogiin\.<\/p>\n<p>Toinen kappale\.<\/p>/);
   assert.match(html, /src="https:\/\/cdn\.example\.fi\/logo\.svg"/);
-  assert.match(html, /Send sign-in link/);
+  assert.match(html, />Continue</);
+  assert.match(html, /data-kb="code"[\s\S]*autocomplete="one-time-code"/);
   // The widget's commenters use passwords on this app, so the door offers one too.
   assert.match(html, /Sign in with a password/);
   // Nothing inline: no style attribute, no inline script.
@@ -187,7 +188,7 @@ test("the owner's address on the front door is an ordinary commenter; a stranger
   const stranger = await signUp(OWNER, "strangers password");
   assert.equal(await isStaff(stranger), false);
   const strangerDoor = await (await call("/", { cookie: stranger })).text();
-  assert.match(strangerDoor, /Kirjautuneena <strong>omistaja@example\.fi<\/strong>/);
+  assert.match(strangerDoor, /kb-profile-email">omistaja@example\.fi</);
   assert.doesNotMatch(strangerDoor, /Moderointi/);
 
   // The owner opens a front-door link from that mailbox: proven, and still only a commenter.
@@ -224,7 +225,7 @@ test("over https the link sign-in sets __Host- cookies that sign the browser in;
   }
   assert.match(cookie, /__Host-kamubase\.session_token=/);
   const door = await (await call("/", { cookie })).text();
-  assert.match(door, /Kirjautuneena <strong>omistaja@example\.fi<\/strong>/);
+  assert.match(door, /kb-profile-email">omistaja@example\.fi</);
   // Offered, not forced.
   assert.match(door, /Salasana \(valinnainen\)/);
 
@@ -255,10 +256,11 @@ test("an app without passwords offers none, and the link email is in the site's 
   });
   const call = client(app);
   const html = await (await call("/")).text();
-  assert.match(html, /Skicka inloggningslänk/);
+  assert.match(html, />Fortsätt</);
   assert.doesNotMatch(html, /data-kb="password"|Logga in med lösenord/);
   assert.equal((await call("/auth/sign-in/magic-link", { body: { email: "a@example.fi", callbackURL: "/" } })).status, 200);
-  assert.equal(mail[0]!.subject, "Inloggningslänk: Bageriet");
+  assert.match(mail[0]!.subject, /^Inloggningskod \d{6}: Bageriet$/);
+  assert.match(mail[0]!.text, /^ {4}\d{6}$/m);
   assert.match(mail[0]!.text, /^https:\/\/talk\.example\.fi\/auth\/magic-link\/verify\?token=/m);
   assert.doesNotMatch(mail[0]!.text + mail[0]!.subject, /[!–—]/);
   assert.equal((await call("/auth-password/set", { body: { password: "whatever whatever" } })).status, 404);

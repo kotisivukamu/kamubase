@@ -1,4 +1,5 @@
 import { type Content, cx, Html, html, icon, type IconName, raw, render } from "./html.ts";
+import { DOOR_ART } from "./doorart.ts";
 import { iconLinks } from "./icons.ts";
 import { endMarker, LIBRARY_NO_PREFETCH } from "./partial.ts";
 import { escapeHtml, type Site, siteImageOrigins } from "./site.ts";
@@ -9,6 +10,8 @@ import type { Crumb, MenuItem, Ui } from "./ui.ts";
 //           (a confirmation, an unsubscribe page), the default.
 //   focus - no bar, the brand above one narrow card: sign-in, the front
 //           door to someone signed out, short single-purpose pages.
+//   door  - the front door: the drawn background (doorart.ts) under one
+//           narrow column, no bar.
 //   app   - the signed-in admin views: top bar with the user menu, a
 //           sidebar of the app's places (a strip on phones), a page header
 //           with title, description and actions, then the content.
@@ -31,8 +34,8 @@ export interface PageOptions {
    * which escape for you.
    */
   main: Content;
-  /** `page` (default: top bar and a centred column) or `focus` (the brand above a narrow card). */
-  layout?: "page" | "focus";
+  /** `page` (default: top bar and a centred column), `focus` (the brand above a narrow card) or `door` (the front door: a narrow column on the drawn background). */
+  layout?: "page" | "focus" | "door";
   /** Extra same-origin stylesheets, after the library's and before `/site.css`. */
   styles?: string[];
   /** Same-origin scripts, loaded with `defer` after `/_kamubase/ui.js`. */
@@ -176,7 +179,12 @@ ${p.body}
 export function renderShell(site: Site, ui: Ui, page: PageOptions): string {
   const layout = page.layout ?? "page";
   const body =
-    layout === "focus"
+    layout === "door"
+      ? `<div class="kb-door-art" aria-hidden="true">${DOOR_ART}</div>
+<main class="kb-door-main" id="main">
+${mainHtml(page.main)}
+</main>`
+      : layout === "focus"
       ? `<main class="kb-focus-main" id="main">
 ${brand(site, "kb-brand kb-focus-brand")}
 ${mainHtml(page.main)}
@@ -189,7 +197,7 @@ ${mainHtml(page.main)}
     site,
     ui,
     title: page.title ?? site.name,
-    bodyClass: cx("kb", layout === "focus" ? "kb-focus" : "kb-page"),
+    bodyClass: cx("kb", layout === "focus" ? "kb-focus" : layout === "door" ? "kb-door" : "kb-page"),
     body,
     styles: page.styles,
     scripts: page.scripts,

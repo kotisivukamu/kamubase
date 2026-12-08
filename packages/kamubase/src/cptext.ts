@@ -23,7 +23,6 @@ const EN = {
   tooMany: "Too many attempts. Wait a moment and try again.",
   save: "Save",
   showAll: "Show all",
-  overviewText: "How the instance is doing. What the app is (tables, rules, behaviour) is defined in its code; here you look and operate.",
   recentErrors: "Recent errors",
   setupTitle: "Get started",
   setupProgress: (d: number, n: number) => `${d} of ${n} done`,
@@ -102,7 +101,6 @@ const EN = {
     confirmReset: (email: string) => `Turn off two-step sign-in for ${email}? Do this only when they have lost both their phone and their backup codes. Their sessions end and they are told by mail.`,
   },
   data: {
-    description: "Every table of the app. Library, sign-in and secret tables are hidden and cannot be read or written here.",
     principle: "Rows can be looked at and fixed here. Tables and columns are added and changed with migrations in the app's code.",
     table: "Table",
     rows: "Rows",
@@ -140,7 +138,6 @@ const EN = {
     confirmDelete: (table: string, id: number) => `Delete row ${id} of ${table} for good?`,
   },
   users: {
-    description: "The app's accounts. Moderators, teachers and editors are ordinary accounts with a role; they sign in on the front page.",
     noPool: "This app has no user accounts.",
     noPoolText: "It was made with createApp({ users: false }).",
     inviteTitle: "Give a role",
@@ -463,7 +460,6 @@ const FI: CpTexts = {
   tooMany: "Liian monta yritystä. Odota hetki ja yritä uudelleen.",
   save: "Tallenna",
   showAll: "Näytä kaikki",
-  overviewText: "Miten palvelu voi. Sovelluksen rakenne, säännöt ja toiminta määritellään sen koodissa; täällä katsotaan ja hoidetaan.",
   recentErrors: "Viimeisimmät virheet",
   setupTitle: "Aloita näistä",
   setupProgress: (d, n) => `${d} / ${n} tehty`,
@@ -542,7 +538,6 @@ const FI: CpTexts = {
     confirmReset: (email) => `Poistetaanko kaksivaiheinen kirjautuminen käyttäjältä ${email}? Tee näin vain, jos sekä puhelin että varakoodit ovat kadonneet. Hänen istuntonsa päättyvät ja hänelle lähtee viesti.`,
   },
   data: {
-    description: "Sovelluksen taulut. Kirjaston, kirjautumisen ja salaisuuksien taulut ovat piilossa: niitä ei voi lukea eikä muuttaa täällä.",
     principle: "Rivejä voi katsoa ja korjata täällä. Tauluja ja sarakkeita lisätään ja muutetaan migraatioilla sovelluksen koodissa.",
     table: "Taulu",
     rows: "Rivejä",
@@ -580,7 +575,6 @@ const FI: CpTexts = {
     confirmDelete: (table, id) => `Poistetaanko taulun ${table} rivi ${id} pysyvästi?`,
   },
   users: {
-    description: "Sovelluksen tunnukset. Moderaattorit, opettajat ja toimittajat ovat tavallisia tunnuksia, joilla on rooli; he kirjautuvat etusivulla.",
     noPool: "Tässä sovelluksessa ei ole käyttäjätunnuksia.",
     noPoolText: "Se on tehty asetuksella createApp({ users: false }).",
     inviteTitle: "Anna rooli",
