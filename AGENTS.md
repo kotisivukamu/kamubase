@@ -712,8 +712,13 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   sign-in. Sign-in by emailed link (Better Auth's magic-link plugin, sent with
   `app.sendEmail` in the site's language, valid 5 minutes, once, stored
   hashed) is always
-  on; an app passing its own magic-link plugin (the LMS, for its own
-  wording) keeps it. Email and password stays on unless the app turns it off
+  on; the same email carries a 6-digit code (Better Auth's email-otp
+  plugin, hashed, 5 minutes, 3 tries per code; made with the link, so one
+  request is one email), and the door asks for it after sending: the link
+  may open in another browser or be spent by a mail scanner. Only
+  `POST /auth/sign-in/email-otp` of that plugin is open. An app passing its
+  own magic-link plugin (the LMS, for its own wording) keeps it, without
+  the code. Email and password stays on unless the app turns it off
   (the LMS does; kamutalk's widget commenters use it), and then the door also
   offers it. A password sign-up never signs in: the library sets Better
   Auth's `emailAndPassword.autoSignIn: false`, so a sign-up for a taken
@@ -1044,6 +1049,7 @@ User pool, under `/auth`:
 | --- | --- | --- | --- |
 | `POST` | `/sign-in/magic-link` | open | the front door's link sign-in (limits: sign-in link request by client, sign-in link by address) |
 | `GET` | `/magic-link/verify` | open | the emailed link (a one-time token, 5 minutes) |
+| `POST` | `/sign-in/email-otp` | open | the code in the same email as the link (6 digits, 5 minutes, 3 tries per code; limits: sign-in code by client, sign-in code by address) |
 | `POST` | `/sign-in/email` | open | password sign-in where the app allows passwords (limits: password sign-in by client, failed password by address) |
 | `POST` | `/sign-up/email` | open | password sign-up where the app allows it; never verifies an address (limit: sign-up by client) |
 | `POST` | `/sign-out` | open | sign-out (auth request) |
@@ -1070,6 +1076,11 @@ User pool, under `/auth`:
 | `POST` | `/reset-password` | 404 | no reset mail exists |
 | `GET` | `/reset-password/:token` | 404 | no reset mail exists |
 | `POST` | `/send-verification-email` | 404 | addresses are proven by the sign-in link only |
+| `POST` | `/email-otp/send-verification-otp` | 404 | the code is made with the link (`POST /sign-in/magic-link`), in the same email |
+| `POST` | `/email-otp/check-verification-otp` | 404 | a code oracle that spends no try |
+| `POST` | `/email-otp/verify-email` | 404 | addresses are proven by signing in with the link or the code |
+| `POST` | `/email-otp/request-password-reset`, `/forget-password/email-otp`, `/email-otp/reset-password` | 404 | no reset mail exists |
+| `POST` | `/email-otp/request-email-change`, `/email-otp/change-email` | 404 | the address is what roles are bound to; no flow changes it |
 | `GET` | `/verify-email` | 404 | addresses are proven by the sign-in link only |
 | `POST` | `/sign-in/social` | 404 | no social providers |
 | `GET` | `/callback/:id` | 404 | no social providers |
@@ -1349,6 +1360,8 @@ The library's limits (`LIBRARY_LIMITS`, the one place in code):
 | --- | --- | --- | --- | --- | --- | --- |
 | `sign-in link` | recipient | 3 / 15 min | sliding | SQLite | `POST /auth/sign-in/magic-link` (every magic-link plugin, the app's own too) | same answer as a sent link, no mail |
 | `sign-in link request` | client | 10 / 15 min | fixed | memory | the same | 429 |
+| `sign-in code` | recipient | 10 / 15 min | sliding | SQLite | `POST /auth/sign-in/email-otp` (each try) | 429 |
+| `sign-in code request` | client | 20 / 15 min | fixed | memory | the same | 429 |
 | `password sign-in` | client | 20 / 5 min | fixed | memory | `POST /auth/sign-in/email` | 429 |
 | `failed password` | account (address) | 10 / 15 min | sliding | SQLite | wrong passwords there (401s), from any client | 429, even for the right password |
 | `sign-up` | client | 10 / hour | fixed | memory | `POST /auth/sign-up/*` | 429 |
