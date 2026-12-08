@@ -76,14 +76,35 @@
     codeStep.hidden = false;
     const otp = codeForm.querySelector('input[name="otp"]');
     otp.value = "";
+    otp.removeAttribute("aria-invalid");
     otp.focus();
+    paint();
+  };
+  // The digit boxes show the one input's value; the next empty box is active.
+  const slots = codeForm ? [...codeForm.querySelectorAll(".kb-otp-slot")] : [];
+  const paint = () => {
+    const otp = codeForm?.querySelector('input[name="otp"]');
+    if (!otp) return;
+    const value = otp.value;
+    const focused = document.activeElement === otp;
+    const active = Math.min(value.length, slots.length - 1);
+    slots.forEach((slot, i) => {
+      slot.textContent = value[i] ?? "";
+      slot.toggleAttribute("data-active", focused && i === active);
+      slot.toggleAttribute("data-caret", focused && i === active && !value[i]);
+    });
   };
   if (codeForm) {
     const otp = codeForm.querySelector('input[name="otp"]');
+    // Typing always goes to the end, like the boxes show.
+    const toEnd = () => otp.setSelectionRange(otp.value.length, otp.value.length);
+    for (const type of ["focus", "blur", "click", "keyup"]) otp.addEventListener(type, () => (type === "blur" || toEnd(), paint()));
     // Six digits typed or pasted: sign in without a click.
     otp.addEventListener("input", () => {
       const digits = otp.value.replace(/\D/g, "").slice(0, 6);
       if (otp.value !== digits) otp.value = digits;
+      otp.removeAttribute("aria-invalid");
+      paint();
       if (digits.length === 6 && !codeForm.querySelector("button[type=submit]").disabled) codeForm.requestSubmit();
     });
     codeStep.querySelector('[data-kb-code="back"]').addEventListener("click", () => {
@@ -119,7 +140,13 @@
       } catch (err) {
         const wrong = kind === "code" && (err.status === 400 || err.status === 401 || err.status === 403);
         show(form, err.status === 429 ? form.dataset.tooMany : wrong ? form.dataset.wrong : form.dataset.failed, "error");
-        if (wrong) form.querySelector('input[name="otp"]')?.select();
+        const otpInput = wrong ? form.querySelector('input[name="otp"]') : null;
+        if (otpInput) {
+          otpInput.setAttribute("aria-invalid", "true");
+          otpInput.value = "";
+          otpInput.focus();
+          paint();
+        }
         button.disabled = false;
         button.removeAttribute("aria-busy");
         return;

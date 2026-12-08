@@ -1571,16 +1571,51 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 @media (max-width: 40rem) { .kb-door-card { --card-pad: var(--sp-6); } .kb-door .kb-door-title { font-size: 1.3rem; } }
 
 /* The code step */
-.kb-code-to { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); overflow-wrap: anywhere; }
+.kb-code-to { margin: calc(-1 * var(--sp-3)) 0 var(--sp-5); overflow-wrap: anywhere; }
 .kb-code-to strong { color: var(--text); }
-.kb-code-step input[name="otp"] {
-  font-family: var(--mono);
-  font-size: 1.75rem;
-  letter-spacing: 0.5em;
-  text-align: center;
-  padding-block: var(--sp-3);
-  text-indent: 0.5em;
+/* Six digit boxes over one real input (autofill, paste, screen readers use the input). */
+.kb-otp { position: relative; }
+.kb-otp-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px; /* no zoom on iOS */
+  letter-spacing: 2em;
+  outline: none;
+  cursor: text;
 }
+.kb-otp-input::selection { background: transparent; }
+.kb-otp-slots { display: flex; justify-content: center; gap: var(--sp-2); }
+.kb-otp-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  max-width: 3.25rem;
+  height: 3.75rem;
+  border: 1px solid var(--line-input);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.kb-otp-slot[data-active] { border-color: var(--accent-text); box-shadow: 0 0 0 3px var(--ring-soft); }
+.kb-otp-slot[data-caret]::after { content: ""; width: 1.5px; height: 1.5rem; background: var(--text); animation: kb-otp-caret 1s steps(1) infinite; }
+@keyframes kb-otp-caret { 50% { opacity: 0; } }
+.kb-otp:has(.kb-otp-input[aria-invalid="true"]) .kb-otp-slot { border-color: var(--danger); }
+.kb-otp:has(.kb-otp-input:disabled) { opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .kb-otp-slot[data-caret]::after { animation: none; } }
 .kb-code-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-4); }
 
 /* Signed in: the person's card */

@@ -297,11 +297,17 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
     // once the email is sent) the code; the link in the same email works too.
     const codeStep = codes
       ? html`<div class="kb-code-step" hidden>
-<h2 class="kb-card-title">${t.codeTitle}</h2>
+<h2 class="kb-card-title kb-door-title">${t.codeTitle}</h2>
 <p class="kb-muted kb-code-to">${t.codeSentTo} <strong data-kb-email></strong></p>
 <form class="kb-form" data-kb="code"${next} ${messages(t, "")} data-wrong="${t.codeWrong}" data-resent="${t.resent}">
 <input type="email" name="email" autocomplete="username" hidden>
-${ui.input({ label: t.code, name: "otp", type: "text", autocomplete: "one-time-code", required: true, attrs: { inputmode: "numeric", pattern: "[0-9]{6}", maxlength: 6, minlength: 6, spellcheck: "false" } })}
+<div class="kb-field">
+<label class="kb-label" for="kb-otp">${t.code}</label>
+<div class="kb-otp">
+<input id="kb-otp" class="kb-otp-input" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" spellcheck="false" required>
+<div class="kb-otp-slots" aria-hidden="true">${raw('<span class="kb-otp-slot"></span>'.repeat(6))}</div>
+</div>
+</div>
 ${ui.button({ label: t.signIn, type: "submit", variant: "primary", block: true })}
 ${status}
 </form>
