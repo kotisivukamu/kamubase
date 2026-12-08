@@ -213,7 +213,6 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
   assert.equal(await page.getByText("Kirjaudu salasanalla").count(), 0, "no password on an invite-only pool");
   await shoot(page, "editor-sign-in");
   await page.getByLabel("Sähköpostiosoite").first().fill("toimittaja@example.fi");
-  await page.locator('input[name="consent"]').check();
   await page.getByRole("button", { name: "Jatka" }).click();
   await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await page.goto(lastLink("toimittaja@example.fi", "/auth/magic-link/verify"));
@@ -406,7 +405,6 @@ test("a form planted in a campaign does nothing when a superadmin who is also an
   await page.getByText("Kutsu on lähetetty.").waitFor();
   await page.goto("/sign-in?next=/admin");
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await page.locator('input[name="consent"]').check();
   await page.getByRole("button", { name: "Jatka" }).click();
   await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await page.goto(lastLink(OWNER, "/auth/magic-link/verify"));

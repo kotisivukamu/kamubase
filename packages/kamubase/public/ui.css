@@ -1524,7 +1524,7 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 }
 .kb-door .kb-intro { margin-top: var(--sp-3); max-width: 24rem; }
 .kb-door-card {
-  --card-pad: var(--sp-6);
+  --card-pad: var(--sp-8);
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   border-color: color-mix(in srgb, var(--line-strong) 70%, transparent);
   -webkit-backdrop-filter: blur(18px) saturate(1.4);
@@ -1535,6 +1535,8 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-door-other .kb-btn { color: var(--muted); }
 
 /* Consent, the card's foot, the credit */
+.kb-door-notice { margin: 0; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
+.kb-door-notice a { color: var(--accent-text); }
 .kb-consent { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
 .kb-consent input { flex: none; width: 1rem; height: 1rem; margin-top: 0.15rem; accent-color: var(--accent); }
 .kb-consent a { color: var(--accent-text); }
@@ -1564,7 +1566,9 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-legal-note { margin-top: var(--sp-4) !important; padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--warning-line); border-radius: var(--radius); background: var(--warning-soft); color: var(--warning); font-size: var(--fs-sm); }
 @media (max-width: 40rem) { .kb-legal { --card-pad: var(--sp-5); } }
 
-.kb-door .kb-door-title { font-size: 1.25rem; font-weight: 650; letter-spacing: -0.015em; }
+.kb-door .kb-door-title { margin-bottom: var(--sp-5); font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
+.kb-door .kb-signin .kb-form { gap: var(--sp-5); }
+@media (max-width: 40rem) { .kb-door-card { --card-pad: var(--sp-6); } .kb-door .kb-door-title { font-size: 1.3rem; } }
 
 /* The code step */
 .kb-code-to { margin: calc(-1 * var(--sp-2)) 0 var(--sp-4); overflow-wrap: anywhere; }

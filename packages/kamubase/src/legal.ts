@@ -20,7 +20,11 @@ interface LegalTexts {
   terms: string;
   /** The privacy policy inside a sentence ("...and have read the privacy policy"). */
   privacyPolicy: string;
+  /** The privacy policy as the notice's link ("Lue tietosuojaselosteesta, miten..."). */
+  privacyFrom: string;
   consent: { before: string; middle: string; after: string };
+  /** Under the email field, before anything is sent: what happens to the address, and where to read more (Art. 13 information, not consent). */
+  notice: { code: string; link: string; before: string; after: string };
   termsInSentence: string;
   defaultNote: string;
   operatorFallback(site: string): string;
@@ -33,7 +37,9 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     privacy: "Tietosuoja",
     terms: "Käyttöehdot",
     privacyPolicy: "tietosuojaselosteen",
+    privacyFrom: "tietosuojaselosteesta",
     consent: { before: "Hyväksyn ", middle: " ja olen lukenut ", after: "." },
+    notice: { code: "Lähetämme osoitteeseen kirjautumiskoodin.", link: "Lähetämme osoitteeseen kirjautumislinkin.", before: "Lue ", after: ", miten käsittelemme antamiasi tietoja." },
     termsInSentence: "käyttöehdot",
     defaultNote: "Tämä on palvelun oletusteksti. Palvelun ylläpitäjä täydentää siihen omat tietonsa.",
     operatorFallback: (site) => `Palvelun ${site} ylläpitäjä`,
@@ -91,7 +97,9 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     privacy: "Privacy",
     terms: "Terms",
     privacyPolicy: "privacy policy",
+    privacyFrom: "privacy policy",
     consent: { before: "I accept the ", middle: " and have read the ", after: "." },
+    notice: { code: "We send a sign-in code to this address.", link: "We send a sign-in link to this address.", before: "Read in the ", after: " how we handle the information you give." },
     termsInSentence: "terms",
     defaultNote: "This is the service's default text. The operator of the service adds their own details to it.",
     operatorFallback: (site) => `The operator of ${site}`,
@@ -149,7 +157,9 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     privacy: "Integritet",
     terms: "Villkor",
     privacyPolicy: "integritetspolicyn",
+    privacyFrom: "integritetspolicyn",
     consent: { before: "Jag godkänner ", middle: " och har läst ", after: "." },
+    notice: { code: "Vi skickar en inloggningskod till adressen.", link: "Vi skickar en inloggningslänk till adressen.", before: "Läs i ", after: " hur vi hanterar uppgifterna du lämnar." },
     termsInSentence: "villkoren",
     defaultNote: "Det här är tjänstens standardtext. Tjänstens operatör fyller i sina egna uppgifter.",
     operatorFallback: (site) => `Operatören av ${site}`,

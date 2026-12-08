@@ -289,8 +289,10 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
         ? ui.alert({ tone: "success", text: t.deleted })
         : "";
     const codes = state.codes === true;
-    // Accepting the terms and having read the privacy policy, before an email goes out (a new account is made at the first sign-in).
-    const consent = html`<label class="kb-consent"><input type="checkbox" name="consent" required><span>${lt.consent.before}<a href="${links.terms}" target="_blank" rel="noopener">${lt.termsInSentence}</a>${lt.consent.middle}<a href="${links.privacy}" target="_blank" rel="noopener">${lt.privacyPolicy}</a>${lt.consent.after}</span></label>`;
+    // Before the address is given: what is sent to it, and where the privacy
+    // policy tells how the data is handled (information, not consent; the
+    // terms are accepted once an account is made).
+    const notice = html`<p class="kb-door-notice">${codes ? lt.notice.code : lt.notice.link} ${lt.notice.before}<a href="${links.privacy}" target="_blank" rel="noopener">${lt.privacyFrom}</a>${lt.notice.after}</p>`;
     // With codes: step one asks the address, step two (shown by front.js
     // once the email is sent) the code; the link in the same email works too.
     const codeStep = codes
@@ -315,10 +317,10 @@ ${ui.button({ label: t.resend, variant: "ghost", size: "sm", attrs: { "data-kb-c
 <h2 class="kb-card-title kb-door-title" id="kb-signin">${state.inviteOnly ? t.signInTitle : t.signInOrJoin}</h2>
 ${error}
 <form class="kb-form" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
-${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : codes ? t.codeHelp : t.linkHelp })}
-${consent}
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : undefined })}
 ${ui.button({ label: codes ? t.next : t.sendLink, type: "submit", variant: "primary", block: true })}
 ${status}
+${notice}
 </form>
 </div>
 ${codeStep}

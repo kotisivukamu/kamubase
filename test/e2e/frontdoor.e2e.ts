@@ -166,7 +166,6 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await mp.goto("/admin");
   await mp.waitForURL(`${base}/sign-in?next=%2Fadmin`);
   await mp.getByLabel("Sähköpostiosoite").first().fill("moderaattori@example.fi");
-  await mp.locator('input[name="consent"]').check();
   await mp.getByRole("button", { name: "Jatka" }).click();
   await mp.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await mp.goto(linkFor("moderaattori@example.fi", "/auth/magic-link/verify"));
@@ -498,7 +497,6 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
     await page.goto(`/auth/oauth2/authorize?${q}`);
     await page.waitForURL(`${base}/sign-in?next=%2Fmcp%2Fcontinue`);
     await page.getByLabel("Sähköpostiosoite").first().fill(email);
-    await page.locator('input[name="consent"]').check();
     await page.getByRole("button", { name: "Jatka" }).click();
     await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
     await page.goto(linkFor(email, "/auth/magic-link/verify"));

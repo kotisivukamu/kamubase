@@ -114,7 +114,9 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   // The door signs in by code or link only (the widget keeps passwords), after the terms.
   assert.doesNotMatch(html, /data-kb="password"/);
   assert.match(html, /id="kb-signin">Sign in or create an account<\/h2>/);
-  assert.match(html, /<input type="checkbox" name="consent" required>[\s\S]*href="\/terms"[\s\S]*href="\/privacy"/);
+  // Before the address is given: what is sent and where the privacy policy is (information, no checkbox).
+  assert.doesNotMatch(html, /name="consent"/);
+  assert.match(html, /<p class="kb-door-notice">We send a sign-in code to this address\. Read in the <a href="\/privacy"[^>]*>privacy policy<\/a> how we handle the information you give\.<\/p>/);
   assert.match(html, /<footer class="kb-door-foot"><a href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a><a href="\/_\/">Control panel<\/a><\/footer>/);
   assert.match(html, /href="https:\/\/github\.com\/kotisivukamu\/kamubase"/);
   // Nothing inline: no style attribute, no inline script.
