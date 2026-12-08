@@ -10,8 +10,9 @@ import type { Ui } from "./ui.ts";
 
 // What every app gets for its data, from the library (the CSV exports
 // themselves are downloaded in the control plane, /_/backup):
-//   GET  /auth-account            the audience member's own account: address, delete the account
-//   POST /auth-account/delete     deletes it (the address typed again to confirm), then back to / with ?deleted
+//   GET  /profile                 the audience member's own account: name, address, agents, delete
+//   POST /profile/delete          deletes it (the address typed again to confirm), then back to / with ?deleted
+//   /auth-account(/delete)        the old paths: a redirect, and the same delete
 
 /** One of an app's data sets, downloadable by superadmins as CSV in the control plane. */
 export interface DataExport {
@@ -43,7 +44,7 @@ export interface SetupStep {
 export interface UserDeleteHook {
   /** Runs inside the deletion's transaction, before the account rows go. */
   run(user: User, db: DatabaseSync): void;
-  /** One sentence on `/auth-account`: what happens to this app's data. */
+  /** One sentence on `/profile`: what happens to this app's data. */
   note?: string;
 }
 
@@ -87,6 +88,10 @@ interface Texts {
   deleteQuestion: string;
   deleteMismatch: string;
   back: string;
+  save: string;
+  nameSaved: string;
+  nameHint: string;
+  failed: string;
 }
 
 const TEXTS: Record<SiteLang, Texts> = {
@@ -103,6 +108,10 @@ const TEXTS: Record<SiteLang, Texts> = {
     deleteQuestion: "Poistetaanko tilisi pysyvästi?",
     deleteMismatch: "Osoite ei vastaa tilisi osoitetta. Tiliä ei poistettu.",
     back: "Takaisin etusivulle",
+    save: "Tallenna",
+    nameSaved: "Nimi on tallennettu.",
+    nameHint: "Näkyy muille esimerkiksi kommenttien yhteydessä.",
+    failed: "Ei onnistunut. Yritä uudelleen.",
   },
   en: {
     account: "Your account",
@@ -117,6 +126,10 @@ const TEXTS: Record<SiteLang, Texts> = {
     deleteQuestion: "Delete your account for good?",
     deleteMismatch: "That is not your account's address. Nothing was deleted.",
     back: "Back to the front page",
+    save: "Save",
+    nameSaved: "Your name is saved.",
+    nameHint: "Others see it, for example with your comments.",
+    failed: "That did not work. Try again.",
   },
   sv: {
     account: "Ditt konto",
@@ -131,6 +144,10 @@ const TEXTS: Record<SiteLang, Texts> = {
     deleteQuestion: "Ta bort ditt konto permanent?",
     deleteMismatch: "Adressen stämmer inte med kontots. Inget togs bort.",
     back: "Tillbaka till startsidan",
+    save: "Spara",
+    nameSaved: "Namnet är sparat.",
+    nameHint: "Andra ser det, till exempel vid dina kommentarer.",
+    failed: "Det gick inte. Försök igen.",
   },
 };
 
@@ -157,38 +174,46 @@ export function mountDataPages(root: Hono, d: Deps): void {
 
   // ---------- The audience's own account ----------
 
-  root.get("/auth-account", async (c) => {
+  root.get("/auth-account", (c) => c.redirect(`/profile${new URL(c.req.url).search}`, 301));
+  root.get("/profile", async (c) => {
     const user = await d.getUser(c);
-    if (!user) return c.redirect("/", 303);
+    if (!user) return c.redirect("/sign-in?next=%2Fprofile", 303);
     const error = c.req.query("error") === "confirm" ? ui.alert({ tone: "danger", text: t.deleteMismatch, role: "alert" }) : "";
     const notes = d.userDeleteHooks.map((h) => h.note).filter((n): n is string => Boolean(n));
-    const account = ui.card({
-      title: t.account,
-      body: ui.dl([
-        [t.address, user.email],
-        [t.name, user.name],
-      ]),
-      footer: { actions: ui.button({ label: t.back, href: "/", size: "sm", variant: "ghost", icon: "chevron-left" }) },
+    const name = user.name || user.email;
+    const mark = site.logoUrl
+      ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="28">`
+      : html`<span class="kb-brand-mark" aria-hidden="true">${[...site.name.trim()][0]?.toUpperCase() ?? "K"}</span>`;
+    const head = html`<a class="kb-brand kb-profile-brand" href="/">${mark}<span class="kb-brand-name">${site.name}</span></a>`;
+    const me = html`<section class="kb-card kb-door-card kb-profile">
+<div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
+<div class="kb-profile-who"><h1 class="kb-profile-name">${name}</h1><p class="kb-muted kb-profile-email">${user.email}</p></div></div>
+<form class="kb-form kb-profile-form" data-kb="name" data-ok="${t.nameSaved}" data-failed="${t.failed}">
+${ui.input({ label: t.name, name: "name", value: user.name, autocomplete: "name", required: true, hint: t.nameHint, attrs: { maxlength: 80 } })}
+<div class="kb-row">${ui.button({ label: t.save, type: "submit", variant: "secondary" })}</div>
+<p class="kb-status" role="status" aria-live="polite" hidden></p>
+</form>
+</section>`;
+    const remove = html`<details class="kb-card kb-door-card kb-profile-delete">
+<summary>${t.deleteTitle}</summary>
+<p class="kb-muted">${t.deleteText}</p>
+${notes.length ? html`<ul class="kb-notes">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
+<form class="kb-form" method="post" action="/profile/delete" data-kb-confirm="${t.deleteQuestion}" data-kb-confirm-danger data-kb-confirm-label="${t.deleteButton}">
+${ui.input({ label: t.deleteConfirmLabel, name: "email", type: "email", autocomplete: "off", required: true, hint: t.deleteConfirmHint })}
+${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "trash", block: true })}
+</form>
+</details>`;
+    const back = html`<p class="kb-profile-back">${ui.button({ label: t.back, href: "/", variant: "ghost", size: "sm", icon: "chevron-left" })}</p>`;
+    return d.renderPage(c, {
+      title: `${t.account} · ${site.name}`,
+      noindex: true,
+      layout: "door",
+      scripts: ["/_kamubase/front.js"],
+      main: html`${head}${error}${me}${d.accountCards?.(c, user) ?? ""}${remove}${back}`,
     });
-    const remove = ui.card({
-      tone: "danger",
-      title: t.deleteTitle,
-      description: t.deleteText,
-      form: { method: "post", action: "/auth-account/delete", "data-kb-confirm": t.deleteQuestion, "data-kb-confirm-danger": "", "data-kb-confirm-label": t.deleteButton },
-      body: html`${notes.length ? html`<ul class="kb-notes">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}${ui.input({
-        label: t.deleteConfirmLabel,
-        name: "email",
-        type: "email",
-        autocomplete: "off",
-        required: true,
-        hint: t.deleteConfirmHint,
-      })}`,
-      footer: { actions: ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "trash" }) },
-    });
-    return d.renderPage(c, { title: `${t.account} · ${site.name}`, noindex: true, main: html`<div class="kb-settings kb-account-page">${error}${account}${d.accountCards?.(c, user) ?? ""}${remove}</div>` });
   });
 
-  root.post("/auth-account/delete", async (c) => {
+  const deleteAccount = async (c: Context) => {
     const user = await d.getUser(c);
     if (!user) throw new HTTPException(401, { message: "Sign in required" });
     const json = (c.req.header("content-type") ?? "").includes("application/json");
@@ -196,7 +221,7 @@ export function mountDataPages(root: Hono, d: Deps): void {
     const typed = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
     if (typed !== user.email.toLowerCase()) {
       if (json) return c.json({ error: "email does not match the account" }, 400);
-      return c.redirect("/auth-account?error=confirm", 303);
+      return c.redirect("/profile?error=confirm", 303);
     }
     deleteUser(db, user, d.userDeleteHooks);
     // Not the person's address: the account id only. Their own act, so the actor is "self".
@@ -211,7 +236,9 @@ export function mountDataPages(root: Hono, d: Deps): void {
     }
     headers.set("location", "/?deleted");
     return new Response(null, { status: 303, headers });
-  });
+  };
+  root.post("/profile/delete", deleteAccount);
+  root.post("/auth-account/delete", deleteAccount);
 }
 
 /** Deletes an audience account and everything the apps hooked in, in one transaction. */

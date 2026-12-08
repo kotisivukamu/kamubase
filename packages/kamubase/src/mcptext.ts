@@ -1,7 +1,7 @@
 import type { SiteLang } from "./site.ts";
 
 // What the agent pages say: the approval page (/mcp/approve) and the
-// "Agents" card on the person's account page (/auth-account).
+// "Agents" card on the person's account page (/profile).
 
 export interface AgentTexts {
   approveTitle: string;
@@ -22,6 +22,8 @@ export interface AgentTexts {
   approve: string;
   deny: string;
   unverifiedTitle: string;
+  rolesOnlyTitle: string;
+  rolesOnlyText: string;
   unverifiedText: string;
   badRequestTitle: string;
   badRequestText: string;
@@ -69,6 +71,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     approve: "Hyväksy",
     deny: "Peru",
     unverifiedTitle: "Vahvista ensin osoitteesi",
+    rolesOnlyTitle: "Agentit ovat ylläpitäjille",
+    rolesOnlyText: "Tähän palveluun voivat liittää agentin vain ne, joilla on ylläpitorooli.",
     unverifiedText: "Agentin voi yhdistää vain tili, jonka sähköpostiosoite on vahvistettu. Kirjaudu sähköpostiisi lähetetyllä linkillä ja aloita yhdistäminen sitten uudelleen agentista.",
     badRequestTitle: "Pyyntö ei kelpaa",
     badRequestText: "Yhdistämispyyntö on vanhentunut tai virheellinen. Aloita yhdistäminen uudelleen agentista.",
@@ -113,6 +117,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     approve: "Approve",
     deny: "Cancel",
     unverifiedTitle: "Confirm your address first",
+    rolesOnlyTitle: "Agents are for the people who run this service",
+    rolesOnlyText: "Only people with an admin role can connect an agent to this service.",
     unverifiedText: "Only an account whose email address is confirmed can connect an agent. Sign in with a link sent to your email, then start connecting again from the agent.",
     badRequestTitle: "This request is not valid",
     badRequestText: "The request to connect has expired or is broken. Start connecting again from the agent.",
@@ -157,6 +163,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     approve: "Godkänn",
     deny: "Avbryt",
     unverifiedTitle: "Bekräfta din adress först",
+    rolesOnlyTitle: "Agenter är för administratörerna",
+    rolesOnlyText: "Bara de som har en administratörsroll kan ansluta en agent till den här tjänsten.",
     unverifiedText: "Bara ett konto med bekräftad e-postadress kan ansluta en agent. Logga in med en länk som skickas till din e-post och börja sedan ansluta på nytt från agenten.",
     badRequestTitle: "Begäran är inte giltig",
     badRequestText: "Begäran om anslutning har gått ut eller är felaktig. Börja ansluta på nytt från agenten.",

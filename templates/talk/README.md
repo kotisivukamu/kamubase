@@ -52,7 +52,7 @@ same code is meant to run in the browser later. Read variables from
   `KAMUBASE_SITE_INTRO` (a short text; a blank line starts a paragraph),
   `KAMUBASE_SITE_LOGO_URL` (`https:` only), `KAMUBASE_SITE_LANG` (`fi`, `en`
   or `sv`) and `KAMUBASE_SITE_ACCENT` (`#rrggbb`). It is the commenters'
-  sign-in (and, signed in, `/auth-account` to delete the account; a
+  sign-in (and, signed in, `/profile` to delete the account; a
   moderator also gets a button to `/admin`), with a quiet button to the
   control panel at `/_/`. Without `KAMUBASE_SITE_INTRO` it
   says in one sentence what the service is. The site's icon is made from
@@ -120,7 +120,7 @@ same code is meant to run in the browser later. Read variables from
 - **Routes**: add to `addRoutes` in `src/routes.ts`. The paths kamutalk and
   the library use are taken (`/api/comments*`, `/api/pending`, `/api/me`,
   `/admin/*`, `/moderator`, `/embed.*`, `/auth/*`, `/auth-password/*`,
-  `/auth-account*`, `/sign-in`, `/_/*`, `/_kamubase/*`,
+  `/profile*`, `/auth-account*`, `/sign-in`, `/_/*`, `/_kamubase/*`,
   `/_files/*`, `/mcp*`, `/.well-known/*`, `/healthz`). A page for moderators goes under `/admin/` and
   starts with `await talk.requireRole(c, "moderator")`. `/`, `/site.css`, `/favicon.ico`,
   `/icon.svg` and `/apple-touch-icon.png` are defaults a route here replaces.
@@ -154,7 +154,7 @@ thread or the whole site), `approve_comment`, `hide_comment`,
 `delete_comment` (a comment with replies stays as a "deleted" placeholder)
 and `reply_to_comment` (in the moderator's own name, waiting for approval
 like anyone's first comment). Connected agents are listed on the account
-page (`/auth-account`), where access is removed. A machine-readable list of
+page (`/profile`), where access is removed. A machine-readable list of
 the tools is public at `/.well-known/oauth-protected-resource/mcp`.
 
 ## Run

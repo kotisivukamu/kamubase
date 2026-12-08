@@ -197,7 +197,7 @@ test("P5 display names: at most 80 characters, no control or text-direction char
 const EDITOR = "toimittaja@example.fi";
 /** An app with an editor role and a role-gated read tool, as in test/mcp.test.ts. */
 async function agentApp() {
-  const s = await setup({}, { roles: [{ name: "editor", label: { fi: "Toimittaja", en: "Editor" } }] });
+  const s = await setup({}, { agents: "everyone", roles: [{ name: "editor", label: { fi: "Toimittaja", en: "Editor" } }] });
   s.app.db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
   s.app.db.exec("INSERT INTO notes (body) VALUES ('the editors only')");
   s.app.tool({ name: "list_notes", title: { fi: "Muistiinpanot", en: "Notes" }, description: "The notes.", role: "editor", scope: "read", handler: () => ({ notes: s.app.db.prepare("SELECT body FROM notes").all() }) });

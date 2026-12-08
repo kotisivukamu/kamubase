@@ -40,7 +40,7 @@ document.addEventListener("click", (event) => {
   if (a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
   if (a.getAttribute("href").startsWith("#")) return;
   // The admin pages and the library's pages are server pages, not views of this router.
-  if (/^\/(admin|auth|auth-account|_kamubase)(\/|$)|^\/courses\/[^/]+\/certificate$/.test(a.pathname)) return;
+  if (/^\/(admin|auth|auth-account|profile|_kamubase)(\/|$)|^\/courses\/[^/]+\/certificate$/.test(a.pathname)) return;
   event.preventDefault();
   navigate(a.pathname + a.search + a.hash);
 });
@@ -82,7 +82,7 @@ function renderHeader() {
       await loadMe();
       route();
     }, "kb-btn kb-btn-secondary kb-btn-sm");
-    account.append(who, link("/auth-account", t.account, "kb-btn kb-btn-ghost kb-btn-sm"), out);
+    account.append(who, link("/profile", t.account, "kb-btn kb-btn-ghost kb-btn-sm"), out);
   } else if (location.pathname !== "/sign-in") {
     account.append(link(signInHref(), t.signIn, "kb-btn kb-btn-secondary kb-btn-sm"));
   }

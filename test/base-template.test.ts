@@ -48,12 +48,12 @@ test("the front page is the library's front door: what this is, a sign-in, the s
     const cookie = await userSignIn(call, mail, "anna@example.fi");
     const signedIn = await (await call("/", { cookie, headers: HTML })).text();
     assert.match(signedIn, /kb-profile-email">anna@example\.fi</);
-    assert.match(signedIn, new RegExp(`href="/auth-account"[\\s\\S]*${words[lang].account}`));
+    assert.match(signedIn, new RegExp(`href="/profile"[\\s\\S]*${words[lang].account}`));
     assert.match(signedIn, new RegExp(`data-kb="sign-out"[\\s\\S]*${words[lang].signOut}`));
     assert.doesNotMatch(signedIn, /href="\/admin"/, "no role, no admin link");
     // The library's pages stay: the sign-in, the account page, the control panel's door.
     assert.equal((await call("/sign-in", { headers: HTML })).status, 200);
-    assert.equal((await call("/auth-account", { cookie, headers: HTML })).status, 200);
+    assert.equal((await call("/profile", { cookie, headers: HTML })).status, 200);
     assert.equal((await call("/_/", { headers: HTML })).status, 200);
     assert.equal((await call("/site.css")).status, 200);
     app.close();

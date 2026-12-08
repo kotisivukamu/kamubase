@@ -535,7 +535,7 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
     const who = (await (await mcp("tools/call", { name: "whoami", arguments: {} })).json()) as { result: { structuredContent: { person: { email: string } } } };
     assert.equal(who.result.structuredContent.person.email, email);
 
-    await page.goto("/auth-account");
+    await page.goto("/profile");
     const row = page.locator(".kb-agent", { hasText: "Claude Code" });
     await row.getByText("Katsoo ja toimii").waitFor();
     await row.getByText(/asti$/).waitFor();

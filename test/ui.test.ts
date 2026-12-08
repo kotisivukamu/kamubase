@@ -183,7 +183,7 @@ test("renderAppPage: role-holders only; the sidebar is the places their roles ma
   assert.match(page, /<h1 class="kb-page-title">Person 7<\/h1>/);
   assert.match(page, /href="\/subscribers" aria-current="page"/);
   assert.match(page, /href="\/admin">.*Admin/s);
-  assert.match(page, /href="\/auth-account"/);
+  assert.match(page, /href="\/profile"/);
   assert.doesNotMatch(page, /Secret|Snippet only|href="\/_\//);
   assert.match(page, /data-kb="sign-out" data-kb-auth="\/auth" data-kb-home="\/"/);
   assert.match(page, /a@example\.fi/);

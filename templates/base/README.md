@@ -21,7 +21,7 @@ no features of its own yet. Everything else is added here, by the rules in
 - **Front page** (`/`, `src/routes.ts`): the site's name and intro, whether
   the visitor is signed in, a link to sign in (`/sign-in`, the library's
   page: emailed link or password) and, signed in, to the account page
-  (`/auth-account`: address, connected agents, delete the account) and to
+  (`/profile`: address, connected agents, delete the account) and to
   `/admin` for anyone holding a role. In Finnish, English or Swedish after
   `KAMUBASE_SITE_LANG`.
 - **Accounts** (`/auth`): anyone may sign up; `app.requireUser(c)` in a

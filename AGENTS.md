@@ -797,7 +797,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   mounted at the first request (or `listen()`), so a route for the same path
   added after the app was made wins (`/`, `/sign-in`, `/site.css`,
   `/favicon.ico`, `/icon.svg`, `/apple-touch-icon.png`). The library's own
-  paths (`/auth/*`, `/auth-password/*`, `/auth-account*`, `/admin` (the
+  paths (`/auth/*`, `/auth-password/*`, `/profile*`, `/auth-account*`, `/admin` (the
   role-holders' home), `/_` and `/_/*` (the control plane), `/_kamubase/*`,
   `/_files/*`, `/_cron/*`, `/mcp`, `/mcp/*`, `/.well-known/oauth-*`, `/.well-known/kamubase`, `/healthz`) are not replaceable. An app's admin
   pages go under `/admin/` (`/admin/comments`, `/admin/campaigns`).
@@ -832,9 +832,12 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   formula-safe cells).
 - **Usage figures**: `app.addUsage({ label, perDay(fromDay) })`, one column
   on the control plane's usage page.
-- **Audience account deletion** (user pool only): `/auth-account` shows the
-  signed-in audience member their account and a delete card; the address
-  typed again confirms (`POST /auth-account/delete`, form or JSON). The
+- **The person's own page and account deletion** (user pool only):
+  `/profile` (the old `/auth-account` redirects there) shows the signed-in
+  audience member their name (editable) and address, their agents if they
+  may connect any, and a folded delete section; the address typed again
+  confirms (`POST /profile/delete`, form or JSON; `/auth-account/delete`
+  still works). The
   library deletes the sessions, accounts, role grants and the `user` row in
   one transaction, after the apps' `app.onUserDelete((user, db) => ..., note)`
   hooks; rows referencing `user(id)` `ON DELETE CASCADE` go with it. `note`
@@ -857,6 +860,11 @@ moderator approves comments from Claude, an editor drafts. **Every instance
 with a user pool serves an MCP endpoint at `https://<host>/mcp`** (`src/mcp.ts`).
 The platform holds no door into the instance: it neither proxies `/mcp` nor
 has a token for it, and the dashboard only reads the public description.
+
+**Who may connect one.** By default (`createApp({ agents: "roles" })`) only
+people who hold one of the app's roles: anyone else gets a 403 page on
+`/mcp/approve` and no agent cards on `/profile`. An app whose audience has
+tools of their own passes `agents: "everyone"`.
 
 **Who an agent is.** An agent acts as one person of the user pool, with
 that person's roles as they are at each request, never as a superadmin and
@@ -934,7 +942,7 @@ must be fresh enough for role powers (`ROLE_SESSION_SECONDS`), else they
 sign in again. Approve or deny posts to `/mcp/approve` (own origin only),
 audited `agent.approve` / `agent.deny`; the page's CSP lets its form lead to
 the agent's redirect origin (`allow.form`). The account page
-(`/auth-account`) lists approved agents (access, approved, last used) with
+(`/profile`) lists approved agents (access, approved, last used) with
 "Remove access" (`agent.revoke`: tokens, refresh tokens and the approval go
 at once), each as a block (name, access, approved, valid until, last used,
 the button) that fits the card at any width, and the `claude mcp add` line
@@ -1036,7 +1044,7 @@ user data): `GET /.well-known/oauth-protected-resource/mcp` (also at
 
 then `/mcp` in Claude Code (or `claude mcp login <name>`): the browser opens
 the instance's sign-in and approval page. claude.ai: Settings, Connectors,
-Add custom connector, the same URL. Remove access on `/auth-account`, or
+Add custom connector, the same URL. Remove access on `/profile`, or
 `claude mcp logout <name>` (which only forgets the token on that machine).
 
 **Tables** (hidden, see the rule above): the plugin's `oauthClient`,
@@ -1087,7 +1095,7 @@ User pool, under `/auth`:
 | `POST` | `/get-session` | 404 | GET is enough |
 | `POST` | `/change-email` | 404 | the address is what roles are bound to; no flow changes it |
 | `POST` | `/change-password` | 404 | no page offers it; a password is set once after a link sign-in (/auth-password/set) |
-| `POST` | `/delete-user` | 404 | the library's /auth-account/delete runs the apps' onUserDelete hooks; this one would skip them |
+| `POST` | `/delete-user` | 404 | the library's /profile/delete runs the apps' onUserDelete hooks; this one would skip them |
 | `GET` | `/delete-user/callback` | 404 | no deletion by mail |
 | `GET` | `/list-sessions` | 404 | returns the caller's session tokens; no page needs them |
 | `POST` | `/revoke-session` | 404 | no page offers it |

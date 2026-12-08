@@ -1570,6 +1570,20 @@ body.kb-door { position: relative; margin: 0; overflow-x: hidden; background: va
 .kb-door .kb-signin .kb-form { gap: var(--sp-5); }
 @media (max-width: 40rem) { .kb-door-card { --card-pad: var(--sp-6); } .kb-door .kb-door-title { font-size: 1.3rem; } }
 
+/* The person's own page (/profile) on the door's background */
+.kb-door .kb-profile-brand { align-self: center; display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-weight: 500; text-decoration: none; }
+.kb-door .kb-profile-brand .kb-brand-mark { width: 1.75rem; height: 1.75rem; font-size: 0.85rem; border-radius: 0.5rem; }
+.kb-door .kb-profile-brand:hover { color: var(--text); }
+.kb-door .kb-profile h1.kb-profile-name { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.015em; }
+.kb-profile-form { margin-top: var(--sp-6); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
+.kb-profile-delete > summary { cursor: pointer; font-weight: 600; color: var(--danger); list-style: none; display: flex; align-items: center; gap: var(--sp-2); }
+.kb-profile-delete > summary::-webkit-details-marker { display: none; }
+.kb-profile-delete > summary::before { content: ""; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.15s; }
+.kb-profile-delete[open] > summary::before { transform: rotate(45deg); }
+.kb-profile-delete[open] > summary { margin-bottom: var(--sp-3); }
+.kb-profile-delete .kb-form { margin-top: var(--sp-4); }
+.kb-profile-back { text-align: center; }
+
 /* The code step */
 .kb-code-to { margin: calc(-1 * var(--sp-3)) 0 var(--sp-5); overflow-wrap: anywhere; }
 .kb-code-to strong { color: var(--text); }

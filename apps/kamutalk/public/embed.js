@@ -270,7 +270,7 @@
     if (me.user) {
       const who = el("p", "kt-muted kt-who", `${t.as} ${me.user.name} `);
       const account = el("a", "kt-link", t.account);
-      account.href = base + "/auth-account";
+      account.href = base + "/profile";
       account.target = "_blank";
       account.rel = "noopener";
       who.append(account, button(t.signOut, act(() => api("/auth/sign-out", "POST", {}))));

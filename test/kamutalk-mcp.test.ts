@@ -139,17 +139,12 @@ test("reply as the moderator, under the same rules as the widget; a look-only ag
   again.app.close();
 });
 
-test("a commenter's agent has nothing to moderate with", async () => {
+test("a commenter connects no agent: the agents are for the moderators", async () => {
   const { app, mail, call, post, commenter } = await setup();
   const anna = await commenter("anna@example.fi", "Anna");
-  const id = await post(anna, "/a", "x");
-  // A link sign-in proves the address; still no role.
-  const agent = await connectAgent(call, mail, BASE, "anna@example.fi");
-  assert.deepEqual((await rpc(call, agent.accessToken, "tools/list")).body.result.tools.map((t: any) => t.name), ["whoami"]);
-  // Without a role the person could only allow looking, so acting is refused before the role is even asked.
-  assert.equal((await rpc(call, agent.accessToken, "tools/call", { name: "approve_comment", arguments: { comment_id: id } })).status, 403);
-  assert.equal((await callTool(call, agent.accessToken, "list_pending_comments")).result.error, "forbidden");
-  assert.equal(app.db.prepare("SELECT status FROM comments WHERE id = ?").get(id)!.status, "pending");
+  await post(anna, "/a", "x");
+  // A link sign-in proves the address; still no role, so the approval page says no.
+  await assert.rejects(connectAgent(call, mail, BASE, "anna@example.fi"), /403/);
   app.close();
 });
 

@@ -34,7 +34,7 @@ export const USER_AUTH_CLOSED: EndpointTable = {
   "POST /get-session": "GET is enough",
   "POST /change-email": "the address is what roles are bound to; no flow changes it",
   "POST /change-password": "no page offers it; a password is set once after a link sign-in (/auth-password/set)",
-  "POST /delete-user": "the library's /auth-account/delete runs the apps' onUserDelete hooks; this one would skip them",
+  "POST /delete-user": "the library's /profile/delete runs the apps' onUserDelete hooks; this one would skip them",
   "GET /delete-user/callback": "no deletion by mail",
   "GET /list-sessions": "returns the caller's session tokens; no page needs them",
   "POST /revoke-session": "no page offers it",

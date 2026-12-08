@@ -162,20 +162,20 @@ test("account deletion: the audience member deletes their own account, the app's
   app.db.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'x')").run(id);
   app.db.prepare("INSERT INTO purchases VALUES ('kayttaja@example.fi')").run();
 
-  const page = await (await call("/auth-account", { cookie, headers: HTML })).text();
+  const page = await (await call("/profile", { cookie, headers: HTML })).text();
   assert.match(page, /Ostot poistetaan\./);
-  assert.match(page, /action="\/auth-account\/delete"/);
+  assert.match(page, /action="\/profile\/delete"/);
   // Signed out: back to the door.
-  assert.equal((await call("/auth-account", { headers: HTML })).status, 303);
+  assert.equal((await call("/profile", { headers: HTML })).status, 303);
 
   // The address must be typed again.
-  const wrong = await call("/auth-account/delete", { cookie, form: { email: "joku@example.fi" } });
-  assert.equal(wrong.headers.get("location"), "/auth-account?error=confirm");
+  const wrong = await call("/profile/delete", { cookie, form: { email: "joku@example.fi" } });
+  assert.equal(wrong.headers.get("location"), "/profile?error=confirm");
   assert.ok(app.db.prepare("SELECT 1 FROM user WHERE id = ?").get(id));
   // From another site: refused by the origin check.
-  assert.equal((await call("/auth-account/delete", { cookie, origin: "https://evil.example", form: { email: "kayttaja@example.fi" } })).status, 403);
+  assert.equal((await call("/profile/delete", { cookie, origin: "https://evil.example", form: { email: "kayttaja@example.fi" } })).status, 403);
 
-  const res = await call("/auth-account/delete", { cookie, form: { email: "KAYTTAJA@example.fi " } });
+  const res = await call("/profile/delete", { cookie, form: { email: "KAYTTAJA@example.fi " } });
   assert.equal(res.status, 303);
   assert.equal(res.headers.get("location"), "/?deleted");
   assert.ok(res.headers.getSetCookie().some((c) => /^__Host-kamubase\.session_token=;.*Max-Age=0/.test(c)));
@@ -185,7 +185,7 @@ test("account deletion: the audience member deletes their own account, the app's
   }
   assert.equal(app.db.prepare("SELECT 1 FROM purchases").get(), undefined);
   // The old cookie is nobody now.
-  assert.equal((await call("/auth-account", { cookie, headers: HTML })).status, 303);
+  assert.equal((await call("/profile", { cookie, headers: HTML })).status, 303);
   const door = await (await call("/?deleted", { headers: HTML })).text();
   assert.match(door, /Tilisi on poistettu\./);
   // Recorded without the address.

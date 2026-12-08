@@ -17,11 +17,13 @@ const BASE = `https://${HOST}`;
 const OWNER = "omistaja@example.fi";
 const EDITOR = "toimittaja@example.fi";
 
-async function setup(opts: { limits?: Record<string, { max?: number; per?: number }>; base?: string } = {}) {
+// These tests are about the connection itself, for anyone signed in; the default (role-holders only) has its own test.
+async function setup(opts: { limits?: Record<string, { max?: number; per?: number }>; base?: string; agents?: "roles" | "everyone" } = {}) {
   const base = opts.base ?? BASE;
   const mail: Mail[] = [];
   const app = await createApp({
     appType: "notes",
+    agents: opts.agents ?? "everyone",
     roles: [{ name: "editor", label: { fi: "Toimittaja", en: "Editor" } }],
     config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-mcp-")), port: 0, baseUrl: base, authSecret: "", trustedOrigins: ["https://example.fi"], instanceId: "", ownerEmails: [OWNER], limits: opts.limits },
     sendEmail: async (m) => void mail.push(m),
@@ -195,6 +197,16 @@ test("look only: a person who picks 'look only' gets a token that lists and call
   app.close();
 });
 
+test("by default only role-holders connect agents: anyone else is told so, approves nothing and sees no agents on their page", async () => {
+  const { app, mail, call } = await setup({ agents: "roles" });
+  await assert.rejects(connectAgent(call, mail, BASE, "lukija@example.fi"), /403/);
+  assert.equal(app.db.prepare("SELECT count(*) AS n FROM _kamubase_agent_grants").get()!.n, 0);
+  const cookie = await userSignIn(call, mail, "lukija@example.fi");
+  const page = await (await call("/profile", { cookie })).text();
+  assert.doesNotMatch(page, /Agentit|claude mcp add/);
+  app.close();
+});
+
 test("no role: the approval page says there is nothing to do; the agent gets whoami only, and a role tool is refused", async () => {
   const { app, mail, call } = await setup();
   const agent = await connectAgent(call, mail, BASE, "lukija@example.fi", { access: "write" });
@@ -233,7 +245,7 @@ test("revoke: the account page lists the agent and its access; removing it ends 
   await editor();
   const agent = await connectAgent(call, mail, BASE, EDITOR);
   await callTool(call, agent.accessToken, "whoami");
-  const page = await (await call("/auth-account", { cookie: agent.cookie })).text();
+  const page = await (await call("/profile", { cookie: agent.cookie })).text();
   assert.match(page, /Agentit/);
   assert.match(page, /Claude Code/);
   assert.match(page, /Katsoo ja toimii/);
@@ -242,13 +254,13 @@ test("revoke: the account page lists the agent and its access; removing it ends 
   assert.match(page, new RegExp(`Voimassa</dt><dd><time[^>]*>${until}</time> asti`));
   assert.match(page, /claude mcp add --transport http app-example-fi https:\/\/app\.example\.fi\/mcp/);
   // Another site cannot revoke for the person.
-  assert.equal((await call("/auth-account/agents/revoke", { cookie: agent.cookie, origin: "https://evil.example", form: { client_id: agent.clientId } })).status, 403);
-  const res = await call("/auth-account/agents/revoke", { cookie: agent.cookie, form: { client_id: agent.clientId } });
-  assert.equal(res.headers.get("location"), "/auth-account?agent=revoked");
+  assert.equal((await call("/profile/agents/revoke", { cookie: agent.cookie, origin: "https://evil.example", form: { client_id: agent.clientId } })).status, 403);
+  const res = await call("/profile/agents/revoke", { cookie: agent.cookie, form: { client_id: agent.clientId } });
+  assert.equal(res.headers.get("location"), "/profile?agent=revoked");
   assert.equal((await rpc(call, agent.accessToken, "tools/list")).status, 401);
   assert.equal((await tokenRequest(call, { grant_type: "refresh_token", refresh_token: agent.refreshToken, client_id: agent.clientId })).status, 400);
   assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE action = 'agent.revoke' AND actor = ? AND target = 'Claude Code'").get(EDITOR));
-  assert.doesNotMatch(await (await call("/auth-account", { cookie: agent.cookie })).text(), /Katsoo ja toimii/);
+  assert.doesNotMatch(await (await call("/profile", { cookie: agent.cookie })).text(), /Katsoo ja toimii/);
   app.close();
 });
 
@@ -444,7 +456,7 @@ test("90 days: a connection lapses 90 days after the approval; it refreshes no m
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error, "invalid_grant");
   for (const t of ["oauthAccessToken", "oauthRefreshToken", "oauthConsent", "_kamubase_agent_grants"]) assert.equal(app.db.prepare(`SELECT count(*) AS n FROM ${t}`).get()!.n, 0, t);
-  assert.match(await (await call("/auth-account", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
+  assert.match(await (await call("/profile", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
   // The same agent signs in again: the approval page shows (connectAgent asserts it), and the 90 days start over.
   const again = await connectAgent(call, mail, BASE, EDITOR, { cookie: agent.cookie });
   assert.equal((await rpc(call, again.accessToken, "ping")).status, 200);
@@ -456,7 +468,7 @@ test("the account page ends a lapsed connection rather than list it", async () =
   await editor();
   const agent = await connectAgent(call, mail, BASE, EDITOR);
   app.db.prepare("UPDATE _kamubase_agent_grants SET approved_at = ?").run(new Date(Date.now() - 100 * 86400_000).toISOString());
-  assert.match(await (await call("/auth-account", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
+  assert.match(await (await call("/profile", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
   assert.equal(app.db.prepare("SELECT count(*) AS n FROM oauthRefreshToken").get()!.n, 0);
   app.close();
 });

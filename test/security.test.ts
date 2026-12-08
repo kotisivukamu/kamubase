@@ -50,7 +50,7 @@ test("L2 open redirect: next= stays on this origin whatever a browser would stri
     assert.equal(res.status, 200, evil);
     assert.doesNotMatch(await res.text(), /evil\.example/, evil);
   }
-  assert.equal((await call("/?next=/auth-account", { cookie })).headers.get("location"), "/auth-account");
+  assert.equal((await call("/?next=/profile", { cookie })).headers.get("location"), "/profile");
   app.close();
 });
 

@@ -1241,7 +1241,7 @@ test("data export in the control plane (not for teachers), and a student deletin
   const courses = await (await ctx.call("/_/export/courses.csv", "GET", undefined, sa)).res.text();
   assert.match(courses, /leivonta,Leivonta,Perusteet,1,0,1,COURSE-1/);
 
-  const res = await form(ctx, "/auth-account/delete", { email: "anna@example.fi" }, anna);
+  const res = await form(ctx, "/profile/delete", { email: "anna@example.fi" }, anna);
   assert.equal(res.status, 303);
   assert.equal((ctx.app.db.prepare("SELECT count(*) AS n FROM progress").get() as { n: number }).n, 0);
   assert.ok(ctx.app.db.prepare("SELECT 1 FROM enrollments WHERE email = 'anna@example.fi' AND revoked_at IS NULL").get());

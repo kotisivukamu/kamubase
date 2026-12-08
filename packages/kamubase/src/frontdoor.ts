@@ -357,7 +357,7 @@ ${foot}
 <div class="kb-profile-who"><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="kb-muted kb-profile-email">${user.email}</p>` : ""}</div></div>
 <div class="kb-profile-actions">
 ${state.hasRole ? ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings", block: true }) : ""}
-${ui.button({ label: t.myAccount, href: "/auth-account", icon: "user", block: true })}
+${ui.button({ label: t.myAccount, href: "/profile", icon: "user", block: true })}
 ${ui.button({ label: t.signOut, icon: "logout", variant: "ghost", block: true, attrs: { "data-kb": "sign-out" } })}
 </div>
 ${foot}

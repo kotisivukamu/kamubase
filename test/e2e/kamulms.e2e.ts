@@ -491,7 +491,8 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   // The student's own account page, from the header.
   await sp.goto("/courses/leivonnan-perusteet");
   await sp.getByRole("banner").getByRole("link", { name: "Oma tili" }).click();
-  await sp.waitForURL(`${base}/auth-account`);
+  await sp.waitForURL(`${base}/profile`);
+  await sp.getByText("Poista tili", { exact: true }).click();
   await sp.getByText("Edistymisesi poistetaan.").waitFor();
   await shoot(sp, "student-account");
   await sp.goBack();

@@ -56,6 +56,7 @@
     password: (data, form) =>
       post(`${form.dataset.auth || "/auth"}/sign-in/email`, { email: data.get("email"), password: data.get("password") }),
     terms: () => post("/auth-terms/accept", { accept: true }),
+    name: (data) => post("/auth/update-user", { name: String(data.get("name") || "").trim() }),
     "set-password": (data) => post("/auth-password/set", { password: data.get("password") }),
   };
   // The code step: the email went out with a code and a link; ask for the
@@ -230,6 +231,10 @@
       if (kind === "link") {
         form.reset();
         button.disabled = false;
+      } else if (kind === "name") {
+        button.disabled = false;
+        const heading = document.querySelector(".kb-profile-name");
+        if (heading) heading.textContent = String(new FormData(form).get("name") || "").trim();
       } else {
         // A password is set once; changing it is another matter.
         for (const input of form.querySelectorAll("input")) input.disabled = true;

@@ -243,9 +243,9 @@ test("a commenter deletes their account: their comments go too", async () => {
   const { app, call, signUp, own } = await setup();
   const anna = await signUp("anna@example.fi", "Anna");
   await call("/api/comments", "POST", { page: "/a", body: "Minun" }, anna);
-  const page = await (await own("/auth-account", { cookie: anna, headers: HTML })).text();
+  const page = await (await own("/profile", { cookie: anna, headers: HTML })).text();
   assert.match(page, /Kommenttisi poistetaan kaikilta sivuilta/);
-  const res = await own("/auth-account/delete", { cookie: anna, form: { email: "anna@example.fi" } });
+  const res = await own("/profile/delete", { cookie: anna, form: { email: "anna@example.fi" } });
   assert.equal(res.status, 303);
   assert.equal((app.db.prepare("SELECT count(*) AS n FROM comments").get() as { n: number }).n, 0);
   app.close();

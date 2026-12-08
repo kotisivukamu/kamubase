@@ -183,6 +183,8 @@ export interface AgentDeps {
   version: string;
   appType: string;
   instructions?: string;
+  /** Who may connect an agent: role-holders only (default) or everyone signed in. */
+  audience: "roles" | "everyone";
   secret: string;
   roleDefs: readonly RoleDefinition[];
   roles: RoleStore;
@@ -585,6 +587,16 @@ export function mountAgents(d: AgentDeps): Agents {
     }
   };
   const scopeWords = (scopes: readonly string[]) => (scopes.includes("write") ? t.accessWrite : t.accessRead);
+  /** With agents for role-holders only, anyone else is told so and approves nothing. */
+  const mayConnect = (user: User) => d.audience === "everyone" || d.roles.of(user).length > 0;
+  const notForYou = (c: Context) =>
+    d.renderPage(c, {
+      layout: "focus",
+      status: 403,
+      noindex: true,
+      title: `${t.rolesOnlyTitle} · ${site.name}`,
+      main: ui.result({ tone: "warning", icon: "lock", title: t.rolesOnlyTitle, text: t.rolesOnlyText, actions: ui.button({ label: t.frontPage, href: "/" }) }),
+    });
   /** An account whose address no emailed link has proven approves nothing: it may be someone else's address. */
   const unverified = (c: Context) =>
     d.renderPage(c, {
@@ -601,6 +613,7 @@ export function mountAgents(d: AgentDeps): Agents {
     const user = await approver(c);
     if (!user) return c.redirect(`/mcp/sign-in?${query}`, 303);
     if (!user.emailVerified) return unverified(c);
+    if (!mayConnect(user)) return notForYou(c);
     const q = new URLSearchParams(query);
     const client = clientRow.get(q.get("client_id") ?? "") as { clientId: string; name: string | null; uri: string | null } | undefined;
     const redirectUri = q.get("redirect_uri") ?? "";
@@ -653,6 +666,7 @@ ${mine.length > 0 ? html`<div><h3 class="kb-section-title">${t.toolsTitle}</h3>$
     const user = await approver(c);
     if (!user) throw new HTTPException(401, { message: "Sign in required" });
     if (!user.emailVerified) return unverified(c);
+    if (!mayConnect(user)) return notForYou(c);
     const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
     const query = typeof body.oauth_query === "string" ? body.oauth_query : "";
     if (!(await verifyOAuthQueryParams(query, d.secret))) return invalid(c);
@@ -688,15 +702,17 @@ ${mine.length > 0 ? html`<div><h3 class="kb-section-title">${t.toolsTitle}</h3>$
        JOIN _kamubase_agent_grants g ON g.user_id = oc.userId AND g.client_id = oc.clientId
       WHERE oc.userId = ? ORDER BY g.approved_at DESC`,
   );
-  root.post("/auth-account/agents/revoke", async (c) => {
+  const revokeAgent = async (c: Context) => {
     const s = await d.session(c);
     if (!s) throw new HTTPException(401, { message: "Sign in required" });
     const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, unknown>;
     const clientId = typeof body.client_id === "string" ? body.client_id : "";
     const name = (clientRow.get(clientId) as { name: string | null } | undefined)?.name ?? clientId;
     if (clientId && revoke(s.user.id, clientId)) d.record(s.user, "agent.revoke", name);
-    return c.redirect("/auth-account?agent=revoked", 303);
-  });
+    return c.redirect("/profile?agent=revoked", 303);
+  };
+  root.post("/profile/agents/revoke", revokeAgent);
+  root.post("/auth-account/agents/revoke", revokeAgent);
 
   const api: Agents = {
     pruneClients: () => void pruneClients(),
@@ -726,6 +742,8 @@ ${mine.length > 0 ? html`<div><h3 class="kb-section-title">${t.toolsTitle}</h3>$
       const all = consentsOf.all(user.id) as { clientId: string; scopes: string; approved_at: string; name: string | null; last_used_at: string | null }[];
       // A connection past its 90 days is ended here too, so the page never lists one that no longer works.
       const rows = all.filter((r) => grantHolds(user.id, r.clientId));
+      // Nothing about agents for someone who may not connect one (and has none left to remove).
+      if (!mayConnect(user) && rows.length === 0) return [];
       const flash = c.req.query("agent") === "revoked" ? ui.alert({ tone: "success", text: t.revoked }) : "";
       const date = (iso: string) => html`<time datetime="${iso}">${fmt.format(new Date(iso))}</time>`;
       const list = ui.card({
@@ -743,7 +761,7 @@ ${ui.dl([
   [t.colUsed, r.last_used_at ? date(r.last_used_at) : t.never],
 ])}
 ${ui.form({
-  action: "/auth-account/agents/revoke",
+  action: "/profile/agents/revoke",
   hidden: { client_id: r.clientId },
   body: ui.button({ label: t.revoke, type: "submit", size: "sm", variant: "danger-outline", icon: "trash", confirm: { text: t.revokeQuestion, confirmLabel: t.revoke, danger: true } }),
 })}

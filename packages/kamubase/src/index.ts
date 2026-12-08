@@ -195,6 +195,13 @@ export interface CreateAppOptions {
   appType?: string;
   /** More for the agents' instructions (the MCP server's `instructions`), after the library's. English. */
   agentInstructions?: string;
+  /**
+   * Who may connect an agent (MCP) to their account: `roles` (default), the
+   * people who hold one of the app's roles (moderators, teachers, editors);
+   * `everyone`, any signed-in person, for apps whose audience has tools of
+   * their own.
+   */
+  agents?: "roles" | "everyone";
   /** Time and timers of the scheduled jobs (`app.cron`); tests pass a fake clock. */
   clock?: CronClock;
   /** Overrides the environment; meant for tests. */
@@ -1075,6 +1082,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
           version,
           appType: options.appType ?? "base",
           instructions: options.agentInstructions,
+          audience: options.agents ?? "roles",
           secret,
           roleDefs,
           roles: roleStore,
@@ -1177,7 +1185,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       email: user.email,
       name: user.name,
       menu: [
-        { label: at.account, href: "/auth-account", icon: "user" },
+        { label: at.account, href: "/profile", icon: "user" },
         { label: at.publicSite, href: "/", icon: "globe" },
         "separator",
         { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/auth", "data-kb-home": "/" } },

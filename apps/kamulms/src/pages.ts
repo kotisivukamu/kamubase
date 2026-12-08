@@ -10,7 +10,7 @@ import { type Embed, EMBED_ORIGINS, embedSrc } from "./embed.ts";
 
 // Paths that belong to the API or the library. They never get the shell, so a
 // wrong API path still answers with a JSON error.
-const NOT_PAGES = /^\/(api|auth|auth-password|auth-account|admin|_|_kamubase|_files|_admin|hooks|assets)(\/|$)/;
+const NOT_PAGES = /^\/(api|auth|auth-password|auth-account|profile|admin|_|_kamubase|_files|_admin|hooks|assets)(\/|$)/;
 
 export async function addPages(app: App): Promise<void> {
   const { routes, pages, config, site } = app;

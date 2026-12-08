@@ -80,7 +80,7 @@ same code is meant to run in the browser later. Read variables from
   `await lms.requireRole(c, "teacher")`, which counts on this instance's own
   pages only. The LMS's paths are taken: `/api/*` as listed in its README,
   `/assets/*`, `/theme.css`, `/hooks/kamucommerce`, and the library's
-  (`/auth/*`, `/auth-password/*`, `/auth-account*`, `/admin/*`, `/_/*`,
+  (`/auth/*`, `/auth-password/*`, `/profile*`, `/auth-account*`, `/admin/*`, `/_/*`,
   `/_kamubase/*`, `/_files/*`, `/healthz`, `/courses/<slug>/certificate`
   and `/lessons/<id>/player`, the embedded video's player page). The page paths (`/`, `/sign-in`,
   `/courses/*`), `/site.css` and the icons are defaults a route here replaces.
