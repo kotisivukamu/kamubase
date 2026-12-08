@@ -298,7 +298,7 @@ test("SQL box escaping read-only: SQLite itself refuses every write, in any disg
   const { app, call, superadmin } = await setup();
   const sa = await superadmin();
   app.db.prepare("INSERT INTO notes (body) VALUES ('keep')").run();
-  assert.match(await sql(call, sa, "SELECT body FROM notes"), /<span class="kb-mono">keep<\/span>/);
+  assert.match(await sql(call, sa, "SELECT body FROM notes"), /<td>keep<\/td>/);
   for (const q of [
     "INSERT INTO notes (body) VALUES ('x')",
     "UPDATE notes SET body = 'x'",
@@ -580,4 +580,17 @@ test("migration: owners stay superadmins; proven admins become users with the ap
   assert.equal(count(), 1);
   assert.equal(await statusOf(call, "/api/pending", { cookie: joined }), 200);
   talk.close();
+});
+
+test("SQL page: the CSV of a query comes from its own path; a refused query stays on the page", async () => {
+  const { app, call, superadmin } = await setup();
+  const sa = await superadmin();
+  const ok = await call("/_/sql/csv", { cookie: sa, form: { sql: "SELECT 1 AS one, NULL AS blank" } });
+  assert.equal(ok.status, 200, (await ok.clone().text()).replace(/[\s\S]*?(<div class="kb-alert[\s\S]{0,400})[\s\S]*/, "$1"));
+  assert.match(ok.headers.get("content-type") ?? "", /text\/csv/);
+  assert.match(await ok.text(), /^one,blank\r?\n1,/);
+  const bad = await call("/_/sql/csv", { cookie: sa, form: { sql: "DELETE FROM user" } });
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /role="alert"/);
+  app.close();
 });

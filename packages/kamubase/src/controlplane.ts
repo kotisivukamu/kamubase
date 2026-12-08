@@ -1101,17 +1101,64 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
 
   // ---------- SQL ----------
 
-  const sqlPage = (c: Context, s: SuperadminIdentity, sql: string, result?: Html) =>
-    page(c, s, {
+  const sqlQuote = (name: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
+  const sqlPage = (c: Context, s: SuperadminIdentity, sql: string, result?: Html, status?: 400) => {
+    const list = tables();
+    // The schema for the editor's completion: names only, the same the sidebar shows.
+    const schema = JSON.stringify(Object.fromEntries(list.map((x) => [x.name, x.columns.map((col) => col.name)])));
+    const side = html`<aside class="kb-sql-schema" aria-labelledby="kb-sql-tables">
+<h2 class="kb-sql-side-title" id="kb-sql-tables">${t.sql.tables}</h2>
+${list.length
+  ? html`<ul class="kb-sql-tables">${list.map((x) => html`<li><details>
+<summary><span class="kb-sql-tname">${x.name}</span><span class="kb-sql-count">${x.columns.length}</span></summary>
+<button type="button" class="kb-sql-peek" data-kb-sql-run="SELECT * FROM ${sqlQuote(x.name)} LIMIT 100">${t.sql.showRows}</button>
+<ul class="kb-sql-cols">${x.columns.map((col) => html`<li><button type="button" data-kb-sql-insert="${sqlQuote(col.name)}" title="${col.name}"><span class="kb-sql-cname${col.primaryKey ? " kb-sql-pk" : ""}">${col.name}</span><span class="kb-sql-ctype">${(col.type || "any").toLowerCase()}</span></button></li>`)}</ul>
+</details></li>`)}</ul>`
+  : html`<p class="kb-muted">${t.sql.noTables}</p>`}
+</aside>`;
+    const editor = html`<form method="post" action="/_/sql" class="kb-sql-form" id="kb-sql-form">
+<label class="kb-label" for="kb-sql-input">${t.sql.query}</label>
+<div class="kb-sql-box" data-kb-sql-schema="${schema}">
+<div class="kb-sql-gutter" aria-hidden="true"></div>
+<div class="kb-sql-code"><pre class="kb-sql-hl" aria-hidden="true"><code></code></pre><textarea id="kb-sql-input" class="kb-sql-input kb-mono" name="sql" rows="8" maxlength="10000" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" required>${sql}</textarea></div>
+<ul class="kb-sql-complete" role="listbox" hidden></ul>
+</div>
+<div class="kb-sql-bar">
+${ui.button({ label: t.sql.run, type: "submit", variant: "primary", icon: "code", attrs: { "data-kb-target": "sql-result", "data-kb-sql-submit": "" } })}<kbd class="kb-sql-kbd">${t.sql.shortcut}</kbd>
+<span class="kb-sql-spacer"></span>
+<details class="kb-menu kb-sql-history"><summary class="kb-btn kb-btn-ghost kb-btn-sm">${t.sql.history}</summary><div class="kb-menu-list kb-sql-history-panel" role="menu" data-empty="${t.sql.historyEmpty}"></div></details>
+${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", icon: "download", attrs: { formaction: "/_/sql/csv" } })}
+</div>
+</form>`;
+    return page(c, s, {
       title: t.nav.sql,
       description: t.sql.description(SQL_MAX_ROWS, SQL_TIMEOUT_MS / 1000),
       width: "full",
-      main: html`<form method="post" action="/_/sql" class="kb-form kb-sql-form">${ui.textarea({ label: t.sql.query, name: "sql", value: sql, rows: 6, full: true, hint: t.sql.hint(tables().map((x) => x.name)), attrs: { spellcheck: "false", class: "kb-mono" } })}<div class="kb-row">${ui.button({ label: t.sql.run, type: "submit", variant: "primary", icon: "code" })}${ui.button({ label: t.sql.csv, type: "submit", attrs: { name: "format", value: "csv" }, icon: "download" })}</div></form>${result ?? ""}`,
+      scripts: ["/_kamubase/sql.js"],
+      status,
+      main: html`<div class="kb-sql" data-kb-sql-copied="${t.sql.copied}">${side}<div class="kb-sql-main">${editor}${ui.region("sql-result", result ?? "")}</div></div>`,
     });
+  };
+  const sqlCell = (v: unknown) => {
+    if (v === null || v === undefined) return html`<td class="kb-sql-null">NULL</td>`;
+    if (typeof v === "number" || typeof v === "bigint") return html`<td class="kb-sql-num">${String(v)}</td>`;
+    const full = v instanceof Uint8Array ? `<blob ${v.byteLength} B>` : String(v);
+    const cut = shown(v, 300);
+    return cut === full ? html`<td>${full}</td>` : html`<td title="${full.slice(0, 2000)}">${cut}</td>`;
+  };
+  const sqlResult = (r: Awaited<ReturnType<typeof runReadOnlySql>>) =>
+    r.ok
+      ? html`<div class="kb-sql-meta"><span>${t.sql.result(r.rows.length, r.truncated, r.ms)}</span>${r.rows.length ? ui.button({ label: t.sql.copy, size: "sm", variant: "ghost", icon: "copy", attrs: { "data-kb-sql-copy": "" } }) : ""}</div>${
+          r.columns.length === 0 || r.rows.length === 0
+            ? ui.empty({ title: t.sql.noRows, bare: true })
+            : html`<div class="kb-sql-grid" tabindex="0"><table><thead><tr><th class="kb-sql-rownum" scope="col">#</th>${r.columns.map((x) => html`<th scope="col">${x}</th>`)}</tr></thead><tbody>${r.rows.map((row, i) => html`<tr><td class="kb-sql-rownum">${String(i + 1)}</td>${row.map(sqlCell)}</tr>`)}</tbody></table></div>`
+        }`
+      : ui.alert({ tone: "danger", title: t.sql.refused, text: r.error, role: "alert" });
+
   root.get("/_/sql", async (c) => sqlPage(c, await d.requireSuperadmin(c), c.req.query("sql") ?? ""));
   // One query at a time per instance (R10): each runs in a process of its own until it answers or is killed.
   let sqlRunning = false;
-  root.post("/_/sql", async (c) => {
+  const runSql = async (c: Context) => {
     const s = await d.requireSuperadmin(c);
     const f = await form(c);
     const sql = (f.sql ?? "").slice(0, 10_000);
@@ -1124,22 +1171,23 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       sqlRunning = false;
     }
     sa("superadmin", s.email, "sql.query", null, `${r.ok ? "ok" : "refused"} ${sql.replace(/\s+/g, " ").slice(0, 200)}`);
-    if (r.ok && f.format === "csv") {
-      return c.body(toCsv(r.columns, r.rows), 200, {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="query-${new Date().toISOString().slice(0, 10)}.csv"`,
-        "cache-control": "no-store",
-      });
-    }
-    const out = r.ok
-      ? html`<p class="kb-hint">${t.sql.result(r.rows.length, r.truncated, r.ms)}</p>${ui.table({
-          caption: t.sql.query,
-          columns: r.columns.map((x, i) => ({ label: x, primary: i === 0 })),
-          rows: r.rows.map((row) => row.map((v) => html`<span class="kb-mono">${shown(v, 200)}</span>`)),
-          empty: ui.empty({ title: t.sql.noRows, bare: true }),
-        })}`
-      : ui.alert({ tone: "danger", title: t.sql.refused, text: r.error, role: "alert" });
-    return sqlPage(c, s, sql, out);
+    return { s, sql, f, r };
+  };
+  root.post("/_/sql", async (c) => {
+    const { s, sql, f, r } = await runSql(c);
+    if (r.ok && f.format === "csv") return csvAnswer(c, r);
+    return sqlPage(c, s, sql, sqlResult(r));
+  });
+  const csvAnswer = (c: Context, r: { columns: string[]; rows: unknown[][] }) =>
+    c.body(toCsv(r.columns, r.rows), 200, {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="query-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "cache-control": "no-store",
+    });
+  root.post("/_/sql/csv", async (c) => {
+    const { s, sql, r } = await runSql(c);
+    if (r.ok) return csvAnswer(c, r);
+    return sqlPage(c, s, sql, sqlResult(r), 400);
   });
 
   // ---------- Audit ----------

@@ -181,7 +181,7 @@ test("speculative requests never reach a GET that does something", async () => {
   assert.equal((await call("/api/me")).status, 200);
   const door = await (await call("/", { headers: { accept: "text/html" } })).text();
   const list = JSON.parse(/data-kb-prefetch="([^"]*)"/.exec(door)![1]!.replaceAll("&quot;", '"')) as string[];
-  assert.deepEqual(list, ["/auth/", "/_/auth/", "/_files/", "/_/backup/snapshot", "/_/export/", "/api/"]);
+  assert.deepEqual(list, ["/auth/", "/_/auth/", "/_files/", "/_/backup/snapshot", "/_/export/", "/_/sql/csv", "/api/"]);
   assert.throws(() => app.noPrefetch("hooks"), /not a path prefix/);
   // Download links say so (and ui.js never prefetches a download).
   const backup = await (await call("/_/backup", { cookie: sa, headers: { accept: "text/html" } })).text();

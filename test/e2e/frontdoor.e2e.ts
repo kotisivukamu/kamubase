@@ -274,6 +274,14 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByRole("button", { name: "Suorita" }).click();
   await page.getByText(/2 riviä, \d+ ms/).waitFor();
   await shoot(page, "cp-sql");
+  // The editor: a table name completes with Tab, Ctrl+Enter runs.
+  await page.getByLabel("Kysely").fill("");
+  await page.getByLabel("Kysely").pressSequentially("SELECT count(*) FROM comm");
+  await page.getByRole("option", { name: /comments/ }).waitFor();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.getByLabel("Kysely").inputValue(), "SELECT count(*) FROM comments");
+  await page.keyboard.press("Control+Enter");
+  await page.getByText(/1 riviä, \d+ ms/).waitFor();
   await page.getByLabel("Kysely").fill("SELECT actor FROM _kamubase_audit");
   await page.getByRole("button", { name: "Suorita" }).click();
   await page.getByText("access to _kamubase_audit.actor is prohibited").waitFor();

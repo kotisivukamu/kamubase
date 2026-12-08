@@ -51,7 +51,7 @@ export function isSpeculative(c: Context | Request): boolean {
  * the snapshot and CSV exports (audited, and the snapshot is heavy).
  * Prefixes of the path.
  */
-export const LIBRARY_NO_PREFETCH = ["/auth/", "/_/auth/", "/_files/", "/_/backup/snapshot", "/_/export/"] as const;
+export const LIBRARY_NO_PREFETCH = ["/auth/", "/_/auth/", "/_files/", "/_/backup/snapshot", "/_/export/", "/_/sql/csv"] as const;
 
 export const noPrefetchMatch = (prefixes: readonly string[], path: string): boolean => prefixes.some((p) => path.startsWith(p));
 

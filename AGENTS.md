@@ -469,6 +469,14 @@ address, and `/admin` stays the role-holders' area on the regular side.
   (fresh sign-in), waiting invites (cancel); a user's page: details, revoke
   a role, end sessions, disable/enable, delete (the apps' `onUserDelete`
   hooks run as for a self-delete).
+- **SQL editor** (`/_/sql`, `public/sql.js` over a plain textarea that
+  works without it): highlighting, line numbers, completion of keywords,
+  allowed functions, tables and columns (also through `FROM t alias`; Tab
+  takes a suggestion, Enter only after the arrows), Ctrl/Cmd+Enter runs
+  as a partial update of the `sql-result` region, recent queries and the
+  draft in this browser's localStorage, a schema sidebar, results in a
+  grid (NULL, numbers, copy as TSV) and `POST /_/sql/csv` for the CSV.
+  Keep the function list in sql.js within the worker's.
 - **SQL** (`/_/sql`): one read-only query, enforced by SQLite, not by
   reading the text: it runs in a worker thread on its own connection opened
   `readOnly`, with an authorizer that allows SELECT, reading visible tables'
