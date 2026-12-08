@@ -118,7 +118,7 @@ export async function superadminSignIn(call: Call, mail: Mail[], email: string, 
 }
 
 /** Asks the front door (the audience's pool) for a link, opens it, returns the session cookie. */
-export async function userSignIn(call: Call, mail: Mail[], email: string): Promise<string> {
+export async function userSignIn(call: Call, mail: Mail[], email: string, accept = true): Promise<string> {
   const before = mail.length;
   const ask = await call("/auth/sign-in/magic-link", { json: { email, callbackURL: "/", errorCallbackURL: "/" } });
   assert.equal(ask.status, 200, await ask.clone().text());
@@ -127,7 +127,10 @@ export async function userSignIn(call: Call, mail: Mail[], email: string): Promi
   const link = linkIn(sent[0]!.text);
   const verify = await call(link.pathname + link.search);
   assert.equal(verify.status, 302);
-  return cookiesOf(verify);
+  const cookie = cookiesOf(verify);
+  // The door asks for the terms once, after the first sign-in; a person accepts and goes on.
+  if (accept) assert.equal((await call("/auth-terms/accept", { cookie, json: { accept: true } })).status, 200);
+  return cookie;
 }
 
 /** A password sign-up in the audience's pool (never verifies the address), then the sign-in a client makes next (a sign-up signs no one in). */

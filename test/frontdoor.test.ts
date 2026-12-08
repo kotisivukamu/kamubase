@@ -194,7 +194,8 @@ test("the owner's address on the front door is an ordinary commenter; a stranger
   const stranger = await signUp(OWNER, "strangers password");
   assert.equal(await isStaff(stranger), false);
   const strangerDoor = await (await call("/", { cookie: stranger })).text();
-  assert.match(strangerDoor, /kb-profile-email">omistaja@example\.fi</);
+  // A first sign-in: the door asks for the terms before anything else.
+  assert.match(strangerDoor, /kb-terms[\s\S]*omistaja@example\.fi[\s\S]*name="accept" required/);
   assert.doesNotMatch(strangerDoor, /Moderointi/);
 
   // The owner opens a front-door link from that mailbox: proven, and still only a commenter.
@@ -230,8 +231,14 @@ test("over https the link sign-in sets __Host- cookies that sign the browser in;
     assert.doesNotMatch(c, /;\s*Domain=/i, c);
   }
   assert.match(cookie, /__Host-kamubase\.session_token=/);
+  assert.match(await (await call("/", { cookie })).text(), /kb-terms/);
+  // Accepted once (recorded with the terms' version), the door is the person's card.
+  assert.equal((await call("/auth-terms/accept", { cookie, body: { accept: false } })).status, 400);
+  assert.equal((await call("/auth-terms/accept", { body: { accept: true } })).status, 401);
+  assert.equal((await call("/auth-terms/accept", { cookie, body: { accept: true } })).status, 200);
   const door = await (await call("/", { cookie })).text();
   assert.match(door, /kb-profile-email">omistaja@example\.fi</);
+  assert.doesNotMatch(door, /kb-terms/);
 
   assert.equal((await call("/auth-password/set", { body: { password: "x" }, cookie })).status, 400);
   assert.equal((await call("/auth-password/set", { body: { password: "owners own password" } })).status, 401);

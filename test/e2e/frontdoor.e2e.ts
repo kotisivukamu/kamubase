@@ -175,7 +175,12 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   assert.equal(await mp.getByRole("link", { name: "Moderointi" }).count(), 2);
   await mp.getByText("Aloita näistä").waitFor();
   await shoot(mp, "moderator-home");
+  // The first visit to the door after the first sign-in: the terms, once.
   await mp.goto("/");
+  await mp.getByRole("heading", { name: "Vielä yksi asia" }).waitFor();
+  await shoot(mp, "door-terms");
+  await mp.getByLabel("Hyväksyn käyttöehdot.").check();
+  await mp.getByRole("button", { name: "Hyväksy ja jatka" }).click();
   await mp.getByRole("link", { name: "Siirry ylläpitoon" }).waitFor();
   await shoot(mp, "moderator-door");
 
@@ -199,6 +204,8 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(mail.filter((m) => /odottaa hyväksyntää/.test(m.subject)).map((m) => m.to), ["moderaattori@example.fi"]);
   await rp.goto("/");
+  await rp.getByLabel("Hyväksyn käyttöehdot.").check();
+  await rp.getByRole("button", { name: "Hyväksy ja jatka" }).click();
   await rp.locator(".kb-profile").getByRole("link", { name: "Oma tili" }).waitFor();
   await shoot(rp, "talk-door-signed-in");
   // No role: the admin area says so.

@@ -584,7 +584,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'verified_at'").get())) {
       db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN verified_at TEXT");
     }
+    // When the person accepted the terms, and which (the site's terms URL, or the library's default).
+    if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'terms_accepted_at'").get())) {
+      db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN terms_accepted_at TEXT; ALTER TABLE _kamubase_user_state ADD COLUMN terms_version TEXT");
+    }
   }
+  // The terms a person accepts on the door after their first sign-in; new terms (another URL) ask again.
+  const termsVersion = site.termsUrl ?? "kamubase-default-1";
+  const termsAccepted = (userId: string): boolean =>
+    userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND terms_accepted_at IS NOT NULL AND terms_version = ?").get(userId, termsVersion) !== undefined;
   const verifiedAtOf = (userId: string): string | null =>
     (db.prepare("SELECT verified_at FROM _kamubase_user_state WHERE user_id = ?").get(userId) as { verified_at: string | null } | undefined)?.verified_at ?? null;
   const markVerified = (userId: string): string => {
@@ -1121,6 +1129,20 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     });
   }
 
+  if (auth) {
+    root.post("/auth-terms/accept", async (c) => {
+      const user = await requireUser(c);
+      const input = await c.req.json().catch(() => null);
+      if (input?.accept !== true) return c.json({ error: "accept must be true" }, 400);
+      db.prepare(
+        `INSERT INTO _kamubase_user_state (user_id, terms_accepted_at, terms_version) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET terms_accepted_at = excluded.terms_accepted_at, terms_version = excluded.terms_version`,
+      ).run(user.id, new Date().toISOString(), termsVersion);
+      audit.record("users", user.email, "user.terms_accept", null, termsVersion);
+      return c.json({ ok: true });
+    });
+  }
+
   const assets = await loadAssets(new URL("../public", import.meta.url));
   const theme = themeCss(site);
   root.get("/_kamubase/theme.css", (c) => c.body(theme, 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));
@@ -1316,9 +1338,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     const door = async (c: Context) => {
       const user = auth ? await getUser(c) : null;
       const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
-      if (user && next && next !== "/") return c.redirect(next, 303);
+      // The first sign-in (or new terms) stops at the door for the terms; then on to next.
+      const termsPending = user ? !termsAccepted(user.id) : false;
+      if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
       const page = frontDoorPage(site, ui, {
         userPool,
+        termsPending,
         codes: codePlugin !== null,
         user,
         passwords,

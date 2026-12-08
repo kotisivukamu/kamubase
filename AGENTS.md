@@ -740,6 +740,14 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   (`users: false`) the door is only the landing. Either way a quiet link
   leads to `/_/`, the control plane's own sign-in. A failed link comes back
   to `/?error=...` and the door says so.
+- **Terms after the first sign-in.** Before the address is given the door
+  only informs (a code is sent; the privacy policy says how data is
+  handled). After the first sign-in the door shows one step: accept the
+  terms (`POST /auth-terms/accept`, `{ accept: true }`), stored in
+  `_kamubase_user_state.terms_accepted_at` / `terms_version` (the site's
+  terms URL, or `kamubase-default-1`) and audited (`user.terms_accept`).
+  New terms (another URL) ask again. Until then the door holds `next=`
+  redirects. Only the door asks: apps' own routes do not check it.
 - **Consent and the legal pages.** Before an email goes out the door asks
   the person to accept the terms and confirm having read the privacy policy
   (a required checkbox; a new account is made at the first sign-in). Every

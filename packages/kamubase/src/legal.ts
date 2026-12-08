@@ -26,6 +26,11 @@ interface LegalTexts {
   /** Under the email field, before anything is sent: what happens to the address, and where to read more (Art. 13 information, not consent). */
   notice: { code: string; link: string; before: string; after: string };
   termsInSentence: string;
+  /** The door's one-time step after the first sign-in. */
+  termsTitle: string;
+  termsText: { before: string; after: string };
+  termsCheck: { before: string; after: string };
+  termsAccept: string;
   defaultNote: string;
   operatorFallback(site: string): string;
   privacySections(o: { site: string; operator: string }): Section[];
@@ -41,6 +46,10 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     consent: { before: "Hyväksyn ", middle: " ja olen lukenut ", after: "." },
     notice: { code: "Lähetämme osoitteeseen kirjautumiskoodin.", link: "Lähetämme osoitteeseen kirjautumislinkin.", before: "Lue ", after: ", miten käsittelemme antamiasi tietoja." },
     termsInSentence: "käyttöehdot",
+    termsTitle: "Vielä yksi asia",
+    termsText: { before: "Lue ", after: ", miten käsittelemme tietojasi." },
+    termsCheck: { before: "Hyväksyn ", after: "." },
+    termsAccept: "Hyväksy ja jatka",
     defaultNote: "Tämä on palvelun oletusteksti. Palvelun ylläpitäjä täydentää siihen omat tietonsa.",
     operatorFallback: (site) => `Palvelun ${site} ylläpitäjä`,
     privacySections: ({ site, operator }) => [
@@ -101,6 +110,10 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     consent: { before: "I accept the ", middle: " and have read the ", after: "." },
     notice: { code: "We send a sign-in code to this address.", link: "We send a sign-in link to this address.", before: "Read in the ", after: " how we handle the information you give." },
     termsInSentence: "terms",
+    termsTitle: "One more thing",
+    termsText: { before: "Read in the ", after: " how we handle your data." },
+    termsCheck: { before: "I accept the ", after: "." },
+    termsAccept: "Accept and continue",
     defaultNote: "This is the service's default text. The operator of the service adds their own details to it.",
     operatorFallback: (site) => `The operator of ${site}`,
     privacySections: ({ site, operator }) => [
@@ -161,6 +174,10 @@ const TEXTS: Record<SiteLang, LegalTexts> = {
     consent: { before: "Jag godkänner ", middle: " och har läst ", after: "." },
     notice: { code: "Vi skickar en inloggningskod till adressen.", link: "Vi skickar en inloggningslänk till adressen.", before: "Läs i ", after: " hur vi hanterar uppgifterna du lämnar." },
     termsInSentence: "villkoren",
+    termsTitle: "En sak till",
+    termsText: { before: "Läs i ", after: " hur vi hanterar dina uppgifter." },
+    termsCheck: { before: "Jag godkänner ", after: "." },
+    termsAccept: "Godkänn och fortsätt",
     defaultNote: "Det här är tjänstens standardtext. Tjänstens operatör fyller i sina egna uppgifter.",
     operatorFallback: (site) => `Operatören av ${site}`,
     privacySections: ({ site, operator }) => [

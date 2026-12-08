@@ -55,6 +55,7 @@
       post(`${form.dataset.auth || "/auth"}/sign-in/email-otp`, { email: data.get("email"), otp: String(data.get("otp") || "").replace(/\D/g, "") }),
     password: (data, form) =>
       post(`${form.dataset.auth || "/auth"}/sign-in/email`, { email: data.get("email"), password: data.get("password") }),
+    terms: () => post("/auth-terms/accept", { accept: true }),
     "set-password": (data) => post("/auth-password/set", { password: data.get("password") }),
   };
   // The code step: the email went out with a code and a link; ask for the
@@ -124,6 +125,16 @@
     // Typing always goes to the end, like the boxes show.
     const toEnd = () => otp.setSelectionRange(otp.value.length, otp.value.length);
     for (const type of ["focus", "blur", "click", "keyup"]) otp.addEventListener(type, () => (type === "blur" || toEnd(), paint()));
+    // A paste replaces the code with the first six digits in it, whatever
+    // else came along ("Kirjautumiskoodi 608 125", a trailing newline).
+    otp.addEventListener("paste", (event) => {
+      const text = event.clipboardData?.getData("text") ?? "";
+      const digits = text.replace(/\D/g, "");
+      if (!digits) return;
+      event.preventDefault();
+      otp.value = digits.slice(0, 6);
+      otp.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     // Six digits typed or pasted: sign in without a click.
     otp.addEventListener("input", () => {
       const digits = otp.value.replace(/\D/g, "").slice(0, 6);
@@ -170,6 +181,9 @@
   for (const form of document.querySelectorAll("form[data-kb]")) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      // One request at a time per form (a paste and a click, a double click).
+      if (form.dataset.kbSending) return;
+      form.dataset.kbSending = "1";
       const kind = form.dataset.kb;
       const button = form.querySelector("button[type=submit]");
       button.disabled = true;
@@ -190,6 +204,7 @@
         }
         button.disabled = false;
         button.removeAttribute("aria-busy");
+        delete form.dataset.kbSending;
         return;
       }
       button.removeAttribute("aria-busy");
@@ -197,15 +212,20 @@
       // on, the password was right but the session waits for the code
       // (data-two-factor is that step's page, on the control plane's door).
       if (kind === "code") remember(null);
-      if (kind === "code" || kind === "password") window.kb?.loading(true);
+      if (kind === "code" || kind === "password" || kind === "terms") window.kb?.loading(true);
+      if (kind === "terms") return location.assign(sameOrigin(form.dataset.next, "/"));
       if (kind === "code") return location.assign(sameOrigin(form.dataset.next, sameOrigin(form.dataset.home, "/")));
-      if (kind === "link" && form.dataset.then === "code") return toCode(form);
+      if (kind === "link" && form.dataset.then === "code") {
+        delete form.dataset.kbSending;
+        return toCode(form);
+      }
       if (kind === "password") {
         const next = sameOrigin(form.dataset.next, sameOrigin(form.dataset.home, "/"));
         const answer = await res.json().catch(() => null);
         if (answer && answer.twoFactorRedirect && form.dataset.twoFactor) return location.assign(`${form.dataset.twoFactor}?next=${encodeURIComponent(next)}`);
         return location.assign(next);
       }
+      delete form.dataset.kbSending;
       show(form, form.dataset.ok, "ok");
       if (kind === "link") {
         form.reset();

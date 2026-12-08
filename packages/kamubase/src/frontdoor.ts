@@ -243,6 +243,8 @@ export interface FrontDoorState {
   next?: string;
   /** The signed-in user holds an app role: the door leads on to /admin. */
   hasRole?: boolean;
+  /** Signed in but the terms are not accepted yet (the first sign-in, or new terms): the door asks before anything else. */
+  termsPending?: boolean;
   /** The sign-in email carries a code too (the library's own link): the door asks for it after sending. */
   codes?: boolean;
 }
@@ -304,7 +306,7 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
 <div class="kb-field">
 <label class="kb-label" for="kb-otp">${t.code}</label>
 <div class="kb-otp">
-<input id="kb-otp" class="kb-otp-input" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" minlength="6" spellcheck="false" required>
+<input id="kb-otp" class="kb-otp-input" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" spellcheck="false" required>
 <div class="kb-otp-slots" aria-hidden="true">${raw('<span class="kb-otp-slot"></span>'.repeat(6))}</div>
 </div>
 </div>
@@ -336,6 +338,20 @@ ${foot}
 
   const user = state.user;
   const name = user.name || user.email;
+  if (state.termsPending) {
+    return page(html`${hero}<section class="kb-card kb-door-card kb-terms" aria-labelledby="kb-terms">
+<h2 class="kb-card-title kb-door-title" id="kb-terms">${lt.termsTitle}</h2>
+<p class="kb-muted kb-code-to">${user.email}</p>
+<form class="kb-form" data-kb="terms"${next} ${messages(t, "")}>
+<p class="kb-door-notice">${lt.termsText.before}<a href="${links.privacy}" target="_blank" rel="noopener">${lt.privacyFrom}</a>${lt.termsText.after}</p>
+<label class="kb-consent"><input type="checkbox" name="accept" required><span>${lt.termsCheck.before}<a href="${links.terms}" target="_blank" rel="noopener">${lt.termsInSentence}</a>${lt.termsCheck.after}</span></label>
+${ui.button({ label: lt.termsAccept, type: "submit", variant: "primary", block: true })}
+${status}
+</form>
+<div class="kb-code-actions">${ui.button({ label: t.signOut, variant: "ghost", size: "sm", icon: "logout", class: "kb-code-link", attrs: { "data-kb": "sign-out" } })}</div>
+${foot}
+</section>`);
+  }
   return page(html`${hero}<section class="kb-card kb-door-card kb-profile">
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
 <div class="kb-profile-who"><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="kb-muted kb-profile-email">${user.email}</p>` : ""}</div></div>
