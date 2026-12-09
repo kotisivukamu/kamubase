@@ -860,8 +860,8 @@ translation is left out for now).
   Where it shows (only with more than one language; each language named in
   itself; no inline script): the top corner of the `door`, `panel` and
   `focus` layouts (the front door, `/profile`, the control panel's door),
-  the top bar of the `page` layout, and the user menu of the admin shell and
-  the control panel (`data-kb-lang`, which ui.js posts before reloading).
+  the top bar of the `page` layout, and the top bar of the admin shell and
+  the control panel (beside the user menu, not inside it).
   It looks like the platform dashboard's: the languages icon and the
   current language (the icon alone on a phone), opening Basecoat's dropdown
   menu with the languages, the current one checked (`menuitemradio`). The

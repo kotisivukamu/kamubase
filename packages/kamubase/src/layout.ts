@@ -246,6 +246,8 @@ export function renderAppShell(
   brandHref = "/",
   /** A label next to the brand (the control plane's). */
   badge?: Content,
+  /** The language switch (ui.langSwitch), in the top bar before the user menu. */
+  langSwitch: Content = "",
 ): string {
   const t = ui.texts;
   const current = page.current ?? currentNav(page.nav, path);
@@ -266,7 +268,7 @@ export function renderAppShell(
       ? html`${page.breadcrumbs ? ui.breadcrumbs(page.breadcrumbs) : ""}<header class="kb-page-header" data-kb-region="kb-page-header"><div class="kb-page-heading"><h1 class="kb-page-title">${page.title}</h1>${page.description ? html`<p class="kb-page-description">${page.description}</p>` : ""}</div>${page.actions ? html`<div class="kb-page-actions">${page.actions}</div>` : ""}</header>${raw(endMarker("kb-page-header"))}`
       : "";
   const width = page.width === "narrow" ? "kb-content-narrow" : page.width === "full" ? "kb-content-full" : "";
-  const body = `<header class="kb-topbar kb-topbar-app"><div class="kb-topbar-inner">${brand(site, "kb-brand", brandHref)}${badge ? render(html`<span class="kb-topbar-badge">${badge}</span>`) : ""}<div class="kb-topbar-end">${render(userMenu)}</div></div></header>
+  const body = `<header class="kb-topbar kb-topbar-app"><div class="kb-topbar-inner">${brand(site, "kb-brand", brandHref)}${badge ? render(html`<span class="kb-topbar-badge">${badge}</span>`) : ""}<div class="kb-topbar-end">${render(langSwitch)}${render(userMenu)}</div></div></header>
 <div class="${page.aside ? "kb-frame kb-frame-aside" : "kb-frame"}">
 ${nav}
 ${page.aside ? render(page.aside) : ""}

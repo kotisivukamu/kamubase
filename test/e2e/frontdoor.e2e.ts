@@ -870,16 +870,17 @@ test("languages: the switch on the front door and in the control panel, at deskt
   await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
   await shoot(page, "lang-cp-en");
 
-  // The user menu offers Finnish, at both widths.
+  // The top bar's language dropdown (beside the user menu) offers Finnish, at both widths.
   for (const view of VIEWS) {
     await page.setViewportSize(view.viewport);
-    await page.locator(".kb-user-menu button[aria-haspopup]").click();
-    await page.getByRole("menuitem", { name: "Suomi" }).waitFor();
+    await page.getByRole("banner").getByRole("button", { name: "Language: English" }).click();
+    await page.getByRole("menuitemradio", { name: "Suomi" }).waitFor();
+    await shoot(page, "lang-cp-en-open");
     await page.keyboard.press("Escape");
   }
   await page.setViewportSize(VIEWS[1].viewport);
-  await page.locator(".kb-user-menu button[aria-haspopup]").click();
-  await page.getByRole("menuitem", { name: "Suomi" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Language: English" }).click();
+  await page.getByRole("menuitemradio", { name: "Suomi" }).click();
   await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
   assert.equal(await page.locator("html").getAttribute("lang"), "fi");
   await shoot(page, "lang-cp-fi");

@@ -176,14 +176,15 @@ test("superadmins: the switch in the control plane saves their language; their p
   const sa = await superadminSignIn(call, mail, OWNER);
   const panel = await (await call("/_/", { cookie: sa })).text();
   assert.match(panel, /<html lang="fi">/);
-  // The user menu offers the other language (ui.js posts it).
-  assert.match(panel, /data-kb-lang="en" lang="en"/);
+  // The top bar has the language dropdown, beside (not inside) the user menu.
+  assert.match(panel, /<div class="kb-topbar-end"><form class="kb-lang dropdown-menu"[^]*?aria-label="Kieli: Suomi"[^]*?<\/form><div class="dropdown-menu kb-user-menu">/);
+  assert.doesNotMatch(panel, /data-kb-lang=/);
   const sw = await call("/_kamubase/lang", { cookie: sa, json: { lang: "en" } });
   assert.equal(sw.status, 200);
   // Without the switch's cookie (another browser), the saved language counts on the control plane's pages.
   const after = await (await call("/_/", { cookie: sa, headers: { "accept-language": "fi" } })).text();
   assert.match(after, /<html lang="en">/);
-  assert.match(after, /data-kb-lang="fi" lang="fi"/);
+  assert.match(after, /aria-label="Language: English"/);
   // Labels the app gave in every language show in the page's.
   const backup = await (await call("/_/backup", { cookie: sa })).text();
   assert.match(backup, /Notes/);

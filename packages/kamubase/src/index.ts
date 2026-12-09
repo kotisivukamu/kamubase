@@ -799,6 +799,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // A sign-in's own next= is passed on only as safe as the door would take it.
     const inner = url.searchParams.get("next");
     if (inner !== null) url.searchParams.set("next", safeNext(inner, "/"));
+    // The outcome of an earlier action (?error=, ?done=, a message) is not
+    // carried over: it would be stale in the other language, and text from
+    // the address is never put on a page, not even in a hidden field.
+    for (const key of ["error", "done", "message", "notice"]) url.searchParams.delete(key);
     return safeNext(url.pathname + url.search, "/");
   };
   const langSwitch = (c: Context, next?: string): Html => ui.langSwitch({ langs: site.langs, next: next ?? hereOf(c) });
@@ -1362,9 +1366,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     }
     return out;
   };
-  /** The user menu's language switch: the other languages, each in itself (ui.js posts the choice and reloads). */
-  const langItems = (): MenuItem[] =>
-    site.langs.length < 2 ? [] : site.langs.filter((l) => l !== ui.lang).map((l) => ({ label: LANG_NAMES[l], icon: "languages" as const, attrs: { "data-kb-lang": l, lang: l } }));
   /** The admin area's shell for a role-holder, with no check: the callers check. */
   const renderAreaShell = async (c: Context, user: User, page: AppPageOptions): Promise<Response> => {
     const nav: NavItem[] = page.nav ?? [
@@ -1377,13 +1378,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       menu: [
         { label: at.account, href: "/profile", icon: "user" },
         { label: at.publicSite, href: "/", icon: "globe" },
-        ...langItems(),
         "separator",
         { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/auth", "data-kb-home": "/" } },
       ],
     };
     const path = new URL(c.req.url).pathname;
-    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav }, "/admin"), page.status ?? 200, pageHeaders(site, page.allow));
+    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav }, "/admin", undefined, langSwitch(c)), page.status ?? 200, pageHeaders(site, page.allow));
   };
   const renderAppPage = async (c: Context, page: AppPageOptions): Promise<Response> => {
     if (allRoles.length === 0) throw new HTTPException(403, { message: at.noAccessTitle, cause: AREA_FORBIDDEN });
@@ -1397,13 +1397,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         { label: ct.menu.account, href: "/_/account", icon: "key" },
         ...(allRoles.length ? [{ label: ct.menu.appArea, href: "/admin", icon: "settings" as const }] : []),
         { label: ct.menu.publicSite, href: "/", icon: "globe" },
-        ...langItems(),
         "separator",
         { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": SUPERADMIN_BASE_PATH, "data-kb-home": "/_/" } },
       ],
     };
     const path = new URL(c.req.url).pathname;
-    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav: cpNav(ct), styles: [...(page.styles ?? [])] }, "/_/", ct.badge), page.status ?? 200, pageHeaders(site, page.allow));
+    return pageResponse(c, renderAppShell(site, ui, shellUser, path, { ...page, nav: cpNav(ct), styles: [...(page.styles ?? [])] }, "/_/", ct.badge, langSwitch(c)), page.status ?? 200, pageHeaders(site, page.allow));
   };
 
   if (roleStore) {
