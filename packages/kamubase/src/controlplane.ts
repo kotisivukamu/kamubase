@@ -22,7 +22,7 @@ import { type Content, html, type Html, type IconName, raw } from "./html.ts";
 import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
 import { type InviteResult, roleText, type RoleStore } from "./roles.ts";
 import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS, type SqlResult } from "./sql.ts";
-import { inRequestLang, LANG_LOCALES, requestLang } from "./lang.ts";
+import { inRequestLang, LANG_LOCALES, type Localized, requestLang, textOf } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { FileEntry } from "./storage.ts";
 import type { RateLimit } from "./index.ts";
@@ -59,7 +59,7 @@ import type { BackupHealth } from "./backup.ts";
 
 /** An app's own daily figure on the usage page (comments per day, enrolments). */
 export interface UsageSeries {
-  label: string;
+  label: Localized;
   /** Counts per ISO day from `fromDay` on; missing days are 0. */
   perDay(fromDay: string): { day: string; n: number }[];
 }
@@ -85,7 +85,7 @@ export interface CpDeps {
   schema: SchemaSources;
   exports: readonly DataExport[];
   usageSeries: readonly UsageSeries[];
-  auditLabels: Record<string, string>;
+  auditLabels: Record<string, Localized>;
   settings: () => SettingSource[];
   secretNames: () => string[];
   places: () => { label: string; href?: string; roles?: readonly string[] }[];
@@ -1503,6 +1503,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
 
   const actorPool = (pool_: AuditPool, actor: string) =>
     pool_ === "platform" ? t.actors.platform : pool_ === "system" ? t.actors.system : actor === "self" ? t.actors.self : actor;
+  const auditLabel = (action: string): string => (d.auditLabels[action] !== undefined ? textOf(d.auditLabels[action], lang()) : (t.actions[action] ?? action));
   const detailText = (detail: string) => detail.split(" ").map((w) => t.detailWords[w] ?? w).join(" ");
   function auditTable(rows: ReturnType<Audit["recent"]>) {
     return ui.table({
@@ -1511,7 +1512,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       rows: rows.map((a) => [
         time(a.at),
         html`${actorPool(a.pool, a.actor)} ${a.pool === "users" && a.actor !== "self" ? ui.badge(t.audit.roleHolder, "neutral") : ""}`,
-        html`${d.auditLabels[a.action] ?? t.actions[a.action] ?? a.action}${a.target ? html` <strong>${a.target}</strong>` : ""}${a.detail ? html` <span class="text-muted-foreground">${detailText(a.detail)}</span>` : ""}${a.via ? html` ${ui.badge(a.via, "accent")}` : ""}`,
+        html`${auditLabel(a.action)}${a.target ? html` <strong>${a.target}</strong>` : ""}${a.detail ? html` <span class="text-muted-foreground">${detailText(a.detail)}</span>` : ""}${a.via ? html` ${ui.badge(a.via, "accent")}` : ""}`,
       ]),
       empty: ui.empty({ title: t.audit.empty, bare: true }),
     });
@@ -1525,7 +1526,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     const { total, rows } = audit.query(filter, PER_PAGE, (pageNo - 1) * PER_PAGE);
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     const actions = audit.actions();
-    const filters = html`${ui.select({ label: t.audit.what, name: "what", value: filter.action ?? "", options: [{ value: "", label: t.audit.allActions }, ...actions.map((a) => ({ value: a, label: d.auditLabels[a] ?? t.actions[a] ?? a }))] })}${ui.input({ label: t.audit.from, name: "from", type: "date", value: filter.from ?? "" })}${ui.input({ label: t.audit.to, name: "to", type: "date", value: filter.to ?? "" })}${ui.button({ label: t.audit.apply, type: "submit", size: "sm" })}`;
+    const filters = html`${ui.select({ label: t.audit.what, name: "what", value: filter.action ?? "", options: [{ value: "", label: t.audit.allActions }, ...actions.map((a) => ({ value: a, label: auditLabel(a) }))] })}${ui.input({ label: t.audit.from, name: "from", type: "date", value: filter.from ?? "" })}${ui.input({ label: t.audit.to, name: "to", type: "date", value: filter.to ?? "" })}${ui.button({ label: t.audit.apply, type: "submit", size: "sm" })}`;
     const href = (n: number) => `/_/audit?${new URLSearchParams(Object.fromEntries(Object.entries({ ...q, page: String(n) }).filter(([, v]) => v)))}`;
     return page(c, s, {
       title: t.nav.audit,
@@ -1541,7 +1542,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
   const usageOf = async (n: number): Promise<CpUsage> => {
     const days = usage.daily(n);
     const from = days[0]!.day;
-    const series = d.usageSeries.map((x) => ({ label: x.label, data: new Map(x.perDay(from).map((r) => [r.day, r.n])) }));
+    const series = d.usageSeries.map((x) => ({ label: textOf(x.label, lang()), data: new Map(x.perDay(from).map((r) => [r.day, r.n])) }));
     const files = await d.files.list().catch(() => null);
     return {
       days: days.map((x) => ({ ...x, series: Object.fromEntries(series.map((sr) => [sr.label, sr.data.get(x.day) ?? 0])) })),
@@ -1759,8 +1760,8 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     });
     const exports = allExports().map((e) =>
       ui.card({
-        title: e.label,
-        description: e.description,
+        title: textOf(e.label, lang()),
+        description: e.description === undefined ? undefined : textOf(e.description, lang()),
         footer: { text: html`<span class="font-mono">${e.id}.csv</span>`, actions: ui.button({ label: t.backup.csv, icon: "download", size: "sm", href: `/_/export/${e.id}.csv`, attrs: { download: true } }) },
       }),
     );
@@ -2032,7 +2033,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
 
   const rolesInfo = () =>
     (d.roles?.definitions() ?? []).map((r) => ({ name: r.name, label: roleText(r.label, lang()), description: roleText(r.description, lang()) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length }));
-  const exportsInfo = () => allExports().map((e) => ({ id: e.id, label: e.label, columns: e.columns }));
+  const exportsInfo = () => allExports().map((e) => ({ id: e.id, label: textOf(e.label, lang()), columns: e.columns }));
   const cronInfo = () =>
     d.cron.jobs().map((j) => ({
       name: j.name,
@@ -2175,7 +2176,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       },
     },
     exports: {
-      list: () => allExports().map((e) => ({ id: e.id, label: e.label, description: e.description ?? null, columns: e.columns })),
+      list: () => allExports().map((e) => ({ id: e.id, label: textOf(e.label, lang()), description: e.description === undefined ? null : textOf(e.description, lang()), columns: e.columns })),
       rows(actor, id, offset, limit) {
         const dataset = exportOf(id);
         const rows: unknown[][] = [];

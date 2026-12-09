@@ -17,4 +17,5 @@
 - Mail goes in the recipient's language: the sign-in link and code (both pools) in the language of the page they were asked on; the rest (a role given, a password sign-in notice, two-step sign-in and password changes, a superadmin added) in the recipient's saved language, else the default.
 - `createApp({ defaultIntro })` shows the front door's intro in the page's language; `KAMUBASE_SITE_INTRO` and the other site settings are content and stay as written.
 - A blueprint may say which languages it has texts in (`defineBlueprint({ langs: ["fi", "en"] })`); an instance set to speak another stops at the start, naming the blueprint and the language.
+- Labels an app hands the library are one text or one per language (`Localized`, `{ fi, en }`) and show in the request's language: `addPlace` label and text, `addSetupStep` label and text, `addExport` label and description, `addUsage` label, `onUserDelete` note, `addAuditLabels` words. `localized(TEXTS, (t) => t.x)` and `localizedRecord(TEXTS, (t) => t.audit)` build them from a dictionary; `textOf(value, lang)` reads one.
 - The `languages` icon.

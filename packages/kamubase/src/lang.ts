@@ -126,3 +126,25 @@ export function inRequestLang<T extends object>(texts: Dictionary<T> | ((lang: S
     },
   });
 }
+
+/** A text per language, or one for all (labels an app gives the library: places, steps, exports, audit words). */
+export type Localized = string | Partial<Record<SiteLang, string>>;
+
+/** A `Localized` in `lang`: that language's, else English, else Finnish, else any. */
+export const textOf = (v: Localized | undefined, lang: SiteLang): string =>
+  v === undefined ? "" : typeof v === "string" ? v : (v[lang] ?? v.en ?? v.fi ?? Object.values(v)[0] ?? "");
+
+/**
+ * One text in every language of a dictionary, for a label the library shows
+ * (`app.addPlace({ label: localized(TEXTS, (t) => t.moderate) })`).
+ */
+export function localized<T>(texts: Partial<Dictionary<T>>, pick: (t: T) => string): Partial<Record<SiteLang, string>> {
+  return Object.fromEntries(Object.entries(texts).map(([lang, t]) => [lang, pick(t as T)]));
+}
+
+/** Audit words of every language (`app.addAuditLabels`) from per-language maps of action to word. */
+export function localizedRecord<T>(texts: Partial<Dictionary<T>>, pick: (t: T) => Record<string, string>): Record<string, Partial<Record<SiteLang, string>>> {
+  const out: Record<string, Partial<Record<SiteLang, string>>> = {};
+  for (const [lang, t] of Object.entries(texts)) for (const [key, text] of Object.entries(pick(t as T))) (out[key] ??= {})[lang as SiteLang] = text;
+  return out;
+}

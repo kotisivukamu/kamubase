@@ -7,7 +7,7 @@ import { sha256Base64Url } from "./crypto.ts";
 import { type Content, html } from "./html.ts";
 import type { PageOptions } from "./layout.ts";
 import { agentTexts } from "./mcptext.ts";
-import { inRequestLang, LANG_LOCALES } from "./lang.ts";
+import { inRequestLang, LANG_LOCALES, type Localized, textOf } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import { SUPERADMIN_TABLES, type SuperadminIdentity, type SuperadminPool } from "./superadmin.ts";
 import type { Ui } from "./ui.ts";
@@ -33,8 +33,7 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
 
 // ---------- Tools: the library API ----------
 
-/** A text per language, or one for all. */
-export type Localized = string | Partial<Record<SiteLang, string>>;
+export type { Localized } from "./lang.ts";
 
 /** How far an approval lets an agent into an area: `read` its read tools, `write` all of its tools. */
 export type AgentLevel = "none" | "read" | "write";
@@ -130,8 +129,7 @@ const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 /** whoami belongs to no area: every connection has it (it reports the access). */
 const WHOAMI_AREA = "";
 
-export const textOf = (v: Localized | undefined, lang: SiteLang): string =>
-  v === undefined ? "" : typeof v === "string" ? v : (v[lang] ?? v.en ?? v.fi ?? Object.values(v)[0] ?? "");
+export { textOf };
 const allTexts = (v: Localized): Partial<Record<SiteLang, string>> => (typeof v === "string" ? { en: v } : v);
 
 /** Checks an input against the tool's declaration. Throws a 400 with what is wrong. */

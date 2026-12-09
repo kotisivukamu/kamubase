@@ -30,6 +30,8 @@ async function setup(env: Record<string, string> = {}) {
   });
   // What app code sees: app.lang(c), and app.ui following the request.
   app.routes.get("/which", (c) => c.json({ lang: app.lang(c), ui: app.ui.lang, cancel: app.ui.texts.cancel }));
+  // A label the app gives the library, in every language.
+  app.addExport({ id: "notes", label: { fi: "Muistiinpanot", en: "Notes" }, columns: ["id"], rows: () => [] });
   app.routes.get("/cached", (c) => c.html("<p>x</p>", 200, { "cache-control": "public, max-age=60" }));
   return { app, mail, call: browser(app, BASE) };
 }
@@ -179,6 +181,10 @@ test("superadmins: the switch in the control plane saves their language; their p
   const after = await (await call("/_/", { cookie: sa, headers: { "accept-language": "fi" } })).text();
   assert.match(after, /<html lang="en">/);
   assert.match(after, /data-kb-lang="fi" lang="fi"/);
+  // Labels the app gave in every language show in the page's.
+  const backup = await (await call("/_/backup", { cookie: sa })).text();
+  assert.match(backup, /Notes/);
+  assert.doesNotMatch(backup, /Muistiinpanot/);
   // A superadmin's sign-in mail is in the language of the door's page.
   const before = mail.length;
   await call("/_/auth/sign-in/magic-link", { json: { email: OWNER, callbackURL: "/_/" }, headers: { "accept-language": "en" } });

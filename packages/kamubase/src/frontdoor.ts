@@ -4,7 +4,7 @@ import type { User } from "./pools.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { Ui } from "./ui.ts";
 import { legalLinks, legalTexts } from "./legal.ts";
-import type { Dictionary } from "./lang.ts";
+import type { Dictionary, Localized } from "./lang.ts";
 
 /** The library's public source, credited under the front door's card. */
 export const KAMUBASE_REPO = "https://github.com/kotisivukamu/kamubase";
@@ -29,11 +29,11 @@ const GITHUB_MARK = raw(
 
 /** A place in the app's admin area: on the role-holders' home at /admin and, with an `href`, in the admin shell's sidebar. */
 export interface Place {
-  label: string;
+  label: Localized;
   /** Where the label links to. Without it the label is a heading. */
   href?: string;
   /** One line under the label, plain text. */
-  text?: string;
+  text?: Localized;
   /** A snippet to copy, shown as code with a copy button. */
   code?: string;
   /** Its icon in the sidebar and on the admin home (see `ICON_NAMES`). */

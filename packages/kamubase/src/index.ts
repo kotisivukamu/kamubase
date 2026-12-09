@@ -48,7 +48,7 @@ import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
 import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
 import { createUi, type MenuItem, type Ui } from "./ui.ts";
 import type { Html } from "./html.ts";
-import { cookieOf, inRequestLang, isLang, LANG_NAMES, LANG_COOKIE, LANG_HEADER, LANG_PATH, requestLang, resolveLang, runInLang } from "./lang.ts";
+import { cookieOf, inRequestLang, isLang, LANG_NAMES, type Localized, textOf, LANG_COOKIE, LANG_HEADER, LANG_PATH, requestLang, resolveLang, runInLang } from "./lang.ts";
 import { addLibraryTools } from "./agenttools.ts";
 import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolArea, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
@@ -124,7 +124,7 @@ export {
   type Ui,
 } from "./ui.ts";
 export { DEFAULT_LANGS, escapeHtml, loadSite, type Site, type SiteLang, SITE_LANGS, siteImageOrigins, themeCss } from "./site.ts";
-export { acceptLanguage, type Dictionary, isLang, LANG_COOKIE, LANG_HEADER, LANG_LOCALES, LANG_NAMES, LANG_PATH, type LangInputs, type LangSource, resolveLang } from "./lang.ts";
+export { acceptLanguage, type Dictionary, isLang, localized, localizedRecord, textOf, LANG_COOKIE, LANG_HEADER, LANG_LOCALES, LANG_NAMES, LANG_PATH, type LangInputs, type LangSource, resolveLang } from "./lang.ts";
 export { isSpeculative, PARTIAL_HEADER, partialTargets } from "./partial.ts";
 export { clientKey, LIBRARY_LIMITS, networkKey, type LimitBy, type LimitOverrides, type LimitResult, type LimitRule } from "./ratelimit.ts";
 
@@ -329,16 +329,20 @@ export interface App {
    * body gets a 413 before the route runs.
    */
   bodyLimit(path: string, maxBytes: number): void;
-  /** A first-run step on /admin and the control plane's overview, shown until every step is done. */
+  /**
+   * A first-run step on /admin and the control plane's overview, shown until every step is done.
+   * Labels an app gives the library (steps, places, exports, usage, audit words, the deletion note)
+   * are one text or one per language (`{ fi, en }`), shown in the request's language.
+   */
   addSetupStep(step: SetupStep): void;
   /** One of the app's data sets, downloadable as CSV in the control plane (audited). */
   addExport(dataset: DataExport): void;
   /** One of the app's daily figures on the control plane's usage page (comments per day). */
   addUsage(series: UsageSeries): void;
   /** Runs, in the deletion's transaction, when an account is deleted (by its owner or a superadmin). */
-  onUserDelete(hook: UserDeleteHook["run"], note?: string): void;
-  /** Words for the app's own audit actions (`{ "comment.approve": "approved a comment" }`). */
-  addAuditLabels(labels: Record<string, string>): void;
+  onUserDelete(hook: UserDeleteHook["run"], note?: Localized): void;
+  /** Words for the app's own audit actions, one text or one per language (`{ "comment.approve": { fi: "hyväksyi kommentin", en: "approved a comment" } }`). */
+  addAuditLabels(labels: Record<string, Localized>): void;
   /**
    * An area of the app's tools for agents (`{ name: "comments", title: { fi: "Kommentit", en: "Comments" } }`):
    * the approval page grants each area none, read or write. Declare it
@@ -1347,14 +1351,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const exports: DataExport[] = [];
   const usageSeries: UsageSeries[] = [];
   const userDeleteHooks: UserDeleteHook[] = [];
-  const auditLabels: Record<string, string> = {};
+  const auditLabels: Record<string, Localized> = {};
   const visiblePlaces = async (user: User): Promise<AreaPlace[]> => {
     const mine = roleStore?.of(user) ?? [];
     const out: AreaPlace[] = [];
     for (const p of places) {
       if (p.roles && !p.roles.some((r) => mine.includes(r))) continue;
       if (p.show && !(await p.show(user))) continue;
-      out.push(p);
+      out.push({ ...p, label: textOf(p.label, ui.lang), text: p.text === undefined ? undefined : textOf(p.text, ui.lang) });
     }
     return out;
   };
@@ -1417,7 +1421,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         const out: { label: string; text?: string; href?: string; done: boolean }[] = [];
         for (const step of setupSteps) {
           if (step.show && !(await step.show(user))) continue;
-          out.push({ label: step.label, text: step.text, href: step.href, done: await step.done() });
+          out.push({ label: textOf(step.label, ui.lang), text: step.text === undefined ? undefined : textOf(step.text, ui.lang), href: step.href, done: await step.done() });
         }
         return out;
       },
@@ -1474,7 +1478,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     auditLabels,
     settings,
     secretNames: () => secrets.names(),
-    places: () => places.map((p) => ({ label: p.label, href: p.href, roles: p.roles })),
+    places: () => places.map((p) => ({ label: textOf(p.label, ui.lang), href: p.href, roles: p.roles })),
     routes: () => {
       const seen = new Set<string>();
       return root.routes
@@ -1484,7 +1488,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     },
     setupSteps: async () => {
       const out: { label: string; text?: string; href?: string; done: boolean }[] = [];
-      for (const step of setupSteps) out.push({ label: step.label, text: step.text, href: step.href, done: await step.done() });
+      for (const step of setupSteps) out.push({ label: textOf(step.label, ui.lang), text: step.text === undefined ? undefined : textOf(step.text, ui.lang), href: step.href, done: await step.done() });
       return out;
     },
     cron,

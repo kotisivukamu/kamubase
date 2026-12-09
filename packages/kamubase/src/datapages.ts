@@ -5,7 +5,7 @@ import { type Content, html } from "./html.ts";
 import type { PageOptions } from "./layout.ts";
 import type { Audit } from "./audit.ts";
 import type { User } from "./pools.ts";
-import { inRequestLang } from "./lang.ts";
+import { inRequestLang, type Localized, textOf } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { Ui } from "./ui.ts";
 
@@ -18,8 +18,8 @@ import type { Ui } from "./ui.ts";
 export interface DataExport {
   /** The file's name (`<id>.csv`) and its path: a slug. */
   id: string;
-  label: string;
-  description?: string;
+  label: Localized;
+  description?: Localized;
   columns: readonly string[];
   /**
    * Read at download time, one array of cells per row in column order. Any
@@ -32,8 +32,8 @@ export interface DataExport {
 
 /** A first-run step on the admin home (/admin) and the control plane's overview, shown until every step is done. */
 export interface SetupStep {
-  label: string;
-  text?: string;
+  label: Localized;
+  text?: Localized;
   /** Where to do it. */
   href?: string;
   done(): boolean | Promise<boolean>;
@@ -45,7 +45,7 @@ export interface UserDeleteHook {
   /** Runs inside the deletion's transaction, before the account rows go. */
   run(user: User, db: DatabaseSync): void;
   /** One sentence on `/profile`: what happens to this app's data. */
-  note?: string;
+  note?: Localized;
 }
 
 /**
@@ -176,7 +176,7 @@ export function mountDataPages(root: Hono, d: Deps): void {
     const user = await d.getUser(c);
     if (!user) return c.redirect("/sign-in?next=%2Fprofile", 303);
     const error = c.req.query("error") === "confirm" ? ui.alert({ tone: "danger", text: t.deleteMismatch, role: "alert" }) : "";
-    const notes = d.userDeleteHooks.map((h) => h.note).filter((n): n is string => Boolean(n));
+    const notes = d.userDeleteHooks.map((h) => textOf(h.note, ui.lang)).filter(Boolean);
     const name = user.name || user.email;
     const mark = site.logoUrl
       ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="28">`
