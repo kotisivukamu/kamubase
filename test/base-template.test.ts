@@ -43,7 +43,7 @@ test("the front page is the library's front door: what this is, a sign-in, the s
     assert.match(page, new RegExp(`<html lang="${lang}"`));
     assert.match(page, /<h1>Kahvila<\/h1><div class="kb-intro"><p>Kahvilan oma palvelu\.<\/p>/);
     assert.match(page, new RegExp(`data-kb="link"[\\s\\S]*>${words[lang].next}<`));
-    assert.match(page, /href="\/_\/"/, "the way to the control panel");
+    assert.doesNotMatch(page, /href="\/_\/"/, "no link to the control panel");
     assert.doesNotMatch(page, /\sstyle=|<script>|\son[a-z]+=/i);
     const cookie = await userSignIn(call, mail, "anna@example.fi");
     const signedIn = await (await call("/", { cookie, headers: HTML })).text();
