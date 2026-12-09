@@ -160,14 +160,13 @@ instance writes a secret, and no value is ever on the volume.
 - Only `@kamubase/core` reads the environment (`src/env.ts`, the platform rule).
   App code that reads `app.env.KB_SECRET_...` itself breaks nothing today
   but is wrong: always `app.secrets`.
-- The library's own secrets resolve the secret first, then the plain env
-  variable of the same name: `KAMUBASE_MAIL_TOKEN`, `AWS_ACCESS_KEY_ID`,
-  `AWS_SECRET_ACCESS_KEY` (so `KB_SECRET_KAMUBASE_MAIL_TOKEN` wins over
-  `KAMUBASE_MAIL_TOKEN`; the plain one keeps older instances working). Apps
-  do the same for theirs (kamulms' `KAMULMS_COMMERCE_TOKEN` and
-  `KAMULMS_COMMERCE_WEBHOOK_SECRET`). Non-secret settings
-  (`KAMUBASE_MAIL_URL`, `BUCKET_NAME`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`)
-  stay plain env.
+- The library's own secrets (`KAMUBASE_MAIL_TOKEN`, `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`) and the apps' (kamulms' `KAMULMS_COMMERCE_TOKEN`
+  and `KAMULMS_COMMERCE_WEBHOOK_SECRET`) are read the same way, from
+  `KB_SECRET_<NAME>` only; a plain env variable of the same name is not
+  read. Non-secret settings (`KAMUBASE_MAIL_URL`, `BUCKET_NAME`,
+  `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `KAMULMS_COMMERCE_API_URL`) are
+  plain env.
 - The control plane shows the names (Settings, `/_/api/describe`) and the
   env variable each comes from, never a value; kamunews' sending page shows
   whether each of its secrets is set.
@@ -547,8 +546,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   `suppressed` (the platform refused the address: it bounced or complained
   before; `accepted: false`) or `logged`. Instances hold no mail
   credentials: the message goes to the platform send API at
-  `KAMUBASE_MAIL_URL` with the instance token `KAMUBASE_MAIL_TOKEN` (the
-  secret, else plain env). The platform sets the
+  `KAMUBASE_MAIL_URL` with the instance token, the secret
+  `KAMUBASE_MAIL_TOKEN`. The platform sets the
   From address and enforces limits; the instance only chooses the display
   name (`KAMUBASE_EMAIL_FROM_NAME`). Use `lane: "bulk"` for newsletters.
   `unsubscribeUrl` is the recipient's own unsubscribe address, which the
@@ -664,8 +663,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   (`AWS_ENDPOINT_URL_S3` is then required; `AWS_REGION` defaults to `auto`)
   the bucket is chosen at boot and the URLs are SigV4-presigned bucket URLs;
   browser uploads then need a CORS rule on the bucket. The keys
-  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are secrets (else plain
-  env), read at each call; while they are missing every storage call throws
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are secrets, read at
+  each call; while they are missing every storage call throws
   saying so. Otherwise files live in `<data dir>/files/` and are served
   by `/_files/*` on signed, expiring URLs, with uploads capped by
   `KAMUBASE_MAX_UPLOAD_BYTES` (default 2 GiB). They are on the instance's

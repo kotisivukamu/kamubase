@@ -15,11 +15,6 @@ export interface Config {
   instanceId: string;
   /** Base URL of the platform's email send API. Missing = emails are logged, not sent. */
   mailUrl?: string;
-  /**
-   * This instance's token for the send API, from env KAMUBASE_MAIL_TOKEN. The
-   * secret KAMUBASE_MAIL_TOKEN (env KB_SECRET_KAMUBASE_MAIL_TOKEN) wins over it.
-   */
-  mailToken?: string;
   /** Emails of the instance's owners, set by the platform: its superadmins (the control plane at /_/). */
   ownerEmails?: string[];
   /** Display name on outgoing mail, e.g. the school's name. The address itself is set by the platform. */
@@ -118,12 +113,6 @@ export interface S3Config {
   /** e.g. https://fly.storage.tigris.dev */
   endpoint: string;
   region: string;
-  /**
-   * The keys from env AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY. The
-   * secrets of the same names (env KB_SECRET_AWS_ACCESS_KEY_ID, ...) win.
-   */
-  accessKeyId?: string;
-  secretAccessKey?: string;
 }
 
 export const DEFAULT_MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
@@ -142,8 +131,6 @@ function loadS3(env: Env): S3Config | undefined {
     bucket,
     endpoint,
     region: env.AWS_REGION || "auto",
-    accessKeyId: env.AWS_ACCESS_KEY_ID || undefined,
-    secretAccessKey: env.AWS_SECRET_ACCESS_KEY || undefined,
   };
 }
 
@@ -184,7 +171,6 @@ export function loadConfig(env: Env = readEnv()): Config {
     instanceId: env.KAMUBASE_INSTANCE_ID ?? "",
     ownerEmails: (env.KAMUBASE_OWNER_EMAILS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     mailUrl: env.KAMUBASE_MAIL_URL ?? "",
-    mailToken: env.KAMUBASE_MAIL_TOKEN ?? "",
     emailFromName: env.KAMUBASE_EMAIL_FROM_NAME ?? "",
     s3: loadS3(env),
     maxUploadBytes,

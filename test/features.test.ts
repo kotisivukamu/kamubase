@@ -226,9 +226,8 @@ const S3 = {
   bucket: "kurssit-videos",
   endpoint: "https://fly.storage.tigris.dev",
   region: "auto",
-  accessKeyId: "tid_TESTKEY",
-  secretAccessKey: "tsec_testsecret",
 };
+const S3_KEYS = { accessKeyId: "tid_TESTKEY", secretAccessKey: "tsec_testsecret" };
 
 /** An independent SigV4 query-signature check, written from the AWS spec. */
 function expectedSignature(method: string, url: URL, headers: Record<string, string>): string {
@@ -249,13 +248,13 @@ function expectedSignature(method: string, url: URL, headers: Record<string, str
   const amzDate = url.searchParams.get("X-Amz-Date")!;
   const scope = `${amzDate.slice(0, 8)}/${S3.region}/s3/aws4_request`;
   const toSign = ["AWS4-HMAC-SHA256", amzDate, scope, createHash("sha256").update(canonical).digest("hex")].join("\n");
-  let key: Buffer = createHmac("sha256", `AWS4${S3.secretAccessKey}`).update(amzDate.slice(0, 8)).digest();
+  let key: Buffer = createHmac("sha256", `AWS4${S3_KEYS.secretAccessKey}`).update(amzDate.slice(0, 8)).digest();
   for (const part of [S3.region, "s3", "aws4_request"]) key = createHmac("sha256", key).update(part).digest();
   return createHmac("sha256", key).update(toSign).digest("hex");
 }
 
 test("S3 storage: presigned URLs are virtual-hosted SigV4 query URLs", async () => {
-  const { app, call } = await setup({}, { s3: S3 });
+  const { app, call } = await setup({ env: { KB_SECRET_AWS_ACCESS_KEY_ID: S3_KEYS.accessKeyId, KB_SECRET_AWS_SECRET_ACCESS_KEY: S3_KEYS.secretAccessKey } }, { s3: S3 });
   const put = new URL(await app.storage.uploadUrl("courses/1/intro.mp4", { contentType: "video/mp4", expiresIn: 900 }));
   assert.equal(put.host, "kurssit-videos.fly.storage.tigris.dev");
   assert.equal(put.protocol, "https:");
@@ -296,9 +295,10 @@ test("with a send API, email is posted there with the instance token", async () 
   const { send, sendBatch, events } = createMailer(
     {
       dataDir: "", port: 0, baseUrl: "https://x.example", authSecret: "", trustedOrigins: [], instanceId: "i",
-      mailUrl: "https://mail.example", mailToken: "tok", emailFromName: "Leipomokoulu",
+      mailUrl: "https://mail.example", emailFromName: "Leipomokoulu",
     },
     fakeFetch,
+    () => "tok",
   );
   const result = await send({ to: "a@example.fi", subject: "Hei", text: "Linkki", idempotencyKey: "k1" });
   assert.deepEqual(result, { id: "m1", status: "queued", accepted: true, suppressed: false });

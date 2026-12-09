@@ -57,7 +57,7 @@ test("kamulms: order-sync every 15 minutes; a failed sync is the run's error, an
   const lms = await createLms({
     config: config(BASE),
     sendEmail: async (m) => void mail.push(m),
-    env: { KAMULMS_COMMERCE_API_URL: "https://commerce.example/", KAMULMS_COMMERCE_TOKEN: "t".repeat(32), KAMULMS_COMMERCE_WEBHOOK_SECRET: "s".repeat(32) },
+    env: { KAMULMS_COMMERCE_API_URL: "https://commerce.example/", KB_SECRET_KAMULMS_COMMERCE_TOKEN: "t".repeat(32), KB_SECRET_KAMULMS_COMMERCE_WEBHOOK_SECRET: "s".repeat(32) },
     fetch: async (input) => {
       requests.push(String(input));
       return new Response("down", { status: 503 });

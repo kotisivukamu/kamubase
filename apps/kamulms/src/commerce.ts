@@ -15,13 +15,13 @@ export interface CommerceConfig {
 
 /**
  * The integration is on only when all three are set. The token and the
- * webhook secret are the instance's secrets (env KB_SECRET_<NAME>), with the
- * plain env variables of the same names as the fallback for older instances.
+ * webhook secret are the instance's secrets (env KB_SECRET_<NAME>); the API
+ * address is plain env.
  */
 export function commerceConfig(env: Env, secrets: Pick<Secrets, "find">): CommerceConfig | null {
   const apiUrl = (env.KAMULMS_COMMERCE_API_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (secrets.find("KAMULMS_COMMERCE_TOKEN") ?? env.KAMULMS_COMMERCE_TOKEN ?? "").trim();
-  const webhookSecret = secrets.find("KAMULMS_COMMERCE_WEBHOOK_SECRET") ?? env.KAMULMS_COMMERCE_WEBHOOK_SECRET ?? "";
+  const token = (secrets.find("KAMULMS_COMMERCE_TOKEN") ?? "").trim();
+  const webhookSecret = secrets.find("KAMULMS_COMMERCE_WEBHOOK_SECRET") ?? "";
   if (!apiUrl || !token || !webhookSecret) return null;
   return { apiUrl, token, webhookSecret };
 }

@@ -425,7 +425,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const mailer = createMailer(
     { ...config, emailFromName: config.emailFromName || site.name },
     options.fetch ?? fetch,
-    () => secrets.find("KAMUBASE_MAIL_TOKEN") ?? (config.mailToken || undefined),
+    () => secrets.find("KAMUBASE_MAIL_TOKEN"),
     options.sendEmail,
   );
   const sendEmail = mailer.send;
@@ -580,8 +580,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const s3 = config.s3;
   const storage = s3
     ? createS3Storage(s3, () => ({
-        accessKeyId: secrets.find("AWS_ACCESS_KEY_ID") ?? s3.accessKeyId,
-        secretAccessKey: secrets.find("AWS_SECRET_ACCESS_KEY") ?? s3.secretAccessKey,
+        accessKeyId: secrets.find("AWS_ACCESS_KEY_ID"),
+        secretAccessKey: secrets.find("AWS_SECRET_ACCESS_KEY"),
       }))
     : local!.storage;
   const migrationDirs = (options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) =>

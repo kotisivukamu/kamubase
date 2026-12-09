@@ -112,12 +112,12 @@ export interface S3Keys {
 
 /**
  * Tigris and other S3-compatible stores, presigned with SigV4 query
- * parameters. `keys` is called at every use (the secrets, then plain env);
+ * parameters. `keys` is called at every use (the secrets);
  * while they are missing every call fails with an error saying so.
  */
 export function createS3Storage(
   s3: S3Config,
-  keys: () => S3Keys = () => ({ accessKeyId: s3.accessKeyId, secretAccessKey: s3.secretAccessKey }),
+  keys: () => S3Keys,
 ): Storage {
   const clientOf = () => {
     const { accessKeyId, secretAccessKey } = keys();

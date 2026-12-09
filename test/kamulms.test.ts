@@ -61,8 +61,8 @@ function commerceStub() {
 
 const commerceEnv = {
   KAMULMS_COMMERCE_API_URL: `${COMMERCE}/`,
-  KAMULMS_COMMERCE_TOKEN: TOKEN,
-  KAMULMS_COMMERCE_WEBHOOK_SECRET: SECRET,
+  KB_SECRET_KAMULMS_COMMERCE_TOKEN: TOKEN,
+  KB_SECRET_KAMULMS_COMMERCE_WEBHOOK_SECRET: SECRET,
 };
 
 async function setup(options: Partial<LmsOptions> = {}) {
@@ -485,7 +485,7 @@ test("the webhook needs a valid signature and an order event triggers the sync",
 });
 
 test("without the commerce variables there is no hook and no sync", async () => {
-  const ctx = await setup({ env: { KAMULMS_COMMERCE_API_URL: COMMERCE, KAMULMS_COMMERCE_TOKEN: TOKEN } });
+  const ctx = await setup({ env: { KAMULMS_COMMERCE_API_URL: COMMERCE, KB_SECRET_KAMULMS_COMMERCE_TOKEN: TOKEN } });
   const body = JSON.stringify({ type: "order.paid" });
   assert.equal((await ctx.hook(body, sign(body))).res.status, 404);
   const result = await ctx.app.syncOrders();
@@ -494,7 +494,7 @@ test("without the commerce variables there is no hook and no sync", async () => 
   ctx.app.close();
 });
 
-test("the commerce token and webhook secret can be secrets (env KB_SECRET_<NAME>)", async () => {
+test("the commerce token and webhook secret are secrets (env KB_SECRET_<NAME>)", async () => {
   const ctx = await setup({
     env: { KAMULMS_COMMERCE_API_URL: COMMERCE, KB_SECRET_KAMULMS_COMMERCE_TOKEN: TOKEN, KB_SECRET_KAMULMS_COMMERCE_WEBHOOK_SECRET: "whsec_secret" },
   });
@@ -508,11 +508,12 @@ test("the commerce token and webhook secret can be secrets (env KB_SECRET_<NAME>
   ctx.app.close();
 });
 
-test("a commerce secret wins over the plain env variable", async () => {
-  const ctx = await setup({ env: { ...commerceEnv, KAMULMS_COMMERCE_WEBHOOK_SECRET: "whsec_env", KB_SECRET_KAMULMS_COMMERCE_WEBHOOK_SECRET: "whsec_secret" } });
+test("plain env variables named like the commerce secrets are not read", async () => {
+  const ctx = await setup({ env: { KAMULMS_COMMERCE_API_URL: COMMERCE, KAMULMS_COMMERCE_TOKEN: TOKEN, KAMULMS_COMMERCE_WEBHOOK_SECRET: SECRET } });
   const body = JSON.stringify({ type: "order.paid" });
-  assert.equal((await ctx.hook(body, sign(body, "whsec_env"))).res.status, 401);
-  assert.equal((await ctx.hook(body, sign(body, "whsec_secret"))).res.status, 200);
+  assert.equal((await ctx.hook(body, sign(body))).res.status, 404);
+  assert.equal((await ctx.app.syncOrders()).ok, false);
+  assert.equal(ctx.stub.requests.length, 0);
   ctx.app.close();
 });
 
@@ -1051,7 +1052,7 @@ test("pages: branding is validated, and the logo and bucket origins are allowed 
       authSecret: "",
       trustedOrigins: [],
       instanceId: "",
-      s3: { bucket: "videot", endpoint: "https://fly.storage.tigris.dev", region: "auto", accessKeyId: "a", secretAccessKey: "b" },
+      s3: { bucket: "videot", endpoint: "https://fly.storage.tigris.dev", region: "auto" },
     },
   });
   const { res } = await ctx.call("/");

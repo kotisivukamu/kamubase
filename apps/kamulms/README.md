@@ -490,9 +490,7 @@ A bad value stops the boot.
 
 The two secrets are set by the platform as env `KB_SECRET_KAMULMS_COMMERCE_TOKEN`
 and `KB_SECRET_KAMULMS_COMMERCE_WEBHOOK_SECRET` (see the repo `AGENTS.md`),
-read with `app.secrets`; a change takes effect at the next start. An older
-instance may still have them as plain env `KAMULMS_COMMERCE_TOKEN` and
-`KAMULMS_COMMERCE_WEBHOOK_SECRET`; the secret wins when both are set.
+read with `app.secrets`; a change takes effect at the next start.
 
 All three set: the integration is on. Otherwise it is off: the sync does
 nothing and `POST /hooks/kamucommerce` answers 404. The 15-minute scheduled

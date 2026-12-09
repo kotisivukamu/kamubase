@@ -41,7 +41,7 @@ function mailService() {
   return { accepted, state, send, bulk: () => accepted.filter((m) => m.lane === "bulk" && !m.idempotencyKey?.startsWith("news-test-")) };
 }
 
-async function setup(opts: { dataDir?: string; service?: ReturnType<typeof mailService>; fetch?: typeof fetch; config?: Partial<Config> } = {}) {
+async function setup(opts: { dataDir?: string; service?: ReturnType<typeof mailService>; fetch?: typeof fetch; config?: Partial<Config>; env?: Record<string, string> } = {}) {
   const service = opts.service ?? mailService();
   const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), "kamunews-"));
   const news = await createNews({
@@ -55,7 +55,7 @@ async function setup(opts: { dataDir?: string; service?: ReturnType<typeof mailS
       ownerEmails: [OWNER],
       ...opts.config,
     },
-    env: { KAMUBASE_SITE_NAME: "Esimerkki", KAMUBASE_SITE_LANG: "fi" },
+    env: { KAMUBASE_SITE_NAME: "Esimerkki", KAMUBASE_SITE_LANG: "fi", ...opts.env },
     sendEmail: service.send,
     fetch: opts.fetch,
   });
@@ -328,7 +328,7 @@ test("unsubscribed, bounced and complained addresses are never mailed again, and
     const page = events.filter((e) => e.cursor > since);
     return Response.json({ events: page, next_cursor: page.at(-1)?.cursor ?? since });
   }) as typeof fetch;
-  const s = await setup({ fetch: fakeFetch, config: { mailUrl: "https://mail.test", mailToken: "instance-token" } });
+  const s = await setup({ fetch: fakeFetch, config: { mailUrl: "https://mail.test" }, env: { KB_SECRET_KAMUBASE_MAIL_TOKEN: "instance-token" } });
   const { call, statusOf, service } = s;
   const cookie = await s.owner();
 
@@ -601,9 +601,9 @@ test("every campaign mail goes to the mail service in a batch with its own unsub
     config: {
       dataDir: mkdtempSync(join(tmpdir(), "kamunews-")),
       port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [SITE], instanceId: "", ownerEmails: [OWNER],
-      mailUrl: "https://mail.test", mailToken: "instance-token",
+      mailUrl: "https://mail.test",
     },
-    env: { KAMUBASE_SITE_NAME: "Esimerkki" },
+    env: { KAMUBASE_SITE_NAME: "Esimerkki", KB_SECRET_KAMUBASE_MAIL_TOKEN: "instance-token" },
     fetch: fakeFetch,
   });
   for (const [i, email] of ["a@example.com", "b@example.com", "old.bounce@example.com"].entries()) {

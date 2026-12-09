@@ -85,8 +85,7 @@ export interface Mailer {
  * during testing.
  *
  * The token is looked up at every call (`mailToken`: the secret
- * KAMUBASE_MAIL_TOKEN, i.e. env KB_SECRET_KAMUBASE_MAIL_TOKEN, then plain env
- * KAMUBASE_MAIL_TOKEN).
+ * KAMUBASE_MAIL_TOKEN, i.e. env KB_SECRET_KAMUBASE_MAIL_TOKEN).
  *
  * Wire shape of one message (`POST /v1/send`, and each item of
  * `POST /v1/send-batch` `{ messages: [...] }`): `to`, `subject`, `text`,
@@ -97,7 +96,7 @@ export interface Mailer {
 export function createMailer(
   config: Config,
   fetchImpl: typeof fetch = fetch,
-  mailToken: () => string | undefined = () => config.mailToken || undefined,
+  mailToken: () => string | undefined,
   override?: SendEmailOverride,
 ): Mailer {
   const url = (path: string) => (config.mailUrl ? new URL(path, config.mailUrl) : null);

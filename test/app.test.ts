@@ -151,7 +151,7 @@ test("secrets come from env KB_SECRET_<NAME>, as they were at start; nothing wri
   app.close();
 });
 
-test("the platform's mail token: the secret wins over plain env KAMUBASE_MAIL_TOKEN", async () => {
+test("the platform's mail token is the secret KAMUBASE_MAIL_TOKEN; plain env is not read", async () => {
   const calls: string[] = [];
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (_url: URL, init: RequestInit) => {
@@ -160,25 +160,24 @@ test("the platform's mail token: the secret wins over plain env KAMUBASE_MAIL_TO
   }) as typeof fetch;
   try {
     const mail = { to: "a@example.fi", subject: "Hei", text: "x" };
-    const withEnv = await setup({ mailUrl: "https://mail.example", mailToken: "env-token" });
-    await withEnv.app.sendEmail(mail);
-    withEnv.app.close();
-    const withSecret = await setup({ mailUrl: "https://mail.example", mailToken: "env-token" }, {}, { KB_SECRET_KAMUBASE_MAIL_TOKEN: "secret-token" });
+    const withSecret = await setup({ mailUrl: "https://mail.example" }, {}, { KB_SECRET_KAMUBASE_MAIL_TOKEN: "secret-token" });
     await withSecret.app.sendEmail(mail);
     withSecret.app.close();
-    assert.deepEqual(calls, ["Bearer env-token", "Bearer secret-token"]);
+    assert.deepEqual(calls, ["Bearer secret-token"]);
 
-    // No token anywhere: logged, as before.
-    const none = await setup({ mailUrl: "https://mail.example" });
-    await none.app.sendEmail(mail);
-    none.app.close();
-    assert.equal(calls.length, 2);
+    // Only a plain env variable of that name: no token, so the mail is logged.
+    const plain = await createApp({
+      env: { KAMUBASE_DATA_DIR: mkdtempSync(join(tmpdir(), "kamubase-")), KAMUBASE_MAIL_URL: "https://mail.example", KAMUBASE_MAIL_TOKEN: "env-token" },
+    });
+    await plain.sendEmail(mail);
+    plain.close();
+    assert.equal(calls.length, 1);
   } finally {
     globalThis.fetch = realFetch;
   }
 });
 
-test("a bucket is chosen at boot by name; its keys are the secrets, else plain env", async () => {
+test("a bucket is chosen at boot by name; its keys are the secrets only", async () => {
   const s3 = { bucket: "videot", endpoint: "https://fly.storage.tigris.dev", region: "auto" };
   const none = await setup({ s3 });
   await assert.rejects(
@@ -195,13 +194,17 @@ test("a bucket is chosen at boot by name; its keys are the secrets, else plain e
   assert.match(url.searchParams.get("X-Amz-Credential")!, /^tid_SECRET\//);
   both.app.close();
 
-  const envKeys = { ...s3, accessKeyId: "tid_ENV", secretAccessKey: "tsec_ENV" };
-  const fromEnv = await setup({ s3: envKeys });
-  assert.match(new URL(await fromEnv.app.storage.downloadUrl("a.mp4")).searchParams.get("X-Amz-Credential")!, /^tid_ENV\//);
-  fromEnv.app.close();
-  const secretWins = await setup({ s3: envKeys }, {}, { KB_SECRET_AWS_ACCESS_KEY_ID: "tid_SECRET" });
-  assert.match(new URL(await secretWins.app.storage.downloadUrl("a.mp4")).searchParams.get("X-Amz-Credential")!, /^tid_SECRET\//);
-  secretWins.app.close();
+  const plain = await createApp({
+    env: {
+      KAMUBASE_DATA_DIR: mkdtempSync(join(tmpdir(), "kamubase-")),
+      BUCKET_NAME: "videot",
+      AWS_ENDPOINT_URL_S3: "https://fly.storage.tigris.dev",
+      AWS_ACCESS_KEY_ID: "tid_ENV",
+      AWS_SECRET_ACCESS_KEY: "tsec_ENV",
+    },
+  });
+  await assert.rejects(plain.storage.downloadUrl("a.mp4"), /not both set/);
+  plain.close();
 
   const dataDir = mkdtempSync(join(tmpdir(), "kamubase-"));
   await assert.rejects(
