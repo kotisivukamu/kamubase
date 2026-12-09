@@ -227,8 +227,7 @@ test("kamutalk's moderator page: moderators only, the list blueprint", async () 
     sendEmail: async (m) => void mail.push(m),
   });
   const call = browser(talk, base);
-  // The old address leads to the moderators' page, which sends a signed-out browser to the sign-in.
-  assert.equal((await call("/moderator")).headers.get("location"), "/admin/comments");
+  // The moderators' page sends a signed-out browser to the sign-in.
   assert.equal((await call("/admin/comments", { headers: { accept: "text/html" } })).headers.get("location"), "/sign-in?next=%2Fadmin%2Fcomments");
 
   const signUp = async (email: string, name: string) => {

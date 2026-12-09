@@ -119,8 +119,8 @@ same code is meant to run in the browser later. Read variables from
   must never change; add a new one instead.
 - **Routes**: add to `addRoutes` in `src/routes.ts`. The paths kamutalk and
   the library use are taken (`/api/comments*`, `/api/pending`, `/api/me`,
-  `/admin/*`, `/moderator`, `/embed.*`, `/auth/*`, `/auth-password/*`,
-  `/profile*`, `/auth-account*`, `/sign-in`, `/_/*`, `/_kamubase/*`,
+  `/admin/*`, `/embed.*`, `/auth/*`, `/auth-password/*`,
+  `/profile*`, `/sign-in`, `/_/*`, `/_kamubase/*`,
   `/_files/*`, `/mcp*`, `/.well-known/*`, `/healthz`). A page for moderators goes under `/admin/` and
   starts with `await talk.requireRole(c, "moderator")`. `/`, `/site.css`, `/favicon.ico`,
   `/icon.svg` and `/apple-touch-icon.png` are defaults a route here replaces.

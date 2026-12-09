@@ -40,7 +40,7 @@ document.addEventListener("click", (event) => {
   if (a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
   if (a.getAttribute("href").startsWith("#")) return;
   // The admin pages and the library's pages are server pages, not views of this router.
-  if (/^\/(admin|auth|auth-account|profile|_kamubase)(\/|$)|^\/courses\/[^/]+\/certificate$/.test(a.pathname)) return;
+  if (/^\/(admin|auth|profile|_kamubase)(\/|$)|^\/courses\/[^/]+\/certificate$/.test(a.pathname)) return;
   event.preventDefault();
   navigate(a.pathname + a.search + a.hash);
 });

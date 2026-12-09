@@ -12,7 +12,6 @@ import type { Ui } from "./ui.ts";
 // themselves are downloaded in the control plane, /_/backup):
 //   GET  /profile                 the audience member's own account: name, address, delete
 //   POST /profile/delete          deletes it (the address typed again to confirm), then back to / with ?deleted
-//   /auth-account(/delete)        the old paths: a redirect, and the same delete
 
 /** One of an app's data sets, downloadable by superadmins as CSV in the control plane. */
 export interface DataExport {
@@ -172,7 +171,6 @@ export function mountDataPages(root: Hono, d: Deps): void {
 
   // ---------- The audience's own account ----------
 
-  root.get("/auth-account", (c) => c.redirect(`/profile${new URL(c.req.url).search}`, 301));
   root.get("/profile", async (c) => {
     const user = await d.getUser(c);
     if (!user) return c.redirect("/sign-in?next=%2Fprofile", 303);
@@ -236,7 +234,6 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
     return new Response(null, { status: 303, headers });
   };
   root.post("/profile/delete", deleteAccount);
-  root.post("/auth-account/delete", deleteAccount);
 }
 
 /** Deletes an audience account and everything the apps hooked in, in one transaction. */

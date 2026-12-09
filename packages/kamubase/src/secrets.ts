@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { Env } from "./env.ts";
 
 // An instance's secrets are host environment variables, set by the hosting
@@ -63,22 +62,4 @@ export function secretsFromEnv(env: Env): Secrets {
     find,
     names: () => [...names],
   };
-}
-
-/**
- * Instances made before the secrets moved to env kept them in plaintext in
- * this table. It is dropped at boot with secure_delete on and the WAL
- * checkpointed, so the values do not linger in free pages or the WAL.
- */
-export function dropLegacySecretsTable(db: DatabaseSync): void {
-  const table = "_kamubase_secrets";
-  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)) return;
-  const before = (db.prepare("PRAGMA secure_delete").get() as { secure_delete: number }).secure_delete;
-  db.exec("PRAGMA secure_delete = ON");
-  try {
-    db.exec(`DROP TABLE ${table}`);
-  } finally {
-    db.exec(`PRAGMA secure_delete = ${before}`);
-  }
-  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }

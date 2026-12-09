@@ -5,10 +5,9 @@
 // sending rate, SSRF from the settings page, SES with its SNS feedback, and
 // secrets that never show anywhere.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { before, test } from "node:test";
 import { createNews } from "../apps/kamunews/src/app.ts";
 import type { EmailMessage } from "../packages/kamubase/dist/index.js";
@@ -543,29 +542,3 @@ test("SES: campaigns through the API, bounces and complaints through a verified 
   assert.equal(status("c@example.com").status, "subscribed");
   s.news.close();
 });
-
-test("migration 003 keeps an existing instance's sends", () => {
-  const db = new DatabaseSync(":memory:");
-  const dir = new URL("../apps/kamunews/migrations/", import.meta.url);
-  db.exec(readFileSync(new URL("001_news.sql", dir), "utf8"));
-  db.exec(readFileSync(new URL("002_consent_erasure_delivery.sql", dir), "utf8"));
-  db.exec("INSERT INTO subscribers (id, email, status, token, source) VALUES (1, 'a@example.com', 'subscribed', 't1', 'import'), (2, 'b@example.com', 'subscribed', 't2', 'import')");
-  db.exec("INSERT INTO campaigns (id, document, status, send_key) VALUES (1, '{}', 'sending', 'k')");
-  db.exec("INSERT INTO campaign_sends (campaign_id, subscriber_id, status, message_id, result, sent_at) VALUES (1, 1, 'sent', 'm1', 'queued', '2026-12-01T00:00:00Z'), (1, 2, 'queued', NULL, NULL, NULL)");
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec(readFileSync(new URL("003_own_sending.sql", dir), "utf8"));
-  assert.deepEqual(
-    db.prepare("SELECT campaign_id, subscriber_id, status, message_id, result, reply FROM campaign_sends ORDER BY subscriber_id").all().map((r) => ({ ...r })),
-    [
-      { campaign_id: 1, subscriber_id: 1, status: "sent", message_id: "m1", result: "queued", reply: null },
-      { campaign_id: 1, subscriber_id: 2, status: "queued", message_id: null, result: null, reply: null },
-    ],
-  );
-  db.exec("UPDATE campaign_sends SET status = 'uncertain' WHERE subscriber_id = 2");
-  assert.throws(() => db.exec("UPDATE campaign_sends SET status = 'nonsense'"), /CHECK/);
-  db.exec("DELETE FROM subscribers WHERE id = 2");
-  assert.equal((db.prepare("SELECT count(*) AS n FROM campaign_sends").get() as { n: number }).n, 1, "the foreign keys still cascade");
-  db.close();
-});
-
-

@@ -2,8 +2,7 @@
 // out once per subscriber and resume without duplicates, imports that never
 // resubscribe, and the staff-only admin of an app with no audience accounts.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -681,26 +680,8 @@ test("A6 one token per purpose: the unsubscribe token never confirms or resubscr
   news.close();
 });
 
-test("A6 migration 004: links already sent keep unsubscribing; the old shared token no longer confirms", async () => {
-  const dir = new URL("../apps/kamunews/migrations/", import.meta.url);
-  const db = new DatabaseSync(":memory:");
-  for (const f of ["001_news.sql", "002_consent_erasure_delivery.sql", "003_own_sending.sql"]) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  db.exec("INSERT INTO subscribers (email, status, token, source) VALUES ('old@example.com', 'subscribed', 'OLDTOKENOLDTOKENOLDTOKEN', 'form'), ('wait@example.com', 'pending', 'PENDINGTOKENPENDINGTOKEN', 'form')");
-  db.exec("INSERT INTO settings (id) VALUES (1)");
-  db.exec(readFileSync(new URL("004_tokens_and_form_limits.sql", dir), "utf8"));
-  assert.deepEqual(
-    db.prepare("SELECT email, token, confirm_token FROM subscribers ORDER BY id").all().map((r) => ({ ...r })),
-    [
-      { email: "old@example.com", token: "OLDTOKENOLDTOKENOLDTOKEN", confirm_token: null },
-      { email: "wait@example.com", token: "PENDINGTOKENPENDINGTOKEN", confirm_token: null },
-    ],
-  );
-  const plan = (sql: string) => (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((r) => r.detail).join(" ");
-  assert.match(plan("DELETE FROM subscribers WHERE status = 'pending' AND created_at < '2026-01-01'"), /USING (COVERING )?INDEX subscribers_status_created/);
-  assert.match(plan("SELECT count(*) FROM subscribers WHERE confirm_sent_at > '2026-01-01'"), /USING (COVERING )?INDEX subscribers_confirm_sent/);
-  db.close();
-
-  // On a running instance: the old links of both work for unsubscribing, neither confirms.
+test("A6 the unsubscribe token unsubscribes and never confirms", async () => {
+  // The unsubscribe token (in every campaign mail) unsubscribes; a pending sign-up's never confirms it.
   const s = await setup();
   s.news.db.exec("INSERT INTO subscribers (email, status, token, source) VALUES ('old@example.com', 'subscribed', 'OLDTOKENOLDTOKENOLDTOKEN', 'form'), ('wait@example.com', 'pending', 'PENDINGTOKENPENDINGTOKEN', 'form')");
   await s.call("/confirm/PENDINGTOKENPENDINGTOKEN", { form: { action: "confirm" } });
@@ -708,6 +689,10 @@ test("A6 migration 004: links already sent keep unsubscribing; the old shared to
   const oneClick = await s.call("/u/OLDTOKENOLDTOKENOLDTOKEN", { form: { "List-Unsubscribe": "One-Click" }, origin: null });
   assert.equal(oneClick.status, 200);
   assert.equal(s.statusOf("old@example.com"), "unsubscribed");
+  // The public form's housekeeping uses indexes, not full scans (A4).
+  const plan = (sql: string) => (s.news.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map((r) => r.detail).join(" ");
+  assert.match(plan("DELETE FROM subscribers WHERE status = 'pending' AND created_at < '2026-01-01'"), /USING (COVERING )?INDEX subscribers_status_created/);
+  assert.match(plan("SELECT count(*) FROM subscribers WHERE confirm_sent_at > '2026-01-01'"), /USING (COVERING )?INDEX subscribers_confirm_sent/);
   s.news.close();
 });
 

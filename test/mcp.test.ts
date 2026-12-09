@@ -319,7 +319,7 @@ test("library tools: schema, a read-only query, row writes and users and roles, 
   assert.deepEqual(gone.result, { table: "notes", rowid, deleted: true });
   assert.equal(count(app, "notes"), 1);
   // Hidden and WITHOUT ROWID tables are never written.
-  for (const t of [...AGENT_TABLES, "user", "_kamubase_roles", "_kamubase_audit", "oauthAccessToken"]) {
+  for (const t of [...AGENT_TABLES, "user", "_kamubase_roles", "_kamubase_audit"]) {
     assert.equal((await tool("db_update", { table: t, rowid: 1, values: { x: 1 } })).result.error, "not_found", t);
     assert.equal((await tool("db_delete", { table: t, rowid: 1 })).result.error, "not_found", t);
     assert.equal((await tool("db_insert", { table: t, values: {} })).result.error, "not_found", t);
@@ -535,13 +535,11 @@ test("refresh: rotated on use; a reused refresh token ends the whole connection"
   app.close();
 });
 
-test("hidden: the agents' tables, and the user pool's old ones, never show in the data browser, the SQL box or describe; the snapshot keeps approvals but no token", async () => {
+test("hidden: the agents' tables never show in the data browser, the SQL box or describe; the snapshot keeps approvals but no token", async () => {
   const { app, call, connect, superadmin } = await setup();
-  // A database from before: the user pool's authorization server left its tables.
-  app.db.exec(`CREATE TABLE IF NOT EXISTS oauthAccessToken (id TEXT PRIMARY KEY, token TEXT); INSERT INTO oauthAccessToken VALUES ('1', 'old')`);
   await connect();
   const sa = await superadmin();
-  const tables = [...AGENT_TABLES, "oauthAccessToken", "oauthClient", "oauthConsent", "oauthRefreshToken"];
+  const tables = [...AGENT_TABLES];
   const data = await (await call("/_/data", { cookie: sa })).text();
   for (const t of tables) {
     assert.equal((await call(`/_/data/${t}`, { cookie: sa })).status, 404, t);
@@ -560,7 +558,6 @@ test("hidden: the agents' tables, and the user pool's old ones, never show in th
   assert.equal(n("_kamubase_superadmin_oauth_access_token"), 0);
   assert.equal(n("_kamubase_superadmin_oauth_refresh_token"), 0);
   assert.equal(n("_kamubase_superadmin_oauth_consent"), 1);
-  assert.equal(n("oauthAccessToken"), 0);
   copy.close();
   app.close();
 });

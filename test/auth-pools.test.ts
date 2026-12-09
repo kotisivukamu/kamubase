@@ -328,7 +328,7 @@ test("SQL box reading hidden tables: sessions, accounts and the library's tables
   const { app, mail, call, superadmin } = await setup();
   const sa = await superadmin();
   await userSignIn(call, mail, "anna@example.fi");
-  // A library table holding something secret (as _kamubase_secrets once did).
+  // A library table holding something secret.
   app.db.exec("CREATE TABLE _kamubase_private (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
   app.db.prepare("INSERT INTO _kamubase_private (name, value) VALUES ('API_KEY', 'sk_live_hidden')").run();
   for (const q of [
@@ -484,102 +484,6 @@ test("an app without a user pool has no sign-up or sign-in surface at all, and n
   assert.equal(app.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'user'").get(), undefined);
   app.close();
   await assert.rejects(createApp({ config: config(), env: {}, users: false, roles: [{ name: "x", label: "X" }] }), /users: false/);
-  await assert.rejects(createApp({ config: config(), env: {}, legacyStaffRoles: ["teacher"] } as never), /legacyStaffRoles is gone/);
-});
-
-// ---------- Existing instances ----------
-
-/** Turns a fresh instance's database back into the staff-pool (v1) shape, as the earlier library left it. */
-function toV1(db: DatabaseSync, members: { email: string; level: "owner" | "admin"; source: string; joined: boolean; invitedAt?: string }[]) {
-  db.exec(`DELETE FROM _kamubase_meta WHERE key = 'roles_v2';
-    INSERT OR IGNORE INTO _kamubase_meta (key, value) VALUES ('staff_pools', 'v1');
-    DROP TABLE _kamubase_superadmins;
-    ALTER TABLE _kamubase_superadmin_user RENAME TO _kamubase_staff_user;
-    ALTER TABLE _kamubase_superadmin_session RENAME TO _kamubase_staff_session;
-    ALTER TABLE _kamubase_superadmin_account RENAME TO _kamubase_staff_account;
-    ALTER TABLE _kamubase_superadmin_verification RENAME TO _kamubase_staff_verification;
-    ALTER TABLE _kamubase_audit DROP COLUMN pool;
-    DROP INDEX _kamubase_audit_at;
-    ALTER TABLE _kamubase_audit RENAME TO _kamubase_staff_audit;
-    CREATE TABLE _kamubase_staff (
-      email TEXT PRIMARY KEY, level TEXT NOT NULL CHECK (level IN ('owner', 'admin')),
-      source TEXT NOT NULL CHECK (source IN ('env', 'invite', 'migrated')), invited_by TEXT,
-      invited_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')), joined_at TEXT);
-    CREATE TABLE _kamubase_invites (code_hash TEXT PRIMARY KEY, role TEXT NOT NULL, expires_at TEXT NOT NULL);`);
-  for (const m of members) {
-    db.prepare("INSERT INTO _kamubase_staff (email, level, source, invited_by, invited_at, joined_at) VALUES (?, ?, ?, 'omistaja@example.fi', ?, ?)").run(
-      m.email,
-      m.level,
-      m.source,
-      m.invitedAt ?? new Date().toISOString(),
-      m.joined ? new Date().toISOString() : null,
-    );
-  }
-}
-
-test("migration: owners stay superadmins; proven admins become users with the app role; unproven ones get an invite; lapsed ones go; once", async () => {
-  const mail: Mail[] = [];
-  const cfg = config();
-  const boot = () => createTalk({ config: cfg, env: {}, sendEmail: async (m) => void mail.push(m) });
-  let talk = await boot();
-  let call = browser(talk, BASE);
-  // Before: a commenter, a verified audience account of one admin, a password-only account with another admin's address.
-  const commenter = await userSignUp(call, "anna@example.fi");
-  await userSignIn(call, mail, "verified-admin@example.fi");
-  const squatter = await userSignUp(call, "unproven-admin@example.fi", "squatters password");
-  const oldOwner = await superadminSignIn(call, mail, OWNER);
-  const fakeId = (talk.db.prepare("SELECT id FROM user WHERE email = 'unproven-admin@example.fi'").get() as { id: string }).id;
-  talk.db.prepare("INSERT INTO _kamubase_roles (user_id, role) VALUES (?, 'moderator')").run(fakeId);
-  toV1(talk.db, [
-    { email: OWNER, level: "owner", source: "env", joined: true },
-    { email: "promoted@example.fi", level: "owner", source: "invite", joined: true },
-    { email: "joined-admin@example.fi", level: "admin", source: "invite", joined: true },
-    { email: "verified-admin@example.fi", level: "admin", source: "migrated", joined: false },
-    { email: "unproven-admin@example.fi", level: "admin", source: "invite", joined: false },
-    { email: "lapsed-admin@example.fi", level: "admin", source: "invite", joined: false, invitedAt: "2000-01-01T00:00:00Z" },
-  ]);
-  talk.close();
-
-  talk = await boot();
-  call = browser(talk, BASE);
-  const supers = talk.db.prepare("SELECT email, source FROM _kamubase_superadmins ORDER BY email").all().map((r) => `${r.email} ${r.source}`);
-  assert.deepEqual(supers, [`${OWNER} env`, "promoted@example.fi invite"]);
-  for (const gone of ["_kamubase_staff", "_kamubase_staff_audit", "_kamubase_staff_user", "_kamubase_invites"]) {
-    assert.equal(talk.db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(gone), undefined, gone);
-  }
-  const holders = talk.roles.holders("moderator").map((h) => h.email);
-  assert.deepEqual(holders, ["joined-admin@example.fi", "verified-admin@example.fi"]);
-  const invites = talk.db.prepare("SELECT email, role, invited_by FROM _kamubase_role_invites").all().map((r) => `${r.email} ${r.role} ${r.invited_by}`);
-  assert.deepEqual(invites, ["unproven-admin@example.fi moderator migration"]);
-  // The squatter's grant was removed; the squatter is still an ordinary commenter.
-  assert.equal(talk.db.prepare("SELECT 1 FROM _kamubase_roles WHERE user_id = ?").get(fakeId), undefined);
-  assert.equal(await statusOf(call, "/api/pending", { cookie: squatter }), 403);
-  // Signed out once in the control plane (new tables, new cookie); commenters stay signed in.
-  assert.equal(await statusOf(call, "/_/data", { cookie: oldOwner }), 401);
-  assert.equal(await statusOf(call, "/api/me", { cookie: commenter }), 200);
-  assert.ok(((await (await call("/api/me", { cookie: commenter })).json()) as any).user);
-  // The carried admins work through the normal sign-in; the unproven one once the mailbox proves the address.
-  const joined = await userSignIn(call, mail, "joined-admin@example.fi");
-  assert.equal(await statusOf(call, "/api/pending", { cookie: joined }), 200);
-  const proven = await userSignIn(call, mail, "unproven-admin@example.fi");
-  assert.equal(await statusOf(call, "/api/pending", { cookie: proven }), 200);
-  assert.equal(((await (await call("/api/me", { cookie: squatter })).json()) as any).user, null, "the squatter's session went with the proof");
-  // The old audit trail is kept, in the one trail; the migration is recorded per person.
-  const trail = talk.db.prepare("SELECT action, target, detail FROM _kamubase_audit WHERE action IN ('role.migrated', 'roles.migrated', 'superadmin.sign_in') ORDER BY id").all();
-  assert.ok(trail.some((r) => r.action === "superadmin.sign_in"), "older rows kept");
-  assert.deepEqual(
-    trail.filter((r) => r.action === "role.migrated").map((r) => `${r.target} ${r.detail}`),
-    ["joined-admin@example.fi moderator granted", "verified-admin@example.fi moderator granted", "unproven-admin@example.fi moderator invited", "lapsed-admin@example.fi dropped"],
-  );
-  // Idempotent: a third boot changes nothing and signs nobody out.
-  const count = () => (talk.db.prepare("SELECT count(*) AS n FROM _kamubase_audit WHERE action = 'roles.migrated'").get() as { n: number }).n;
-  assert.equal(count(), 1);
-  talk.close();
-  talk = await boot();
-  call = browser(talk, BASE);
-  assert.equal(count(), 1);
-  assert.equal(await statusOf(call, "/api/pending", { cookie: joined }), 200);
-  talk.close();
 });
 
 test("SQL page: the CSV of a query comes from its own path; a refused query stays on the page", async () => {

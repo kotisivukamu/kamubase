@@ -274,7 +274,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     // superadmin in the control plane; they sign in on the front page like
     // students. The role counts on this instance's own pages only (courses,
     // enrolments by address and their mails are too much power to lend to
-    // another site). Admins of the earlier staff pool become teachers.
+    // another site).
     roles: [
       {
         name: "teacher",
@@ -282,7 +282,6 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
         description: { fi: "Tekee kursseja ja oppitunteja ja kutsuu opiskelijoita.", en: "Makes courses and lessons and invites students.", sv: "Gör kurser och lektioner och bjuder in studerande." },
       },
     ],
-    adminRole: "teacher",
     // Name, language, logo and accent come from KAMUBASE_SITE_*, as for every app.
     site: { name: DEFAULT_NAME },
     defaultIntro: { fi: teacherTexts("fi").intro, en: teacherTexts("en").intro },

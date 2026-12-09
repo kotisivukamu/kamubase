@@ -622,9 +622,4 @@ ${ui.progress({ value: 0, max: 100 })}
     d.setEnrollment(row, action, teacher);
     return back(c, `/admin/courses/${course.id}/students`, action === "revoke" ? "revoked" : "restored");
   });
-
-  // The teacher pages' old addresses, from before the admin shell.
-  routes.get("/teacher", (c) => c.redirect("/admin/courses", 301));
-  routes.get("/teacher/courses/:id{[0-9]+}", (c) => c.redirect(`/admin/courses/${c.req.param("id")}`, 301));
-  routes.get("/teacher/courses/:id{[0-9]+}/lessons/:lesson{[0-9]+}", (c) => c.redirect(`/admin/courses/${c.req.param("id")}/lessons/${c.req.param("lesson")}`, 301));
 }

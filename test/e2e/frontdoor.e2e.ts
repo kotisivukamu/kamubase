@@ -246,7 +246,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByText("Hyvä kirjoitus, kiitos.").waitFor();
   await shoot(page, "cp-data-rows");
   await page.getByRole("link", { name: "Rakenne" }).click();
-  await page.getByText("004_spam_and_notices.sql").first().waitFor();
+  await page.getByText("001_comments.sql").first().waitFor();
   await shoot(page, "cp-data-structure");
   await page.goto("/_/data/comments/row/1");
   // The save bar floats only while something differs from what was loaded.

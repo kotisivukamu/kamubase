@@ -2,7 +2,7 @@
 // (kamutalk). The threats (who may reach it, what the SQL box and the data
 // browser refuse, the snapshot) are in test/auth-pools.test.ts.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,9 +14,10 @@ const SITE = "https://example.fi";
 const OWNER = "omistaja@example.fi";
 const NOTHING_INLINE = /\sstyle=|<script>|\son[a-z]+=/i;
 
-async function setup() {
+async function setup(migrations?: string) {
   const mail: Mail[] = [];
   const app = await createTalk({
+    migrations,
     config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-cp-")), port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [SITE], instanceId: "", ownerEmails: [OWNER] },
     env: { KAMUBASE_SITE_NAME: "Keskustelu", KB_SECRET_STRIPE_KEY: "sk_live_hidden" },
     sendEmail: async (m) => void mail.push(m),
@@ -42,11 +43,14 @@ test("every section renders for a superadmin in the design system, with the stri
 });
 
 test("data: each table says which migration made it and each later column which one added it", async () => {
-  const { app, call, sa } = await setup();
+  const extra = mkdtempSync(join(tmpdir(), "kamubase-cp-migrations-"));
+  writeFileSync(join(extra, "custom_001_mood.sql"), "ALTER TABLE comments ADD COLUMN mood TEXT;");
+  const { app, call, sa } = await setup(extra);
   const list = await (await call("/_/data", { cookie: sa })).text();
   assert.match(list, /href="\/_\/data\/comments">comments<\/a>[\s\S]*?001_comments\.sql/);
   const structure = await (await call("/_/data/comments?view=structure", { cookie: sa })).text();
-  assert.match(structure, /held_reason[\s\S]*?004_spam_and_notices\.sql/);
+  assert.match(structure, /held_reason[\s\S]*?001_comments\.sql/);
+  assert.match(structure, /mood[\s\S]*?custom_001_mood\.sql/);
   assert.match(structure, /user_id[\s\S]*?user<\/a>\(id\)/);
   app.close();
 });
@@ -136,7 +140,7 @@ test("settings: where each setting comes from, secret names never values, migrat
   assert.match(page, /KAMUBASE_SITE_INTRO[\s\S]*?app default/);
   assert.match(page, /STRIPE_KEY[\s\S]*?KB_SECRET_STRIPE_KEY/);
   assert.doesNotMatch(page, /sk_live_hidden/);
-  assert.match(page, /004_spam_and_notices\.sql/);
+  assert.match(page, /001_comments\.sql/);
   const n = mail.length;
   assert.equal((await call("/_/settings/test-mail", { cookie: sa, form: {} })).headers.get("location"), "/_/settings?done=mailLogged");
   assert.equal(mail.slice(n)[0]!.to, OWNER);
@@ -152,7 +156,7 @@ test("the agent's description: tables with columns and defining migration, roles
   const d = JSON.parse(text);
   const comments = d.tables.find((t: any) => t.name === "comments");
   assert.equal(comments.definedIn, "001_comments.sql");
-  assert.equal(comments.columns.find((c: any) => c.name === "held_reason").definedIn, "004_spam_and_notices.sql");
+  assert.equal(comments.columns.find((c: any) => c.name === "held_reason").definedIn, "001_comments.sql");
   assert.ok(!d.tables.some((t: any) => t.name.startsWith("_") || ["user", "session", "account", "verification"].includes(t.name)));
   assert.ok(d.hiddenTables.names.includes("_kamubase_audit"));
   assert.deepEqual(d.roles.map((r: any) => [r.name, r.crossSite]), [["moderator", true]]);

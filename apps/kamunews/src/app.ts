@@ -156,7 +156,6 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     // all; a superadmin invites an editor by address in the control plane and
     // the editor signs in on the front page by emailed link. The role counts
     // on this instance's own pages only (it mails every subscriber).
-    // Admins of the earlier staff pool become editors (once, at boot).
     users: "invite-only",
     roles: [
       {
@@ -169,7 +168,6 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
         },
       },
     ],
-    adminRole: "editor",
     defaultIntro: DEFAULT_INTRO,
     migrations: [new URL("../migrations", import.meta.url), ...extra],
   });

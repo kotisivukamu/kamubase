@@ -981,7 +981,7 @@ test("a customer's extra migrations folder runs after the LMS's", async () => {
   );
   const ctx = await setup({ migrations: join(dir, "migrations") });
   const names = ctx.app.db.prepare("SELECT name FROM _kamubase_migrations ORDER BY rowid").all() as { name: string }[];
-  assert.deepEqual(names.map((r) => r.name), ["001_lms.sql", "002_restricted_courses.sql", "003_lesson_embeds.sql", "004_lesson_files.sql", "005_course_buy_url.sql", "100_certificates.sql"]);
+  assert.deepEqual(names.map((r) => r.name), ["001_lms.sql", "100_certificates.sql"]);
   ctx.app.close();
 });
 
@@ -991,9 +991,6 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
   const ctx = await setup({ env: { KAMUBASE_SITE_NAME: "Leipurin <kurssit>", KAMUBASE_SITE_ACCENT: "#F0c020" } });
   const { call, app } = ctx;
   const html = { accept: "text/html,application/xhtml+xml" };
-  // The teacher pages moved into the admin shell; their old addresses lead there.
-  assert.equal((await call("/teacher", "GET", undefined, "", html)).res.headers.get("location"), "/admin/courses");
-  assert.equal((await call("/teacher/courses/1/lessons/2", "GET", undefined, "", html)).res.headers.get("location"), "/admin/courses/1/lessons/2");
   for (const path of ["/", "/sign-in", "/courses/leivonta", "/courses/leivonta/lessons/3"]) {
     const { res } = await call(path, "GET", undefined, "", html);
     assert.equal(res.status, 200, path);

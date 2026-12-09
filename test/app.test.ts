@@ -151,38 +151,6 @@ test("secrets come from env KB_SECRET_<NAME>, as they were at start; nothing wri
   app.close();
 });
 
-test("the old /_admin door is gone: every path is a 404, at any host", async () => {
-  const { app, call } = await setup({}, {}, { KB_SECRET_API_KEY: "x" });
-  for (const [path, method] of [["/_admin/status", "GET"], ["/_admin/secrets", "GET"], ["/_admin/secrets", "PUT"], ["/_admin/secrets/API_KEY", "PUT"], ["/_admin/tables", "GET"], ["/_admin/users", "GET"]] as const) {
-    assert.equal((await call(path, { method, headers: { authorization: "Bearer x" } })).status, 404, `${method} ${path}`);
-    const atFly = await app.fetch(new Request(`https://instance-1.example.net${path}`, { method, headers: { host: "instance-1.example.net" } }));
-    assert.equal(atFly.status, 404, `${method} ${path} at another host`);
-  }
-  app.close();
-});
-
-test("a secrets table left on the volume by an older version is dropped at boot, its values gone from the file", async () => {
-  const { app, dir, migrations } = await setup();
-  const config = app.config;
-  app.close();
-  const file = join(config.dataDir, "app.db");
-  const raw = new DatabaseSync(file);
-  raw.exec("CREATE TABLE _kamubase_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)");
-  raw.exec("CREATE TABLE _kamubase_admin_audit (id INTEGER PRIMARY KEY, actor TEXT)");
-  raw.prepare("INSERT INTO _kamubase_secrets (name, value) VALUES (?, ?)").run("API_KEY", "sk_live_lingering_value");
-  raw.close();
-  assert.ok(readFileSync(file).includes("sk_live_lingering_value"));
-
-  const again = await createApp({ migrations, config, env: { KB_SECRET_API_KEY: "from-env" } });
-  assert.equal(again.db.prepare("SELECT 1 FROM sqlite_master WHERE name IN ('_kamubase_secrets', '_kamubase_admin_audit')").get(), undefined);
-  assert.equal(again.secrets.get("API_KEY"), "from-env");
-  for (const f of [file, `${file}-wal`]) {
-    if (existsSync(f)) assert.ok(!readFileSync(f).includes("sk_live_lingering_value"), `${f} still holds the value`);
-  }
-  again.close();
-  void dir;
-});
-
 test("the platform's mail token: the secret wins over plain env KAMUBASE_MAIL_TOKEN", async () => {
   const calls: string[] = [];
   const realFetch = globalThis.fetch;

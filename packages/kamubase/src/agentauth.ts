@@ -32,14 +32,6 @@ export const AGENT_TABLES = {
   grants: "_kamubase_superadmin_agent_grants",
 } as const;
 
-/**
- * Tables the user pool's authorization server left in databases made
- * before agents moved to the superadmin pool. Unused and kept (never
- * dropped), and hidden from the table browser and the SQL box: they hold
- * token hashes.
- */
-export const LEGACY_USER_OAUTH_TABLES = ["oauthClient", "oauthAccessToken", "oauthRefreshToken", "oauthConsent", "oauthResource", "oauthClientResource", "oauthClientAssertion"] as const;
-
 /** The oauth-provider plugin's settings: plain OAuth (no OpenID), public clients by registration, opaque tokens stored hashed. */
 export function agentOAuthOptions(base: string): OAuthOptions<Scope[]> {
   const resource = mcpUrlOf(base);

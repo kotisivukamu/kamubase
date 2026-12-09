@@ -93,9 +93,6 @@ through `requireTeacher` in `src/app.ts` (`app.requireRole(c, "teacher")`),
 which counts on this instance's own pages only and for a sign-in at most 7
 days old.
 
-An instance from before: admins of the earlier staff pool become teachers
-once at boot (see `@kamubase/core`'s AGENTS.md, "Existing instances").
-
 ## Gates
 
 **Courses.** An unpublished course is visible to teachers only. For anyone
@@ -424,9 +421,9 @@ static ES modules; routing happens in the browser.
 | `/sign-in?next=<path>` | Email field that sends the magic link back to `next`. An expired or used link returns here with `?error=`. |
 | `/courses/:slug/certificate` | Server page: once every lesson is done, a certificate to print (name, course, date of the last lesson, a short id made from the course and the account); the student sets the name on it. Nothing is stored; a verification page for the id is deferred. |
 
-The router leaves `/admin`, `/auth`, `/auth-account`, `/_kamubase` and the
+The router leaves `/admin`, `/auth`, `/profile`, `/_kamubase` and the
 certificate to the server. The header links the student's account page
-(`/auth-account`: delete the account; progress goes, enrolments stay with
+(`/profile`: delete the account; progress goes, enrolments stay with
 the address), and the footer the teachers' sign-in.
 
 Teachers' pages (server-rendered in the admin shell; forms post
@@ -441,8 +438,6 @@ plainly and answer 303 with `?done=`):
 | `/admin/courses/:id/lessons/:lesson` | Text (Markdown), free preview, video: upload straight to storage with progress, or a YouTube or Vimeo link (shown with a preview in the player page), replace, remove; files: upload several at once straight to storage, delete. |
 | `/admin/courses/:id/students` | Invite by email (the student gets one mail with the course's link), progress, revoke (asked first), restore. |
 
-The old `/teacher*` addresses redirect there.
-
 Serving rules:
 
 - `/`, `/sign-in` and `/courses/*` answer with the
@@ -450,8 +445,8 @@ Serving rules:
   customer repo's own route for one of these paths wins, e.g. its own landing
   page at `/` while the courses stay at `/courses/*`. Any other unknown path gets the shell
   with status 404 when a browser asks for HTML, else `{ "error": "Not found" }`;
-  paths under `/api`, `/auth`, `/auth-password`, `/auth-account`, `/admin`, `/_`, `/_kamubase`,
-  `/_files`, `/_admin` (the platform's old admin API, gone), `/hooks` and `/assets` never get the shell.
+  paths under `/api`, `/auth`, `/auth-password`, `/profile`, `/admin`, `/_`, `/_kamubase`,
+  `/_files`, `/hooks` and `/assets` never get the shell.
 - `/assets/*` (files in `public/`) and `/theme.css`: `cache-control: public, max-age=300`.
 - The shell loads `/site.css` last: empty unless the customer repo serves its
   own (`templates/lms/public/site.css`), so a site restyles the pages there.
@@ -481,9 +476,7 @@ repo `AGENTS.md`), read from env:
 | `KAMUBASE_SITE_ACCENT` | Accent colour, exactly `#rrggbb`. Default `#1f3a5f`. Text on it is white or near black, whichever reads better. Served as CSS variables in `/theme.css`. |
 | `KAMUBASE_SITE_LOGO_URL` | Optional logo, an `https:` URL; its origin is added to `img-src`. |
 
-A bad value stops the boot. (Before the library had site settings these were
-`KAMULMS_NAME`, `KAMULMS_LANG`, `KAMULMS_ACCENT` and `KAMULMS_LOGO_URL`; those
-names are no longer read.)
+A bad value stops the boot.
 
 ## kamucommerce integration
 

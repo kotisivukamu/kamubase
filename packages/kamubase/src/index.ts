@@ -36,17 +36,15 @@ import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
 import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellUser } from "./layout.ts";
 import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
-import { migrateToRolesV2 } from "./migrate.ts";
 import { clientKey, createLimitStore, LIBRARY_LIMITS, type LimitResult, type LimitRule, networkKey, normalizeKey } from "./ratelimit.ts";
 import type { User } from "./pools.ts";
 import { createRoleStore, ensureRoleTables, type RoleDefinition, type Roles, type RoleStore, validateRoles } from "./roles.ts";
-import { dropLegacySecretsTable, type Secrets, secretsFromEnv } from "./secrets.ts";
+import { type Secrets, secretsFromEnv } from "./secrets.ts";
 import { loadSite, type Site, type SiteLang, themeCss } from "./site.ts";
 import { createLocalStorage, createS3Storage, type Storage } from "./storage.ts";
 import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
 import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
 import { createUi, type Ui } from "./ui.ts";
-import { LEGACY_USER_OAUTH_TABLES } from "./agentauth.ts";
 import { addLibraryTools } from "./agenttools.ts";
 import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
@@ -177,11 +175,6 @@ export interface CreateAppOptions {
   auth?: AuthOptions | ((helpers: AuthHelpers) => AuthOptions);
   /** The app's roles (moderator, teacher, editor). Superadmins grant only these, in the control plane. */
   roles?: RoleDefinition[];
-  /**
-   * The role the admins of the earlier staff pool become, once per
-   * instance (kamutalk `moderator`). See AGENTS.md, "Existing instances".
-   */
-  adminRole?: string;
   /** Replaces the send-API/log mailer; tests use it to capture messages. Returning nothing counts as logged. */
   sendEmail?: SendEmailOverride;
   /** Reaches the platform's mail API (sends, events). Default the global fetch; tests stub it. */
@@ -416,27 +409,18 @@ const SITE_SETTINGS: [keyof Site, string][] = [
 ];
 
 export async function createApp(options: CreateAppOptions = {}): Promise<App> {
-  for (const gone of ["ownerRole", "legacyStaffRoles"] as const) {
-    if (gone in options) {
-      throw new Error(`createApp: ${gone} is gone. Day-to-day roles are user roles (createApp({ roles }), app.requireRole); superadmins use the control plane at /_/. See AGENTS.md.`);
-    }
-  }
   const userPool = options.users !== false;
   const inviteOnly = options.users === "invite-only";
   if (!userPool && options.auth) throw new Error("createApp: `auth` configures the user pool, and `users: false` turns it off. Pass one of them.");
   if (!userPool && options.roles?.length) throw new Error("createApp: roles belong to user accounts; `users: false` has none.");
   const roleDefs = options.roles ?? [];
   validateRoles(roleDefs);
-  if (options.adminRole && !roleDefs.some((r) => r.name === options.adminRole)) throw new Error(`createApp: adminRole ${options.adminRole} is not one of the roles`);
   const env = options.env ?? readEnv();
   const config = options.config ?? loadConfig(env);
   const loaded = loadSite(env, config.baseUrl, options.site);
   const site: Site = loaded.intro ? loaded : { ...loaded, intro: options.defaultIntro?.[loaded.lang] ?? "" };
   // Only when Litestream really runs (its socket is set by the entrypoint): with nobody else checkpointing, the WAL would grow forever.
   const db = openDatabase(config.dataDir, { replicated: Boolean(config.backup?.socket) });
-  dropLegacySecretsTable(db);
-  // The trail of the platform's admin API (/_admin), gone with the API.
-  db.exec("DROP TABLE IF EXISTS _kamubase_admin_audit");
   const secrets = secretsFromEnv(env);
   const mailer = createMailer(
     { ...config, emailFromName: config.emailFromName || site.name },
@@ -575,17 +559,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       `CREATE TABLE IF NOT EXISTS _kamubase_user_state (
          user_id TEXT PRIMARY KEY REFERENCES user(id) ON DELETE CASCADE,
          last_sign_in_at TEXT,
-         disabled_at TEXT
+         disabled_at TEXT,
+         -- When the person accepted the terms, and which (the site's terms URL, or the library's default).
+         terms_accepted_at TEXT,
+         terms_version TEXT
        )`,
     );
-    // When the address was proven: written by the user pool's agents, which are gone (agents are superadmins'). Kept, unused.
-    if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'verified_at'").get())) {
-      db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN verified_at TEXT");
-    }
-    // When the person accepted the terms, and which (the site's terms URL, or the library's default).
-    if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'terms_accepted_at'").get())) {
-      db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN terms_accepted_at TEXT; ALTER TABLE _kamubase_user_state ADD COLUMN terms_version TEXT");
-    }
   }
   // The terms a person accepts on the door after their first sign-in; new terms (another URL) ask again.
   const termsVersion = site.termsUrl ?? "kamubase-default-1";
@@ -616,14 +595,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // ---------- Superadmins: the control plane ----------
 
-  // After the app's migrations (kamutalk's 003 still turns old moderators into grants) and before the pool starts.
-  migrateToRolesV2(db, { adminRole: options.adminRole, userPool });
   const audit = createAudit(db);
   const mailServers = createMailServers(db);
   const superadmins = await createSuperadminPool({ db, baseUrl: config.baseUrl, secret, site, sendEmail, audit, ipHeader: CLIENT_IP_HEADER });
   superadmins.syncPlatform(config.ownerEmails ?? []);
-  // The pools' tables (the agents' OAuth tables are the superadmin pool's), and what the user pool's agents left in older databases.
-  const hiddenTables = new Set([...(userPool ? Object.keys(getSchema(authOptions)) : []), ...Object.keys(getSchema(superadmins.options)), ...LEGACY_USER_OAUTH_TABLES]);
+  // The pools' tables (the agents' OAuth tables are the superadmin pool's).
+  const hiddenTables = new Set([...(userPool ? Object.keys(getSchema(authOptions)) : []), ...Object.keys(getSchema(superadmins.options))]);
 
   // ---------- Rate limits ----------
 

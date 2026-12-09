@@ -97,9 +97,7 @@ platform" and "Publishing from a customer repo" are that contract.
 - Tables whose name starts with `_` (the library's: the whole superadmin
   pool `_kamubase_superadmin*`, roles, audit, usage), `sqlite_*`, and the
   user pool's Better Auth tables (`user`, `session`, `account`,
-  `verification` and any a Better Auth plugin adds; the user pool's old
-  `oauth*` tables of databases made before agents moved to the superadmin
-  pool, too) are hidden from the
+  `verification` and any a Better Auth plugin adds) are hidden from the
   control plane's table browser and unreadable from its SQL box. Keep it
   that way: they hold password hashes and session tokens.
 - **Secrets come from the platform as env `KB_SECRET_<NAME>`, never from
@@ -173,10 +171,6 @@ instance writes a secret, and no value is ever on the volume.
 - The control plane shows the names (Settings, `/_/api/describe`) and the
   env variable each comes from, never a value; kamunews' sending page shows
   whether each of its secrets is set.
-- Instances from before kept the secrets in plaintext in the table
-  `_kamubase_secrets`. Every boot drops it if it exists (with
-  `secure_delete` on and the WAL truncated, so no value lingers in free
-  pages), and the old admin API's trail `_kamubase_admin_audit` with it.
 - Locally and in tests: export the variable (`KB_SECRET_SMTP_PASSWORD=test
   pnpm dev`, as the other settings are given) or pass it in
   `createApp({ env })`. A made-up value, never a real one.
@@ -194,12 +188,7 @@ instance writes a secret, and no value is ever on the volume.
 - The platform's own secrets go the same way: `KB_SECRET_KAMUBASE_MAIL_TOKEN`,
   and with a bucket `KB_SECRET_AWS_ACCESS_KEY_ID` and
   `KB_SECRET_AWS_SECRET_ACCESS_KEY`.
-- No longer read, so the platform need not set them:
-  `KAMUBASE_ADMIN_PUBLIC_KEY` (the admin token key) and
-  `KAMUBASE_ADMIN_DATA_ACCESS`. The `/_admin` routes (`/status`,
-  `/secrets`, `/tables`, `/users`, `/superadmins`) are gone and answer 404;
-  the platform mints no admin tokens for instances any more.
-  `KAMUBASE_INSTANCE_ID` stays (shown in the control plane).
+- `KAMUBASE_INSTANCE_ID` (plain env) is shown in the control plane.
 
 ## Superadmins and users (two account pools)
 
@@ -239,7 +228,6 @@ session alone does not act in the app. An app without users passes
 ```ts
 const app = await createApp({
   roles: [{ name: "moderator", label: { fi: "Moderaattori", en: "Moderator" }, crossSite: true }],
-  adminRole: "moderator", // where the earlier staff admins go (see Existing instances)
 });
 const requireModerator = (c: Context) => app.requireRole(c, "moderator");
 
@@ -410,34 +398,6 @@ codes; the library decides when a session counts.
   is not in the file) and drops the passed marks with the sessions and
   the plugin's pending challenges (verification rows).
 
-**Existing instances (from the staff pool of owners and admins):** at boot,
-once per instance (`_kamubase_meta` key `roles_v2`), after the app's
-migrations and before the superadmin pool starts (`src/migrate.ts`), in one
-transaction:
-1. `_kamubase_staff_audit` becomes `_kamubase_audit` (rows kept, a `pool`
-   column added). The staff pool's auth tables are renamed to the
-   superadmin ones; every staff session and pending link is deleted, so
-   everyone signs in once more (and the cookie name changed anyway).
-2. Staff `owner`s become superadmins (source kept: `env`, or `invite` for
-   ones promoted in the app).
-3. Staff `admin`s become users holding the app's `adminRole` (kamutalk
-   `moderator`, kamulms `teacher`, kamunews `editor`), but only where the
-   address is proven: one who signed in to the staff area (joined) or has a
-   verified user account gets the role on that account (a verified account
-   is created for a joined admin without one). One whose only user account
-   is unverified, or who never signed in, gets a role invite instead (an
-   unclaimed staff invite older than 14 days is dropped). Without a user
-   pool or an `adminRole`, admins are dropped. Their accounts in the old
-   staff pool are deleted. Each is audited `role.migrated` (granted,
-   invited or dropped), plus one `roles.migrated` summary.
-4. Role grants held by unverified accounts are deleted; the one-time role
-   codes table `_kamubase_invites` is dropped.
-5. User sessions are not touched. Running again does nothing.
-
-An instance from before the staff pool (single pool) goes through the same
-steps: its legacy grants (kamutalk's `moderator` from migration 003) are
-already user roles and stay where the account is verified.
-
 ## The control plane (`/_/`)
 
 **The panel is for looking and operating; code is where things are
@@ -524,7 +484,7 @@ address, and `/admin` stays the role-holders' area on the regular side.
   cleared (password hashes stay; secrets are env, never in the database),
   and the agents' access and refresh tokens and client assertions
   (`_kamubase_superadmin_oauth_access_token`, `..._refresh_token`,
-  `..._client_assertion`, and the user pool's old `oauth*` ones) deleted
+  `..._client_assertion`) deleted
   and client secrets cleared; approvals and registered agents stay, so
   after a restore every agent signs in once more.
   A POST from the page's form (`POST /_/backup/snapshot`, so another site
@@ -807,7 +767,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   mounted at the first request (or `listen()`), so a route for the same path
   added after the app was made wins (`/`, `/sign-in`, `/site.css`,
   `/favicon.ico`, `/icon.svg`, `/apple-touch-icon.png`). The library's own
-  paths (`/auth/*`, `/auth-password/*`, `/profile*`, `/auth-account*`, `/admin` (the
+  paths (`/auth/*`, `/auth-password/*`, `/profile*`, `/admin` (the
   role-holders' home), `/_` and `/_/*` (the control plane), `/_kamubase/*`,
   `/_files/*`, `/_cron/*`, `/mcp`, `/mcp/*`, `/.well-known/oauth-*`, `/.well-known/kamubase`, `/healthz`) are not replaceable. An app's admin
   pages go under `/admin/` (`/admin/comments`, `/admin/campaigns`).
@@ -843,11 +803,10 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 - **Usage figures**: `app.addUsage({ label, perDay(fromDay) })`, one column
   on the control plane's usage page.
 - **The person's own page and account deletion** (user pool only):
-  `/profile` (the old `/auth-account` redirects there) shows the signed-in
+  `/profile` shows the signed-in
   audience member their name (editable) and address and a folded delete
   section (no agents: those are superadmins', see "Agents (MCP)"); the address typed again
-  confirms (`POST /profile/delete`, form or JSON; `/auth-account/delete`
-  still works). The
+  confirms (`POST /profile/delete`, form or JSON). The
   library deletes the sessions, accounts, role grants and the `user` row in
   one transaction, after the apps' `app.onUserDelete((user, db) => ..., note)`
   hooks; rows referencing `user(id)` `ON DELETE CASCADE` go with it. `note`
@@ -1071,9 +1030,7 @@ superadmin pool: `_kamubase_superadmin_oauth_client`, `..._oauth_access_token`,
 `..._oauth_client_resource`, `..._oauth_client_assertion`, and the
 library's `_kamubase_superadmin_agent_grants` (per superadmin and agent:
 approved at, for the 90 days, and last used, written at most once a
-minute; `ON DELETE CASCADE` from the superadmin user). Databases made
-before this keep the user pool's old `oauth*` tables and
-`_kamubase_agent_grants`: unused, hidden, never dropped. Tests:
+minute; `ON DELETE CASCADE` from the superadmin user). Tests:
 `test/mcp.test.ts` (one test per threat), the kamutalk tools in
 `test/kamutalk-mcp.test.ts`, the browser flow in `test/e2e/frontdoor.e2e.ts`.
 

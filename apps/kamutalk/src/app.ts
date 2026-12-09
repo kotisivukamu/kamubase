@@ -82,7 +82,7 @@ export async function createTalk(options: TalkOptions = {}): Promise<Talk> {
     // trusted sites, so the widget moderates in place there: approving,
     // hiding and deleting comments is the most a stolen moderator session
     // on that site can do. Commenters sign up with email and password (the
-    // default) or a link. Admins of the earlier staff pool become moderators.
+    // default) or a link.
     roles: [
       {
         name: "moderator",
@@ -91,7 +91,6 @@ export async function createTalk(options: TalkOptions = {}): Promise<Talk> {
         crossSite: true,
       },
     ],
-    adminRole: "moderator",
     appType: "talk",
     agentInstructions:
       "This is a comment section for a website. You moderate as the superadmin: approve, hide and delete comments, and reply under the superadmin's own account on the site (the one with the same address). Before deleting, prefer hiding when unsure: a hidden comment can be approved again.",
@@ -211,8 +210,6 @@ export async function createTalk(options: TalkOptions = {}): Promise<Talk> {
   });
   // A commenter deleting their account takes their comments (and the replies to them) along: ON DELETE CASCADE.
   app.onUserDelete(() => {}, t.deleteNote);
-  // The old address of the queue.
-  routes.get("/moderator", (c) => c.redirect("/admin/comments", 301));
 
   // ---------- The moderators' "comments are waiting" mail ----------
   //

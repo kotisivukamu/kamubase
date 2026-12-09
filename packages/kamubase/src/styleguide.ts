@@ -358,7 +358,7 @@ ${specimen(
   html`<div class="kb-stack">${ui.breadcrumbs([{ label: "Courses", href: "#navigation" }, { label: "Leivonnan perusteet", href: "#navigation" }, { label: "Lesson 3" }])}
 <div class="kb-row">${PEOPLE.slice(0, 8).map((p) => ui.avatar({ name: p.name }))}${ui.avatar({ name: "Aino Virtanen", size: "sm" })}${ui.avatar({ name: "Aino Virtanen", size: "lg" })}</div></div>`,
   `
-app.ui.breadcrumbs([{ label: "Courses", href: "/teacher" }, { label: course.title }])
+app.ui.breadcrumbs([{ label: "Courses", href: "/admin/courses" }, { label: course.title }])
 app.ui.avatar({ name: user.name, size: "sm" })`,
 )}
 

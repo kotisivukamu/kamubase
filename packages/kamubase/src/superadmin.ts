@@ -59,12 +59,12 @@ export const SECOND_FACTOR_TABLE = "_kamubase_superadmin_second_factor";
 const CODE_REUSE_MS = 90_000;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
-export type MemberSource = "env" | "invite" | "migrated";
+export type MemberSource = "env" | "invite";
 export type MemberStatus = "joined" | "invited" | "expired";
 
 export interface SuperadminMember {
   email: string;
-  /** `env`: named by the platform in KAMUBASE_OWNER_EMAILS; `invite`: added by a superadmin; `migrated`: an owner of the earlier staff pool. */
+  /** `env`: named by the platform in KAMUBASE_OWNER_EMAILS; `invite`: added by a superadmin. */
   source: MemberSource;
   invitedBy: string | null;
   invitedAt: string;
@@ -202,11 +202,11 @@ export interface SuperadminPoolOptions {
   ipHeader: string;
 }
 
-export function ensureSuperadminTable(db: DatabaseSync): void {
+function ensureSuperadminTable(db: DatabaseSync): void {
   db.exec(
     `CREATE TABLE IF NOT EXISTS ${SUPERADMINS_TABLE} (
        email TEXT PRIMARY KEY,
-       source TEXT NOT NULL CHECK (source IN ('env', 'invite', 'migrated')),
+       source TEXT NOT NULL CHECK (source IN ('env', 'invite')),
        invited_by TEXT,
        invited_at TEXT NOT NULL DEFAULT (${NOW}),
        joined_at TEXT

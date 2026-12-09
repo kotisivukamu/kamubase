@@ -1578,11 +1578,10 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       try {
         const has = (table: string) => copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
         // Agents' tokens too (stored hashed, but live): a restored copy makes every agent connect again.
-        // (The user pool's old agent tables too, in databases made before agents moved to the superadmin pool.)
-        for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, AGENT_TABLES.accessToken, AGENT_TABLES.refreshToken, AGENT_TABLES.clientAssertion, "oauthAccessToken", "oauthRefreshToken", "oauthClientAssertion"]) {
+        for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, AGENT_TABLES.accessToken, AGENT_TABLES.refreshToken, AGENT_TABLES.clientAssertion]) {
           if (has(table)) copy.exec(`DELETE FROM "${table}"`);
         }
-        for (const table of [AGENT_TABLES.client, "oauthClient"]) if (has(table)) copy.exec(`UPDATE "${table}" SET "clientSecret" = NULL`);
+        if (has(AGENT_TABLES.client)) copy.exec(`UPDATE "${AGENT_TABLES.client}" SET "clientSecret" = NULL`);
         for (const table of ["account", SUPERADMIN_TABLES.account]) {
           if (!has(table)) continue;
           const columns = new Set((copy.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name));

@@ -41,7 +41,7 @@ export interface Audit {
   actions(): string[];
 }
 
-export function ensureAuditTable(db: DatabaseSync): void {
+function ensureAuditTable(db: DatabaseSync): void {
   db.exec(
     `CREATE TABLE IF NOT EXISTS ${AUDIT_TABLE} (
        id INTEGER PRIMARY KEY,
@@ -50,13 +50,11 @@ export function ensureAuditTable(db: DatabaseSync): void {
        actor TEXT NOT NULL,
        action TEXT NOT NULL,
        target TEXT,
-       detail TEXT
+       detail TEXT,
+       via TEXT
      );
      CREATE INDEX IF NOT EXISTS ${AUDIT_TABLE}_at ON ${AUDIT_TABLE} (at);`,
   );
-  // Added with the MCP endpoint: what a person did through an agent says so.
-  const columns = (db.prepare(`SELECT name FROM pragma_table_info('${AUDIT_TABLE}')`).all() as { name: string }[]).map((r) => r.name);
-  if (!columns.includes("via")) db.exec(`ALTER TABLE ${AUDIT_TABLE} ADD COLUMN via TEXT`);
 }
 
 export function createAudit(db: DatabaseSync): Audit {
