@@ -1,6 +1,6 @@
----
-"@kamubase/core": minor
----
+# @kamubase/core
+
+## 0.3.0
 
 ### Breaking
 
@@ -9,8 +9,13 @@
 - `app.ui` keeps its API but writes Basecoat's markup: `.btn` with `data-variant` and `data-size`, `.field`, `.input`, `.select`, `.textarea`, `.card` with `header`/`section`/`footer`, `.table`, `.badge`, `.alert`, `.empty`, `.avatar`, `.breadcrumb`, `.dropdown-menu` (a menu is Basecoat's, no longer `<details class="kb-menu">`), `dialog.dialog` with `closedby="any"` and a `<form method="dialog">` close button, `.skeleton`, `.progress`. Classes such as `kb-btn`, `kb-btn-primary`, `kb-card`, `kb-field`, `kb-input`, `kb-label`, `kb-alert`, `kb-badge`, `kb-tone-*`, `kb-menu`, `kb-dialog`, and the layout helpers `kb-stack`, `kb-row`, `kb-cluster`, `kb-spread`, `kb-grid`, `kb-muted`, `kb-mono`, `kb-hint`, `kb-form`, `kb-sr-only` are gone: use Basecoat's classes and Tailwind utilities (`flex flex-col gap-4`, `text-muted-foreground`, `font-mono`, `sr-only`). The confirm question (`data-kb-confirm`) is Basecoat's alert dialog (`role="alertdialog"`). In-page tabs are Basecoat's `.tabs`; toasts carry `data-tone`.
 - Icons are Lucide's (ISC), inline SVG with 2px strokes; the names are unchanged, plus `loader`.
 - Of two blueprints' default front pages (`app.pages.get("/")`), the first mounted answers and the others' never do, instead of stopping the start: the courses and the newsletter mount together.
+- Comments, courses and newsletter are no longer npm packages but blueprints: code copied into a customer repo (`src/<name>/`, `migrations/<name>/`, `public/<name>/`) and the repo's own from then on. A repo depends on `@kamubase/core` alone; `kamubase.json` records the blueprints it was made from. All repo templates (`talk.json`, `lms.json`, `news.json`, `base.json`) are attached to the core release.
+- `createApp({ blueprints })` mounts blueprints made with `defineBlueprint({ name, migrations, roles, agentInstructions, install })` on one app; two that take the same route, role, tool area, tool, scheduled job, rate limit, export or table stop the start with an error naming both.
+- The migration ledger records each file as `<folder>/<file>` (`comments/001_comments.sql`, `app/001_notes.sql`): the same file name may appear in two folders, two folders of one name are refused, and a database made by an earlier version (bare names) stops the boot. An app's own migrations go in `migrations/app/`.
 
 ### New
 
 - Generated customer repos get Tailwind 4.3.5 (`tailwindcss`, `@tailwindcss/cli`, exact), Basecoat in `src/ui/basecoat/` and `src/ui/site.css` (Tailwind's theme and utilities, Basecoat's tokens and a shadcn/ui theme block), built by `pnpm build` into `public/site.css` (git-ignored), which styles the core's pages and the repo's own. `pnpm test` builds first; the publish build runs `build` before `test`.
 - Leaving a page whose save bar shows unsaved changes asks first.
+- `app.blueprint(bp)` returns a mounted blueprint's API; `app.onListen(fn)` and `app.onClose(fn)` replace wrapping `listen` and `close`.
+- `magicLink` is exported, so an app can word its own sign-in link mail without a Better Auth dependency of its own; `createApp({ auth })` callbacks also get the `site`.

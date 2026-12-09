@@ -1,6 +1,6 @@
 {
   "name": "@kamubase/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "type": "module",
   "description": "A small Node + TypeScript backend library: SQLite with migrations, accounts and roles, an admin panel, mail, files, scheduled jobs and an MCP endpoint for agents.",
