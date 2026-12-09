@@ -1,14 +1,16 @@
-// Every string the backend itself writes to people. Finnish is the default;
-// KAMUBASE_SITE_LANG=en switches to English. Plain and dry, no exclamation marks.
+// Every string the backend itself writes to people (mail), in Finnish and
+// English. Each mail picks its recipient's language (see README.md,
+// "Languages"). Plain and dry, no exclamation marks.
+import type { Dictionary } from "@kamubase/core";
 
-export type Lang = "fi" | "en";
+/** The languages the courses have texts in (the blueprint's `langs`). */
+export const LANGS = ["fi", "en"] as const;
+export type Lang = (typeof LANGS)[number];
 
 export interface Texts {
   magicLink(url: string): { subject: string; text: string };
   courseReady(title: string, url: string): { subject: string; text: string };
   invited(title: string, url: string): { subject: string; text: string };
-  teacherPlace: string;
-  teacherPlaceText: string;
 }
 
 const fi: Texts = {
@@ -18,8 +20,6 @@ const fi: Texts = {
       `Sinut on lisätty kurssille ${title}.\n\n${url}\n\n` +
       "Kirjaudu sivulla tällä sähköpostiosoitteella. Saat kirjautumislinkin sähköpostiisi; salasanaa ei tarvita.\n",
   }),
-  teacherPlace: "Kurssien hallinta",
-  teacherPlaceText: "Kurssit, oppitunnit, videot ja osallistujat.",
   magicLink: (url) => ({
     subject: "Kirjautumislinkki",
     text: `Kirjaudu kursseille tästä linkistä:\n\n${url}\n\nLinkki on voimassa rajoitetun ajan ja toimii kerran.\n`,
@@ -39,8 +39,6 @@ const en: Texts = {
       `You have been added to the course ${title}.\n\n${url}\n\n` +
       "Sign in on that page with this email address. A sign-in link is sent to it; no password is needed.\n",
   }),
-  teacherPlace: "Course management",
-  teacherPlaceText: "Courses, lessons, videos and enrolments.",
   magicLink: (url) => ({
     subject: "Sign-in link",
     text: `Sign in to the courses with this link:\n\n${url}\n\nThe link is valid for a limited time and works once.\n`,
@@ -53,6 +51,9 @@ const en: Texts = {
   }),
 };
 
-export function texts(lang: Lang): Texts {
-  return lang === "en" ? en : fi;
+const TEXTS = { fi, en } satisfies Dictionary<Texts, Lang>;
+
+/** The texts in a language; one the courses lack (none can reach here: `langs` stops the start) reads Finnish. */
+export function texts(lang: string): Texts {
+  return lang === "en" ? TEXTS.en : TEXTS.fi;
 }

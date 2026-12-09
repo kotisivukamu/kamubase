@@ -93,13 +93,14 @@ export const COURSES_SITE_NAME = "Kurssit";
  * students sign in by emailed link only, worded for courses. The link
  * proves the address, and a purchase is matched to a student by that address.
  */
-export const coursesSignIn = ({ sendEmail, site }: AuthHelpers): AuthOptions => ({
+export const coursesSignIn = ({ sendEmail, lang }: AuthHelpers): AuthOptions => ({
   emailAndPassword: { enabled: false },
   plugins: [
     magicLink({
       storeToken: "hashed",
       sendMagicLink: async ({ email, url }) => {
-        await sendEmail({ to: email, ...texts(site.lang === "en" ? "en" : "fi").magicLink(url) });
+        // In the language of the page the link was asked on.
+        await sendEmail({ to: email, ...texts(lang()).magicLink(url) });
       },
     }),
   ],
@@ -306,10 +307,8 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
   const filesPerLesson = options.files?.perLesson ?? DEFAULT_FILES_PER_LESSON;
   if (!Number.isSafeInteger(fileMaxBytes) || fileMaxBytes < 1) throw new Error("files.maxBytes must be a positive whole number of bytes");
   if (!Number.isSafeInteger(filesPerLesson) || filesPerLesson < 0) throw new Error("files.perLesson must be a whole number");
-  if (app.site.lang !== "fi" && app.site.lang !== "en") {
-    throw new Error(`KAMUBASE_SITE_LANG must be fi or en for the courses, not ${app.site.lang}`);
-  }
-  const copy = texts(app.site.lang);
+  // Mail that is not asked for on a page (an invite, a bought course) goes in the recipient's saved language.
+  const mailTexts = (email: string) => texts(app.userLang(email));
   const { db, routes, storage } = app;
   let closed = false;
 
@@ -486,17 +485,17 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
   routes.get("/lessons/:id/player", async (c) => {
     const viewer = await viewerOf(c);
     const id = Number(c.req.param("id"));
-    if (!Number.isSafeInteger(id) || id <= 0) return playerPage(c, app.site, { status: 404 });
+    if (!Number.isSafeInteger(id) || id <= 0) return playerPage(c, app.lang(c), { status: 404 });
     let found: ReturnType<typeof lessonFor>;
     try {
       found = lessonFor(viewer, id);
     } catch {
-      return playerPage(c, app.site, { status: 404 });
+      return playerPage(c, app.lang(c), { status: 404 });
     }
-    if (found.reason) return playerPage(c, app.site, { status: found.reason === "sign_in" ? 401 : 403 });
+    if (found.reason) return playerPage(c, app.lang(c), { status: found.reason === "sign_in" ? 401 : 403 });
     const embed = embedOf(found.lesson);
-    if (!embed) return playerPage(c, app.site, { status: 404 });
-    return playerPage(c, app.site, { status: 200, embed, title: found.lesson.title });
+    if (!embed) return playerPage(c, app.lang(c), { status: 404 });
+    return playerPage(c, app.lang(c), { status: 200, embed, title: found.lesson.title });
   });
 
   routes.post("/api/lessons/:id/complete", async (c) => {
@@ -982,7 +981,7 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
     if (changed) app.audit(by, "enrollment.invite", course.slug, email);
     let notified = false;
     if (notify && changed && row.notified_at === null && inviteRecipientLimit.check(c, email).ok) {
-      await app.sendEmail({ to: email, ...copy.invited(course.title, `${app.config.baseUrl.replace(/\/+$/, "")}/courses/${course.slug}`) });
+      await app.sendEmail({ to: email, ...mailTexts(email).invited(course.title, `${app.config.baseUrl.replace(/\/+$/, "")}/courses/${course.slug}`) });
       db.prepare("UPDATE enrollments SET notified_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?").run(row.id);
       notified = true;
     }
@@ -1024,7 +1023,7 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
     commerce,
     fetch: options.fetch ?? fetch,
     sendEmail: app.sendEmail,
-    texts: copy,
+    textsFor: mailTexts,
     baseUrl: app.config.baseUrl.replace(/\/+$/, ""),
     isClosed: () => closed,
   });
@@ -1057,7 +1056,6 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
   // ---------- Agents (/mcp, superadmins only) ----------
 
   addLmsTools(app, {
-    copy,
     coursesWithCounts,
     courseById,
     lessonById,
@@ -1092,7 +1090,6 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
 
   // The teachers' pages in the admin shell, and the students' certificate.
   addTeacherPages(app, {
-    copy,
     requireTeacher,
     coursesWithCounts,
     courseById,
@@ -1116,7 +1113,7 @@ export async function installCourses(app: App, options: CoursesOptions = {}): Pr
     deleteFile,
     limits: { fileMaxBytes, filesPerLesson },
   });
-  addCertificate(app, { copy, courseBySlug: (user: User, slug: string) => courseBySlug({ user, teacher: false }, slug), courseLock, completedIn, lessonsOf });
+  addCertificate(app, { courseBySlug: (user: User, slug: string) => courseBySlug({ user, teacher: false }, slug), courseLock, completedIn, lessonsOf });
 
   // Last, so the shell's catch-all never shadows an API route.
   await addPages(app);

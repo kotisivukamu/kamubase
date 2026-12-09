@@ -84,7 +84,8 @@ after(async () => {
 /** A browser context that records console errors, page errors and CSP violations. */
 async function newContext(options: Parameters<Browser["newContext"]>[0] = {}): Promise<BrowserContext> {
   // The stand-in YouTube has a throwaway certificate (see before()).
-  const context = await browser.newContext({ baseURL: base, ignoreHTTPSErrors: true, ...options });
+  // Finnish pages: Chromium's own Accept-Language (en-US) would pick English, which the switch test below covers.
+  const context = await browser.newContext({ baseURL: base, ignoreHTTPSErrors: true, locale: "fi-FI", ...options });
   await context.exposeFunction("__cspViolation", (text: string) => problems.push(`CSP: ${text}`));
   await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
@@ -538,6 +539,17 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
     assert.ok(over <= 0, `horizontal overflow ${over}px on ${path}`);
   }
   await phoneTeacher.close();
+
+  // The header's language switch: a plain form post that brings the student back to the same page in English, and back.
+  const here = new URL(sp.url()).pathname;
+  await sp.getByRole("banner").getByRole("button", { name: "English" }).click();
+  await sp.getByRole("banner").getByRole("button", { name: "Sign out" }).waitFor();
+  assert.equal(new URL(sp.url()).pathname, here);
+  assert.equal(await sp.evaluate(() => document.documentElement.lang), "en");
+  await shoot(sp, "student-english");
+  await sp.getByRole("banner").getByRole("button", { name: "Suomi" }).click();
+  await sp.getByRole("banner").getByRole("button", { name: "Kirjaudu ulos" }).waitFor();
+  assert.equal(await sp.evaluate(() => document.documentElement.lang), "fi");
 
   // Sign out from the header.
   await sp.getByRole("button", { name: "Kirjaudu ulos" }).click();

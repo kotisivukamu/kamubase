@@ -209,13 +209,85 @@ test("sign-in is by magic link only, with the Finnish email; password sign-up is
   app.close();
 });
 
-test("KAMUBASE_SITE_LANG=en sends English email; a bad value stops the boot", async () => {
+test("KAMUBASE_SITE_LANG=en makes English the default; an instance speaking Swedish stops at the start", async () => {
   const ctx = await setup({ env: { KAMUBASE_SITE_LANG: "en" } });
   await ctx.signIn("en@example.com");
   assert.equal(ctx.mail.at(-1)!.subject, "Sign-in link");
   assert.match(ctx.mail.at(-1)!.text, /valid for a limited time and works once/);
   ctx.app.close();
-  await assert.rejects(setup({ env: { KAMUBASE_SITE_LANG: "sv" } }), /blueprint courses: KAMUBASE_SITE_LANG must be fi or en for the courses/);
+  await assert.rejects(setup({ env: { KAMUBASE_SITE_LANGS: "fi,en,sv" } }), /blueprint courses has no texts in sv \(it has fi, en\)/);
+  await assert.rejects(setup({ env: { KAMUBASE_SITE_LANG: "sv" } }), /blueprint courses has no texts in sv/);
+});
+
+// ---------- Languages ----------
+
+test("languages: the sign-in mail goes in the page's language; the shell, /api/site and the teachers' pages follow the request", async () => {
+  const ctx = await setup();
+  const { call, mail, app } = ctx;
+  const EN = { "accept-language": "en-GB,en;q=0.9" };
+  const html = { accept: "text/html" };
+
+  // Asked for on an English page (the browser's language): an English link.
+  assert.equal((await call("/auth/sign-in/magic-link", "POST", { email: "eva@example.com", callbackURL: "/" }, "", EN)).res.status, 200);
+  assert.equal(mail.at(-1)!.subject, "Sign-in link");
+  // The switch's cookie wins over the browser's language.
+  assert.equal((await call("/auth/sign-in/magic-link", "POST", { email: "eva@example.com", callbackURL: "/" }, "__Host-kb_lang=fi", EN)).res.status, 200);
+  assert.equal(mail.at(-1)!.subject, "Kirjautumislinkki");
+
+  // The students' shell and /api/site: the request's language, every language in `langs`.
+  assert.match(await (await call("/", "GET", undefined, "", { ...html, ...EN })).res.text(), /<html lang="en">/);
+  assert.match(await (await call("/courses/x", "GET", undefined, "__Host-kb_lang=fi", { ...html, ...EN })).res.text(), /<html lang="fi">/);
+  assert.match(await (await call("/", "GET", undefined, "", html)).res.text(), /<html lang="fi">/);
+  assert.deepEqual((await call("/api/site", "GET", undefined, "", EN)).data, { name: "Kurssit", lang: "en", langs: ["fi", "en"], logo_url: null });
+  assert.equal((await call("/api/site", "GET", undefined, "__Host-kb_lang=en")).data.lang, "en");
+  assert.equal((await call("/api/site")).data.lang, "fi");
+
+  // The teachers' pages: the teacher's saved language (made on a Finnish page), or the switch's choice.
+  const ope = await ctx.teacher();
+  const fi = await (await call("/admin/courses", "GET", undefined, ope, html)).res.text();
+  assert.match(fi, /<html lang="fi"/);
+  assert.match(fi, /Uusi kurssi/);
+  const en = await (await call("/admin/courses", "GET", undefined, `${ope}; __Host-kb_lang=en`, html)).res.text();
+  assert.match(en, /<html lang="en"/);
+  assert.match(en, /New course/);
+  assert.doesNotMatch(en, /Uusi kurssi/);
+  const course = await call("/api/teacher/courses", "POST", { slug: "leivonta", title: "Leivonta", published: true }, ope);
+  const id = course.data.course.id as number;
+  await call(`/api/teacher/courses/${id}/lessons`, "POST", { title: "Esittely" }, ope);
+  const lessonsEn = await (await call(`/admin/courses/${id}/lessons`, "GET", undefined, `${ope}; __Host-kb_lang=en`, html)).res.text();
+  assert.match(lessonsEn, /Add a lesson/);
+
+  // The certificate page (not earned yet) and the admin home's place, in either language.
+  const certEn = await (await call("/courses/leivonta/certificate", "GET", undefined, `${ope}; __Host-kb_lang=en`, html)).res.text();
+  assert.match(certEn, /The certificate is not ready yet/);
+  const certFi = await (await call("/courses/leivonta/certificate", "GET", undefined, ope, html)).res.text();
+  assert.match(certFi, /<html lang="fi"/);
+  assert.match(certFi, /Todistus ei ole vielä valmis/);
+  const homeEn = await (await call("/admin", "GET", undefined, `${ope}; __Host-kb_lang=en`, html)).res.text();
+  assert.match(homeEn, /Courses, lessons/);
+  app.close();
+});
+
+test("languages: an invite goes in the student's saved language, else the default", async () => {
+  const ctx = await setup();
+  const { call, mail, app } = ctx;
+  const ope = await ctx.teacher();
+  const course = await call("/api/teacher/courses", "POST", { slug: "kutsu", title: "Kutsukurssi", published: true, sku: null }, ope);
+  const id = course.data.course.id as number;
+
+  // Eva made her account on an English page: her saved language is English.
+  assert.equal((await call("/auth/sign-in/magic-link", "POST", { email: "eva@example.com", callbackURL: "/" }, "", { "accept-language": "en" })).res.status, 200);
+  const url = new URL(ctx.linkIn(mail.at(-1)!));
+  assert.equal((await call(url.pathname + url.search, "GET", undefined, "", { "accept-language": "en" })).res.status, 302);
+
+  // The (Finnish) teacher invites her and an address with no account.
+  for (const email of ["eva@example.com", "uusi@example.fi"]) {
+    const res = await call(`/api/teacher/courses/${id}/enrollments`, "POST", { email, notify: true }, ope);
+    assert.equal(res.res.status, 201, JSON.stringify(res.data));
+  }
+  assert.equal(mail.find((m) => m.to === "eva@example.com" && /course/.test(m.subject))?.subject, "You have been added to a course: Kutsukurssi");
+  assert.equal(mail.find((m) => m.to === "uusi@example.fi")?.subject, "Sinut on lisätty kurssille: Kutsukurssi");
+  app.close();
 });
 
 // ---------- Visibility and gates ----------
@@ -1034,7 +1106,7 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
   assert.match(css, /--primary: #F0c020;/);
   assert.match(css, /--primary-foreground: #111111;/);
 
-  assert.deepEqual((await call("/api/site")).data, { name: "Leipurin <kurssit>", lang: "fi", logo_url: null });
+  assert.deepEqual((await call("/api/site")).data, { name: "Leipurin <kurssit>", lang: "fi", langs: ["fi", "en"], logo_url: null });
   app.close();
 });
 
@@ -1062,7 +1134,7 @@ test("pages: branding is validated, and the logo and bucket origins are allowed 
   assert.match(csp, /media-src 'self' https:\/\/videot\.fly\.storage\.tigris\.dev;/);
   assert.match(csp, /connect-src 'self' https:\/\/videot\.fly\.storage\.tigris\.dev;/);
   assert.match(await res.text(), /<html lang="en">/);
-  assert.deepEqual((await ctx.call("/api/site")).data, { name: "Kurssit", lang: "en", logo_url: "https://cdn.example.fi/logo.svg" });
+  assert.deepEqual((await ctx.call("/api/site")).data, { name: "Kurssit", lang: "en", langs: ["fi", "en"], logo_url: "https://cdn.example.fi/logo.svg" });
   assert.match(await (await ctx.call("/theme.css")).res.text(), /--primary: #1f3a5f;\n  --primary-foreground: #ffffff;/);
   ctx.app.close();
 });

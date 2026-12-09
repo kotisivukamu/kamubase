@@ -1,7 +1,6 @@
-import { type App, type Context, html, sha256Hex, type User } from "@kamubase/core";
+import { type App, type Context, html, LANG_LOCALES, sha256Hex, type User } from "@kamubase/core";
 import type { CourseRow, LessonRow } from "./app.ts";
 import { teacherTexts } from "./admintext.ts";
-import type { Texts } from "./text.ts";
 
 // A completion certificate, the smallest real one: once a student has marked
 // every lesson of a course done, /courses/<slug>/certificate shows a page to
@@ -17,7 +16,6 @@ interface Viewer {
 }
 
 export interface CertificateDeps {
-  copy: Texts;
   courseBySlug(user: User, slug: string): CourseRow;
   courseLock(viewer: Viewer, course: CourseRow): "sign_in" | "not_enrolled" | null;
   completedIn(viewer: Viewer, courseId: number): Map<number, string>;
@@ -26,8 +24,6 @@ export interface CertificateDeps {
 
 export function addCertificate(app: App, d: CertificateDeps): void {
   const { ui, site, db } = app;
-  const t = teacherTexts(site.lang === "en" ? "en" : "fi").certificate;
-  const fmt = new Intl.DateTimeFormat(site.lang === "en" ? "en-GB" : "fi-FI", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Helsinki" });
 
   const state = (user: User, slug: string) => {
     const course = d.courseBySlug(user, slug);
@@ -40,6 +36,10 @@ export function addCertificate(app: App, d: CertificateDeps): void {
   };
 
   const page = async (c: Context, user: User, slug: string) => {
+    // In the request's language; the course's title and the name are as written.
+    const lang = app.lang(c);
+    const t = teacherTexts(lang).certificate;
+    const fmt = new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Helsinki" });
     const { course, complete, last } = state(user, slug);
     const backButton = ui.button({ label: t.back, href: `/courses/${course.slug}`, icon: "chevron-left", variant: "ghost" });
     if (!complete || !last) {

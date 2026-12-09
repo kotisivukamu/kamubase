@@ -1,7 +1,8 @@
+import type { Dictionary } from "@kamubase/core";
 import type { Lang } from "./text.ts";
 
 // The teachers' pages in the admin shell and the students' certificate.
-// Finnish or English, as the LMS. Plain and dry.
+// Finnish and English; each page in the request's language. Plain and dry.
 
 type Pair = { title: string; text: string };
 
@@ -556,4 +557,8 @@ const EN: TeacherTexts = {
   },
 };
 
-export const teacherTexts = (lang: Lang): TeacherTexts => (lang === "en" ? EN : FI);
+export const TEACHER_TEXTS = { fi: FI, en: EN } satisfies Dictionary<TeacherTexts, Lang>;
+const TEXTS = TEACHER_TEXTS;
+
+/** The texts in a language (Finnish for one the courses lack: `langs` keeps those from starting). */
+export const teacherTexts = (lang: string): TeacherTexts => (lang === "en" ? TEXTS.en : TEXTS.fi);

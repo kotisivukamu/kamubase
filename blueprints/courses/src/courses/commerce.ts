@@ -66,11 +66,12 @@ export function createSync(options: {
   commerce: () => CommerceConfig | null;
   fetch: typeof fetch;
   sendEmail: SendEmail;
-  texts: Texts;
+  /** The mail texts for a recipient, in their language. */
+  textsFor: (email: string) => Texts;
   baseUrl: string;
   isClosed: () => boolean;
 }): () => Promise<SyncResult> {
-  const { db, sendEmail, texts, baseUrl } = options;
+  const { db, sendEmail, textsFor, baseUrl } = options;
 
   const readOrders = async (commerce: CommerceConfig): Promise<Map<string, { email: string; state: State; skus: Set<string> }>> => {
     const orders = new Map<string, { email: string; state: State; skus: Set<string> }>();
@@ -179,7 +180,7 @@ export function createSync(options: {
   const notify = async (result: SyncResult) => {
     for (const row of toNotify.all() as { id: number; email: string; slug: string; title: string }[]) {
       if (options.isClosed()) return;
-      const message = texts.courseReady(row.title, `${baseUrl}/courses/${row.slug}`);
+      const message = textsFor(row.email).courseReady(row.title, `${baseUrl}/courses/${row.slug}`);
       try {
         await sendEmail({ to: row.email, ...message });
         markNotified.run(row.id);

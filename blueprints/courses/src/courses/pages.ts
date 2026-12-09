@@ -1,12 +1,14 @@
-import { type App, type Context, escapeHtml, iconLinks, loadAssets, type Site, siteImageOrigins, themeCss } from "@kamubase/core";
+import { type App, type Context, type Dictionary, escapeHtml, iconLinks, loadAssets, type SiteLang, siteImageOrigins, themeCss } from "@kamubase/core";
+import type { Lang } from "./text.ts";
 import { type Embed, EMBED_ORIGINS, embedSrc } from "./embed.ts";
 
 // The student pages: one HTML shell, static ES modules from
 // public/, the library's design system (/_kamubase/ui.css: tokens and the
 // shared components the views use), the site's theme.css and GET /api/site. Routing happens in the
 // browser, so every page path answers with the same shell. The site's name,
-// language, logo and accent are the library's site settings
-// (KAMUBASE_SITE_*), the same ones every app's front door uses.
+// logo and accent are the library's site settings (KAMUBASE_SITE_*), the
+// same ones every app's front door uses. The shell's <html lang> is the
+// request's language (app.lang), and the client's texts follow it.
 
 // Paths that belong to the API or the library. They never get the shell, so a
 // wrong API path still answers with a JSON error.
@@ -44,8 +46,8 @@ export async function addPages(app: App): Promise<void> {
   // /site.css is the customer's override (empty unless their repo serves
   // one), last so it wins, as on the library's own pages. theme-mode.js
   // sets html.dark from the system's scheme before the page is drawn.
-  const shell = `<!doctype html>
-<html lang="${site.lang}">
+  const shell = (lang: SiteLang) => `<!doctype html>
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -69,9 +71,10 @@ ${iconLinks(site)}
   const assets = await loadAssets(new URL("../../public/courses", import.meta.url));
 
   const page = (c: Context, status: 200 | 404 = 200) =>
-    c.html(shell, status, { ...security, "cache-control": "no-cache" });
+    c.html(shell(app.lang(c)), status, { ...security, "cache-control": "no-cache" });
 
-  routes.get("/api/site", (c) => c.json({ name: site.name, lang: site.lang, logo_url: site.logoUrl }));
+  // `lang` is this request's; `langs` every language the instance speaks (the header's switch).
+  routes.get("/api/site", (c) => c.json({ name: site.name, lang: app.lang(c), langs: site.langs, logo_url: site.logoUrl }));
   routes.get("/theme.css", (c) =>
     c.body(theme, 200, { ...security, "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }),
   );
@@ -91,7 +94,7 @@ ${iconLinks(site)}
 const PLAYER_TEXT = {
   fi: { video: "Video", unavailable: "Video ei ole saatavilla." },
   en: { video: "Video", unavailable: "The video is not available." },
-};
+} satisfies Dictionary<{ video: string; unavailable: string }, Lang>;
 
 /**
  * The player page of an embedded video (GET /lessons/:id/player), framed by
@@ -103,8 +106,8 @@ const PLAYER_TEXT = {
  * without one). Without an embed (locked, missing) it is a short notice with
  * no frame at all.
  */
-export function playerPage(c: Context, site: Site, p: { status: 200 | 401 | 403 | 404; embed?: Embed; title?: string }): Response {
-  const t = PLAYER_TEXT[site.lang === "en" ? "en" : "fi"];
+export function playerPage(c: Context, lang: SiteLang, p: { status: 200 | 401 | 403 | 404; embed?: Embed; title?: string }): Response {
+  const t = lang === "en" ? PLAYER_TEXT.en : PLAYER_TEXT.fi;
   const frame = p.embed ? ` ${EMBED_ORIGINS[p.embed.provider]}` : "";
   const csp = [
     "default-src 'none'",
@@ -118,7 +121,7 @@ export function playerPage(c: Context, site: Site, p: { status: 200 | 401 | 403 
     ? `<iframe src="${escapeHtml(embedSrc(p.embed))}" title="${escapeHtml(p.title ?? t.video)}" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
     : `<p>${escapeHtml(t.unavailable)}</p>`;
   const page = `<!doctype html>
-<html lang="${site.lang}">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

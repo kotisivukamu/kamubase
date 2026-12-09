@@ -6,6 +6,7 @@
 import { defineBlueprint, type SiteLang } from "@kamubase/core";
 import { COURSES_AGENT_INSTRUCTIONS, COURSES_ROLES, type Courses, type CoursesOptions, installCourses } from "./app.ts";
 import { teacherTexts } from "./admintext.ts";
+import { LANGS } from "./text.ts";
 
 export {
   COURSES_ROLES,
@@ -27,6 +28,8 @@ export const courses = (options: CoursesOptions = {}) =>
   defineBlueprint<Courses>({
     name: "courses",
     migrations: new URL("../../migrations/courses", import.meta.url),
+    // Finnish and English texts; an instance set to speak another language stops at the start.
+    langs: [...LANGS],
     roles: COURSES_ROLES,
     agentInstructions: COURSES_AGENT_INSTRUCTIONS,
     install: (app) => installCourses(app, options),

@@ -1,9 +1,11 @@
-// Every string the pages show, Finnish and English. The language follows
-// KAMULMS_LANG on the server, through <html lang> and GET /api/site.
+// Every string the pages show, Finnish and English. The language is the one
+// the server answered this request in: the shell's <html lang> (the same as
+// GET /api/site's lang).
 // Finnish copy stays plain: no exclamation marks, no dashes as punctuation.
 
 const fi = {
   courses: "Kurssit",
+  language: "Kieli",
   skipToContent: "Siirry sisältöön",
   allCourses: "Kaikki kurssit",
   teacher: "Kurssien hallinta",
@@ -98,6 +100,7 @@ const fi = {
 
 const en = {
   courses: "Courses",
+  language: "Language",
   skipToContent: "Skip to content",
   allCourses: "All courses",
   teacher: "Manage courses",
@@ -193,5 +196,7 @@ const en = {
 export const lang = document.documentElement.lang === "en" ? "en" : "fi";
 export const t = lang === "en" ? en : fi;
 export const strings = { fi, en };
+/** Each language's name in itself, for the language switch. */
+export const langNames = { fi: "Suomi", en: "English", sv: "Svenska" };
 
 export const formatDate = (iso) => new Date(iso).toLocaleDateString(lang === "en" ? "en-GB" : "fi-FI");

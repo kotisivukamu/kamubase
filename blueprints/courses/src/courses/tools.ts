@@ -1,7 +1,6 @@
 import { type App, type Context, HTTPException, type User } from "@kamubase/core";
 import type { Actor, CourseRow, CourseWithCounts, EnrollmentRow, LessonFileRow, LessonRow } from "./app.ts";
 import { embedOf, embedPageUrl } from "./embed.ts";
-import type { Texts } from "./text.ts";
 
 // Course tools for agents (/mcp, see @kamubase/core's AGENTS.md, "Agents
 // (MCP)"), in the areas `courses` (course_*, lesson_*) and `students`
@@ -27,7 +26,6 @@ export type StudentRow = EnrollmentRow & {
 type Viewer = { user: User | null; teacher: boolean };
 
 export interface LmsOperations {
-  copy: Texts;
   coursesWithCounts(view: "all" | "published" | "drafts"): CourseWithCounts[];
   courseById(id: number): CourseRow;
   lessonById(id: number): LessonRow;

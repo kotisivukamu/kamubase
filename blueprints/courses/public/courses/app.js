@@ -1,7 +1,7 @@
 // The course pages for students: header, a small client-side router and the
 // views. Teachers work in the admin shell (/admin/courses), server pages.
 import { api, ApiError, badge, busy, button, el, errorText, field, infoBox, link, notice } from "./dom.js";
-import { lang, t } from "./i18n.js";
+import { lang, langNames, t } from "./i18n.js";
 import { render as renderMarkdown } from "./markdown.js";
 
 const state = { site: { name: document.title, logo_url: null }, me: { user: null, teacher: false } };
@@ -87,7 +87,42 @@ function renderHeader() {
     account.append(link(signInHref(), t.signIn, "secondary sm"));
   }
   inner.append(brand, nav, account);
+  const langs = state.site.langs ?? [];
+  if (langs.length > 1) inner.append(langSwitch(langs));
   header.replaceChildren(inner);
+}
+
+/**
+ * The library's language switch (the same markup as its pages): a plain form
+ * posting to /_kamubase/lang, which sets the choice and brings the visitor
+ * back to this page in the new language. No script needed.
+ */
+function langSwitch(langs) {
+  const form = el("form", "kb-lang");
+  form.method = "post";
+  form.action = "/_kamubase/lang";
+  form.setAttribute("aria-label", t.language);
+  const next = el("input");
+  next.type = "hidden";
+  next.name = "next";
+  next.value = currentPath();
+  form.append(next);
+  for (const l of langs) {
+    if (l === lang) {
+      const current = el("span", "kb-lang-current", langNames[l] ?? l);
+      current.lang = l;
+      current.setAttribute("aria-current", "true");
+      form.append(current);
+    } else {
+      const option = el("button", "kb-lang-option", langNames[l] ?? l);
+      option.type = "submit";
+      option.name = "lang";
+      option.value = l;
+      option.lang = l;
+      form.append(option);
+    }
+  }
+  return form;
 }
 
 async function loadMe() {

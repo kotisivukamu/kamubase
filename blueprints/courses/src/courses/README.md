@@ -24,8 +24,42 @@ only) and the site name and intro defaults. Its parts:
 | `migrations/courses/` | Its tables. |
 | `public/courses/` | The students' pages (plain ES modules, no build step), the teachers' CSS and upload script, served at `/assets/*`. |
 
-The site's language must be `fi` or `en` (`KAMUBASE_SITE_LANG`); another
-stops the start.
+It speaks Finnish and English, per visitor; see [Languages](#languages).
+
+## Languages
+
+The courses have texts in Finnish and English (`langs: ["fi", "en"]` in
+`index.ts`). The instance speaks the languages in `KAMUBASE_SITE_LANGS`
+(default `fi,en`); `KAMUBASE_SITE_LANG` is the default among them. An
+instance set to speak a language the courses lack (for example `sv`) stops
+at the start with an error naming it.
+
+- **Pages** answer in the request's language (`app.lang(c)`): a choice made
+  with the language switch, else the signed-in person's saved language, else
+  the browser's, else the default. The students' shell sets `<html lang>` to
+  it, `GET /api/site` returns it as `lang` (and every language as `langs`),
+  and the client (`public/courses/i18n.js`) reads it from `<html lang>`. The
+  students' header has the library's switch (a plain form posting to
+  `/_kamubase/lang`) when there is more than one language. The teachers'
+  pages, the certificate and the video player page follow the same
+  language; the admin shell has the switch in its user menu.
+- **Mail**: the sign-in link goes in the language of the page it was asked
+  on (`helpers.lang()` in `coursesSignIn`). Mail nobody asked for on a page,
+  the invite a teacher (or an agent) sends and the course-ready mail of the
+  order sync, goes in the recipient's saved language (`app.userLang`), else
+  the default.
+- **Agents' tools** answer in English.
+- **Content is not translated**: course titles, descriptions, lessons, file
+  names, the site's name and intro are shown as written.
+- The audit log's labels and the note on deleting a user are in the default
+  language (the library takes them as plain strings).
+- The video embeds (`embed.ts`) show no text of their own: the provider's
+  player picks its own language.
+
+To add a language: copy a dictionary in `text.ts`, `admintext.ts`,
+`pages.ts` (`PLAYER_TEXT`) and `public/courses/i18n.js`, translate it, add
+the language to `LANGS` in `text.ts` (and to the lookups `texts`,
+`teacherTexts` and `i18n.js`'s `lang`), and to `KAMUBASE_SITE_LANGS`.
 
 ## Conventions
 
@@ -478,8 +512,9 @@ Serving rules:
 
 ### `GET /api/site`
 
-Anyone. → `{ "name": "Kurssit", "lang": "fi", "logo_url": null }`. What the
-pages need of the branding below.
+Anyone. → `{ "name": "Kurssit", "lang": "fi", "langs": ["fi", "en"], "logo_url": null }`.
+What the pages need of the branding below. `lang` is this request's
+language, `langs` every language the instance speaks (see [Languages](#languages)).
 
 ### Branding
 
@@ -489,7 +524,8 @@ repo `AGENTS.md`), read from env:
 | Variable | Meaning |
 | --- | --- |
 | `KAMUBASE_SITE_NAME` | Site name in the header and `<title>`. Default `Kurssit`, at most 80 characters. |
-| `KAMUBASE_SITE_LANG` | `fi` (default) or `en`: the pages and the sign-in and course-ready emails. The library also knows `sv`, which the LMS refuses at boot. |
+| `KAMUBASE_SITE_LANGS` | The languages, default `fi,en`. The courses have no Swedish: `sv` stops the boot. See [Languages](#languages). |
+| `KAMUBASE_SITE_LANG` | The default language, `fi` (default) or `en`: for a visitor nothing else decides for, and mail to an address with no saved language. |
 | `KAMUBASE_SITE_ACCENT` | Accent colour, exactly `#rrggbb`. Default `#1f3a5f`. Text on it is white or near black, whichever reads better. Served as CSS variables in `/theme.css`. |
 | `KAMUBASE_SITE_LOGO_URL` | Optional logo, an `https:` URL; its origin is added to `img-src`. |
 
@@ -543,8 +579,8 @@ changes, so syncs are idempotent and a teacher's manual revoke or restore is
 not undone by the next sync of the same order.
 
 **Course-ready email**: after each sync, every active `order` enrolment of a
-published course that has not been emailed gets one message (Finnish or
-English) with the link `${KAMUBASE_URL}/courses/<slug>`; `notified_at` is set
+published course that has not been emailed gets one message (in the
+recipient's saved language, else the default) with the link `${KAMUBASE_URL}/courses/<slug>`; `notified_at` is set
 so it is never sent again. An enrolment to an unpublished course is emailed
 once the course is published (at the next sync). A failed send is logged and
 retried at the next sync. The page at `/courses/<slug>` must exist and offer

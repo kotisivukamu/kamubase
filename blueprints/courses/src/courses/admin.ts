@@ -1,8 +1,7 @@
-import { type App, attrs, type Context, HTTPException, type Html, html, raw, type User } from "@kamubase/core";
+import { type App, attrs, localized, localizedRecord, type Context, HTTPException, type Html, html, LANG_LOCALES, raw, type SiteLang, type User } from "@kamubase/core";
 import type { Actor, CourseRow, CourseWithCounts, EnrollmentRow, LessonFileRow, LessonRow } from "./app.ts";
-import { type TeacherTexts, teacherTexts } from "./admintext.ts";
+import { TEACHER_TEXTS, type TeacherTexts, teacherTexts } from "./admintext.ts";
 import { embedOf, embedPageUrl, hasVideo } from "./embed.ts";
-import type { Texts } from "./text.ts";
 
 // The teachers' pages, in the admin shell on the design system's blueprints:
 //   /admin/courses                          list: status tabs, the courses as a table
@@ -16,7 +15,6 @@ import type { Texts } from "./text.ts";
 // (app.ts); only the uploads need a script (public/admin-upload.js).
 
 export interface TeacherDeps {
-  copy: Texts;
   requireTeacher(c: Context): Promise<User>;
   courseById(id: number): CourseRow;
   lessonById(id: number): LessonRow;
@@ -61,25 +59,53 @@ export function slugify(title: string): string {
 
 export function addTeacherPages(app: App, d: TeacherDeps): void {
   const { db, ui, routes, site } = app;
-  const t = teacherTexts(site.lang === "en" ? "en" : "fi");
+  // Each page in the request's language.
+  const T = (c: Context): TeacherTexts => teacherTexts(app.lang(c));
   const base = app.config.baseUrl.replace(/\/+$/, "");
-  const fmt = new Intl.DateTimeFormat(site.lang === "en" ? "en-GB" : "fi-FI", { day: "numeric", month: "short", year: "numeric" });
-  const date = (iso: string) => html`<time datetime="${iso}">${fmt.format(new Date(iso))}</time>`;
+  const date = (lang: SiteLang, iso: string) =>
+    html`<time datetime="${iso}">${new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "short", year: "numeric" }).format(new Date(iso))}</time>`;
   // Uploads go straight to the bucket from the lesson page.
   const bucket = app.config.s3 ? `${new URL(app.config.s3.endpoint).protocol}//${app.config.s3.bucket}.${new URL(app.config.s3.endpoint).host}` : null;
   const styles = ["/assets/admin.css"];
 
   // ---------- On the admin home ----------
+  // Labels the library shows are given in every language; it picks the request's.
 
-  app.addPlace({ label: t.courses, href: "/admin/courses", text: t.coursesText, icon: "book", roles: ["teacher"] });
+  app.addPlace({
+    label: localized(TEACHER_TEXTS, (t) => t.courses),
+    text: localized(TEACHER_TEXTS, (t) => t.coursesText),
+    href: "/admin/courses",
+    icon: "book",
+    roles: ["teacher"],
+  });
   const any = (sql: string) => db.prepare(sql).get() !== undefined;
-  app.addSetupStep({ label: t.steps.course.title, text: t.steps.course.text, href: "/admin/courses/new", done: () => any("SELECT 1 FROM courses") });
-  app.addSetupStep({ label: t.steps.lessons.title, text: t.steps.lessons.text, href: "/admin/courses", done: () => any("SELECT 1 FROM lessons") });
-  app.addSetupStep({ label: t.steps.publish.title, text: t.steps.publish.text, href: "/admin/courses", done: () => any("SELECT 1 FROM courses WHERE published = 1") });
-  app.addSetupStep({ label: t.steps.students.title, text: t.steps.students.text, href: "/admin/courses", done: () => any("SELECT 1 FROM enrollments") });
-  app.addAuditLabels(t.audit);
+  app.addSetupStep({
+    label: localized(TEACHER_TEXTS, (t) => t.steps.course.title),
+    text: localized(TEACHER_TEXTS, (t) => t.steps.course.text),
+    href: "/admin/courses/new",
+    done: () => any("SELECT 1 FROM courses"),
+  });
+  app.addSetupStep({
+    label: localized(TEACHER_TEXTS, (t) => t.steps.lessons.title),
+    text: localized(TEACHER_TEXTS, (t) => t.steps.lessons.text),
+    href: "/admin/courses",
+    done: () => any("SELECT 1 FROM lessons"),
+  });
+  app.addSetupStep({
+    label: localized(TEACHER_TEXTS, (t) => t.steps.publish.title),
+    text: localized(TEACHER_TEXTS, (t) => t.steps.publish.text),
+    href: "/admin/courses",
+    done: () => any("SELECT 1 FROM courses WHERE published = 1"),
+  });
+  app.addSetupStep({
+    label: localized(TEACHER_TEXTS, (t) => t.steps.students.title),
+    text: localized(TEACHER_TEXTS, (t) => t.steps.students.text),
+    href: "/admin/courses",
+    done: () => any("SELECT 1 FROM enrollments"),
+  });
+  app.addAuditLabels(localizedRecord(TEACHER_TEXTS, (t) => t.audit));
   app.addUsage({
-    label: t.usageEnrolments,
+    label: localized(TEACHER_TEXTS, (t) => t.usageEnrolments),
     perDay: (from) => db.prepare("SELECT substr(created_at, 1, 10) AS day, count(*) AS n FROM enrollments WHERE created_at >= ? GROUP BY day").all(from) as { day: string; n: number }[],
   });
   // Exports read row by row (the control plane writes the CSV in pieces), never a whole table at once.
@@ -88,31 +114,31 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
   };
   app.addExport({
     id: "courses",
-    label: t.exports.courses.title,
-    description: t.exports.courses.text,
+    label: localized(TEACHER_TEXTS, (t) => t.exports.courses.title),
+    description: localized(TEACHER_TEXTS, (t) => t.exports.courses.text),
     columns: ["id", "slug", "title", "description", "published", "sequential", "restricted", "sku", "buy_url", "created_at"],
     rows: () => rowsOf("SELECT id, slug, title, description, published, sequential, restricted, sku, buy_url, created_at FROM courses ORDER BY id"),
   });
   app.addExport({
     id: "lessons",
-    label: t.exports.lessons.title,
-    description: t.exports.lessons.text,
+    label: localized(TEACHER_TEXTS, (t) => t.exports.lessons.title),
+    description: localized(TEACHER_TEXTS, (t) => t.exports.lessons.text),
     columns: ["id", "course", "position", "title", "free_preview", "has_video", "body"],
     rows: () =>
       rowsOf("SELECT l.id, c.slug, l.position, l.title, l.free_preview, l.video_key IS NOT NULL OR l.embed_provider IS NOT NULL, l.body FROM lessons l JOIN courses c ON c.id = l.course_id ORDER BY c.id, l.position"),
   });
   app.addExport({
     id: "enrollments",
-    label: t.exports.enrollments.title,
-    description: t.exports.enrollments.text,
+    label: localized(TEACHER_TEXTS, (t) => t.exports.enrollments.title),
+    description: localized(TEACHER_TEXTS, (t) => t.exports.enrollments.text),
     columns: ["course", "email", "source", "order_id", "invited_by", "created_at", "revoked_at"],
     rows: () =>
       rowsOf("SELECT c.slug, e.email, e.source, e.order_id, e.invited_by, e.created_at, e.revoked_at FROM enrollments e JOIN courses c ON c.id = e.course_id ORDER BY c.id, e.id"),
   });
   app.addExport({
     id: "progress",
-    label: t.exports.progress.title,
-    description: t.exports.progress.text,
+    label: localized(TEACHER_TEXTS, (t) => t.exports.progress.title),
+    description: localized(TEACHER_TEXTS, (t) => t.exports.progress.text),
     columns: ["email", "course", "lesson", "completed_at"],
     rows: () =>
       rowsOf(
@@ -120,7 +146,7 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
       ),
   });
   // Progress rows reference user(id) ON DELETE CASCADE; enrolments are the address's, kept.
-  app.onUserDelete(() => {}, t.deleteNote);
+  app.onUserDelete(() => {}, localized(TEACHER_TEXTS, (t) => t.deleteNote));
 
   // ---------- Shared ----------
 
@@ -136,11 +162,12 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
     return id;
   };
   const flash = (c: Context): Html | "" => {
+    const t = T(c);
     const done = c.req.query("done") as keyof TeacherTexts["done"] | undefined;
     return done && t.done[done] ? ui.alert({ tone: "success", text: t.done[done] }) : "";
   };
   /** A validation error of an operation in the teacher's words. */
-  const errorText = (err: unknown): string => {
+  const errorText = (t: TeacherTexts, err: unknown): string => {
     // A rate limit's 429 is the library's to answer (its own page).
     if (!(err instanceof HTTPException) || err.status >= 500 || err.status === 429) throw err;
     const m = err.message;
@@ -154,15 +181,15 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
     return t.errors.failed;
   };
   /** Bytes as kB or MB, in the page's language. */
-  const sizeText = (bytes: number) => {
-    const n = new Intl.NumberFormat(site.lang === "en" ? "en-GB" : "fi-FI", { maximumFractionDigits: 1 });
+  const sizeText = (lang: SiteLang, bytes: number) => {
+    const n = new Intl.NumberFormat(LANG_LOCALES[lang], { maximumFractionDigits: 1 });
     if (bytes < 1024 * 1024) return `${n.format(Math.max(1, Math.round(bytes / 1024)))} kB`;
     return `${n.format(bytes / (1024 * 1024))} MB`;
   };
   const count = (sql: string, ...args: (string | number)[]) => (db.prepare(sql).get(...args) as { n: number }).n;
   const back = (c: Context, path: string, done: keyof TeacherTexts["done"]) => c.redirect(`${path}${path.includes("?") ? "&" : "?"}done=${done}`, 303);
 
-  const tabs = (course: CourseRow, current: Tab) =>
+  const tabs = (t: TeacherTexts, course: CourseRow, current: Tab) =>
     ui.tabs(
       [
         { label: t.details, href: `/admin/courses/${course.id}`, current: current === "details" },
@@ -176,18 +203,19 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
       ],
       course.title,
     );
-  const crumbs = (course?: CourseRow, ...more: { label: string; href?: string }[]) => [
+  const crumbs = (t: TeacherTexts, course?: CourseRow, ...more: { label: string; href?: string }[]) => [
     { label: t.courses, href: "/admin/courses" },
     ...(course ? [{ label: course.title, href: more.length ? `/admin/courses/${course.id}` : undefined }] : []),
     ...more,
   ];
-  const statusBadge = (course: CourseRow) => (course.published === 1 ? ui.badge(t.live, "success") : ui.badge(t.draft, "neutral"));
-  const accessText = (course: CourseRow) => (course.sku ? t.accessSold(course.sku) : course.restricted === 1 ? t.accessEnrolled : t.accessOpen);
-  const studentView = (course: CourseRow) => ui.button({ label: t.viewAsStudent, icon: "external", href: `/courses/${course.slug}`, attrs: { target: "_blank", rel: "noopener" } });
+  const statusBadge = (t: TeacherTexts, course: CourseRow) => (course.published === 1 ? ui.badge(t.live, "success") : ui.badge(t.draft, "neutral"));
+  const accessText = (t: TeacherTexts, course: CourseRow) => (course.sku ? t.accessSold(course.sku) : course.restricted === 1 ? t.accessEnrolled : t.accessOpen);
+  const studentView = (t: TeacherTexts, course: CourseRow) => ui.button({ label: t.viewAsStudent, icon: "external", href: `/courses/${course.slug}`, attrs: { target: "_blank", rel: "noopener" } });
 
   // ---------- Courses ----------
 
   routes.get("/admin/courses", async (c) => {
+    const t = T(c);
     await d.requireTeacher(c);
     const view = (["published", "drafts"] as const).find((v) => v === c.req.query("status")) ?? "all";
     const rows = d.coursesWithCounts(view);
@@ -203,8 +231,8 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
       columns: [{ label: t.course, primary: true }, { label: t.status }, { label: t.access }, { label: t.lessons, numeric: true }, { label: t.students, numeric: true }],
       rows: rows.map((r) => [
         html`<a class="lms-row-link" href="/admin/courses/${r.id}">${r.title}</a><span class="font-mono lms-slug">/courses/${r.slug}</span>`,
-        statusBadge(r),
-        accessText(r),
+        statusBadge(t, r),
+        accessText(t, r),
         String(r.lesson_count),
         String(r.student_count),
       ]),
@@ -214,7 +242,7 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
   });
 
   /** The course form: new (no course) or an existing one's details. */
-  const courseForm = (values: Partial<CourseRow>, error: string | null, existing: CourseRow | null) => {
+  const courseForm = (t: TeacherTexts, values: Partial<CourseRow>, error: string | null, existing: CourseRow | null) => {
     const restricted = values.restricted === 1 || Boolean(values.sku);
     const formId = "lms-course-form";
     // Saved in the background (region "course", and the page header for a new title or state); a plain post without JavaScript.
@@ -286,30 +314,32 @@ ${ui.saveBar({
   });
 
   routes.get("/admin/courses/new", async (c) => {
+    const t = T(c);
     await d.requireTeacher(c);
-    return app.renderAppPage(c, { title: t.newCourse, breadcrumbs: crumbs(undefined, { label: t.newCourse }), width: "narrow", main: ui.region("course", courseForm({ restricted: 0 }, null, null)), styles });
+    return app.renderAppPage(c, { title: t.newCourse, breadcrumbs: crumbs(t, undefined, { label: t.newCourse }), width: "narrow", main: ui.region("course", courseForm(t, { restricted: 0 }, null, null)), styles });
   });
 
   routes.post("/admin/courses", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const input = courseInput(await form(c), null);
     try {
       const course = d.createCourse(input, teacher);
       return back(c, `/admin/courses/${course.id}/lessons`, "created");
     } catch (err) {
-      return app.renderAppPage(c, { title: t.newCourse, breadcrumbs: crumbs(undefined, { label: t.newCourse }), width: "narrow", status: 400, main: ui.region("course", courseForm(asRow(input), errorText(err), null)), styles });
+      return app.renderAppPage(c, { title: t.newCourse, breadcrumbs: crumbs(t, undefined, { label: t.newCourse }), width: "narrow", status: 400, main: ui.region("course", courseForm(t, asRow(input), errorText(t, err), null)), styles });
     }
   });
 
-  const detailsPage = (c: Context, course: CourseRow, values: Partial<CourseRow>, error: string | null) =>
+  const detailsPage = (c: Context, t: TeacherTexts, course: CourseRow, values: Partial<CourseRow>, error: string | null) =>
     app.renderAppPage(c, {
       title: course.title,
-      description: html`${statusBadge(course)} <span class="text-muted-foreground">${accessText(course)}</span>`,
-      breadcrumbs: crumbs(course),
-      actions: studentView(course),
+      description: html`${statusBadge(t, course)} <span class="text-muted-foreground">${accessText(t, course)}</span>`,
+      breadcrumbs: crumbs(t, course),
+      actions: studentView(t, course),
       width: "narrow",
       status: error ? 400 : 200,
-      main: html`${tabs(course, "details")}${ui.region("course", html`${flash(c)}${courseForm(values, error, course)}`)}${ui.card({
+      main: html`${tabs(t, course, "details")}${ui.region("course", html`${flash(c)}${courseForm(t, values, error, course)}`)}${ui.card({
         tone: "danger",
         title: t.deleteTitle,
         description: t.deleteText,
@@ -321,12 +351,14 @@ ${ui.saveBar({
     });
 
   routes.get("/admin/courses/:id{[0-9]+}", async (c) => {
+    const t = T(c);
     await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
-    return detailsPage(c, course, course, null);
+    return detailsPage(c, t, course, course, null);
   });
 
   routes.post("/admin/courses/:id{[0-9]+}", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
     const input = courseInput(await form(c), course);
@@ -334,7 +366,7 @@ ${ui.saveBar({
       d.updateCourse(course, input, teacher);
       return back(c, `/admin/courses/${course.id}`, "saved");
     } catch (err) {
-      return detailsPage(c, course, { ...course, ...asRow(input) }, errorText(err));
+      return detailsPage(c, t, course, { ...course, ...asRow(input) }, errorText(t, err));
     }
   });
 
@@ -348,6 +380,7 @@ ${ui.saveBar({
   // ---------- Lessons ----------
 
   routes.get("/admin/courses/:id{[0-9]+}/lessons", async (c) => {
+    const t = T(c);
     await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
     const lessons = d.lessonsOf(course.id);
@@ -382,14 +415,15 @@ ${ui.saveBar({
     return app.renderAppPage(c, {
       title: course.title,
       description: t.lessonsDescription,
-      breadcrumbs: crumbs(course, { label: t.lessons }),
-      actions: studentView(course),
-      main: html`${tabs(course, "lessons")}${flash(c)}${table}${add}`,
+      breadcrumbs: crumbs(t, course, { label: t.lessons }),
+      actions: studentView(t, course),
+      main: html`${tabs(t, course, "lessons")}${flash(c)}${table}${add}`,
       styles,
     });
   });
 
   routes.post("/admin/courses/:id{[0-9]+}/lessons", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
     const f = await form(c);
@@ -397,7 +431,7 @@ ${ui.saveBar({
       const lesson = d.createLesson(course, { title: f.title ?? "" }, teacher);
       return back(c, `/admin/courses/${course.id}/lessons/${lesson.id}`, "lessonAdded");
     } catch (err) {
-      errorText(err);
+      errorText(t, err);
       return back(c, `/admin/courses/${course.id}/lessons`, "saved");
     }
   });
@@ -426,6 +460,8 @@ ${ui.saveBar({
   });
 
   const lessonPage = (c: Context, course: CourseRow, lesson: LessonRow, values: LessonRow, error: string | null) => {
+    const lang = app.lang(c);
+    const t = teacherTexts(lang);
     const formId = "lms-lesson-form";
     const lessonForm = html`${error ? ui.alert({ tone: "danger", text: error, role: "alert" }) : ""}<form id="${formId}" class="grid gap-4 lms-form" method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}">
 ${ui.formSection({
@@ -469,13 +505,13 @@ ${ui.progress({ value: 0, max: 100 })}
     const room = Math.max(0, d.limits.filesPerLesson - files.length);
     const filesCard = ui.card({
       title: t.filesTitle,
-      description: t.filesText(sizeText(d.limits.fileMaxBytes), d.limits.filesPerLesson),
+      description: t.filesText(sizeText(lang, d.limits.fileMaxBytes), d.limits.filesPerLesson),
       body: html`${files.length
         ? html`<ul class="lms-files">${files.map(
-            (f) => html`<li><a href="/api/lessons/${lesson.id}/files/${f.id}" download>${f.name}</a> <span class="text-muted-foreground">${sizeText(f.size)}</span><form method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}/files/${f.id}/delete" class="lms-inline" data-kb-confirm="${t.fileRemoveConfirm(f.name)}" data-kb-confirm-danger="">${ui.button({ label: t.remove, icon: "trash", iconOnly: true, size: "sm", variant: "ghost", type: "submit" })}</form></li>`,
+            (f) => html`<li><a href="/api/lessons/${lesson.id}/files/${f.id}" download>${f.name}</a> <span class="text-muted-foreground">${sizeText(lang, f.size)}</span><form method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}/files/${f.id}/delete" class="lms-inline" data-kb-confirm="${t.fileRemoveConfirm(f.name)}" data-kb-confirm-danger="">${ui.button({ label: t.remove, icon: "trash", iconOnly: true, size: "sm", variant: "ghost", type: "submit" })}</form></li>`,
           )}</ul>`
         : html`<p class="text-muted-foreground">${t.filesNone}</p>`}
-<div class="lms-upload" data-lms-files="${lesson.id}" data-max-bytes="${d.limits.fileMaxBytes}" data-room="${room}" data-uploading="${t.videoUploading}" data-uploaded="${t.filesUploaded}" data-failed="${t.filesFailed}" data-too-big="${t.filesTooBig(sizeText(d.limits.fileMaxBytes))}" data-too-many="${t.filesTooMany(d.limits.filesPerLesson)}">
+<div class="lms-upload" data-lms-files="${lesson.id}" data-max-bytes="${d.limits.fileMaxBytes}" data-room="${room}" data-uploading="${t.videoUploading}" data-uploaded="${t.filesUploaded}" data-failed="${t.filesFailed}" data-too-big="${t.filesTooBig(sizeText(lang, d.limits.fileMaxBytes))}" data-too-many="${t.filesTooMany(d.limits.filesPerLesson)}">
 <div class="field"><label for="lms-files-input">${t.filesPick}</label><input class="input" id="lms-files-input" type="file" multiple${room === 0 ? raw(" disabled") : ""}></div>
 ${ui.button({ label: t.filesUpload, icon: "plus", disabled: room === 0, attrs: { "data-lms-upload-start": "" } })}
 <p class="text-sm text-muted-foreground lms-upload-status" role="status" aria-live="polite"></p>
@@ -485,7 +521,7 @@ ${ui.progress({ value: 0, max: 100 })}
     return app.renderAppPage(c, {
       title: lesson.title,
       description: `${t.lesson} ${lesson.position}`,
-      breadcrumbs: crumbs(course, { label: t.lessons, href: `/admin/courses/${course.id}/lessons` }, { label: lesson.title }),
+      breadcrumbs: crumbs(t, course, { label: t.lessons, href: `/admin/courses/${course.id}/lessons` }, { label: lesson.title }),
       actions: ui.button({ label: t.previewLesson, icon: "external", href: `/courses/${course.slug}/lessons/${lesson.id}`, attrs: { target: "_blank", rel: "noopener" } }),
       width: "narrow",
       status: error ? 400 : 200,
@@ -503,6 +539,7 @@ ${ui.progress({ value: 0, max: 100 })}
   });
 
   routes.post("/admin/courses/:id{[0-9]+}/lessons/:lesson{[0-9]+}", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const { course, lesson } = lessonOf(c);
     const f = await form(c);
@@ -511,18 +548,19 @@ ${ui.progress({ value: 0, max: 100 })}
       d.updateLesson(lesson, input, teacher);
       return back(c, `/admin/courses/${course.id}/lessons/${lesson.id}`, "saved");
     } catch (err) {
-      return lessonPage(c, course, lesson, { ...lesson, title: input.title, body: input.body, free_preview: input.free_preview ? 1 : 0 }, errorText(err));
+      return lessonPage(c, course, lesson, { ...lesson, title: input.title, body: input.body, free_preview: input.free_preview ? 1 : 0 }, errorText(t, err));
     }
   });
 
   routes.post("/admin/courses/:id{[0-9]+}/lessons/:lesson{[0-9]+}/embed", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const { course, lesson } = lessonOf(c);
     const path = `/admin/courses/${course.id}/lessons/${lesson.id}`;
     try {
       await d.setEmbed(lesson, { url: (await form(c)).url ?? "" }, teacher);
     } catch (err) {
-      errorText(err);
+      errorText(t, err);
       return c.redirect(`${path}?error=embed`, 303);
     }
     return back(c, path, "embedSaved");
@@ -547,8 +585,10 @@ ${ui.progress({ value: 0, max: 100 })}
   // ---------- Students ----------
 
   routes.get("/admin/courses/:id{[0-9]+}/students", async (c) => {
+    const t = T(c);
     await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
+    const lang = app.lang(c);
     const lessonCount = count("SELECT count(*) AS n FROM lessons WHERE course_id = ?", course.id);
     const rows = db
       .prepare(
@@ -576,7 +616,7 @@ ${ui.progress({ value: 0, max: 100 })}
         html`<span class="lms-student"><strong>${r.email}</strong><span class="text-muted-foreground">${r.user_name ?? t.notSignedIn}</span></span>`,
         r.source === "order" ? ui.badge(t.sourceOrder, "accent") : ui.badge(t.sourceManual, "neutral"),
         lessonCount > 0 ? ui.progress({ value: r.completed, max: lessonCount, text: `${r.completed} / ${lessonCount}` }) : html`<span class="text-muted-foreground">–</span>`,
-        date(r.created_at),
+        date(lang, r.created_at),
         r.revoked_at === null ? ui.badge(t.active, "success") : ui.badge(t.revoked, "danger"),
         action(r),
       ]),
@@ -586,14 +626,15 @@ ${ui.progress({ value: 0, max: 100 })}
     return app.renderAppPage(c, {
       title: course.title,
       description: t.studentsDescription,
-      breadcrumbs: crumbs(course, { label: t.students }),
-      actions: studentView(course),
-      main: html`${tabs(course, "students")}${flash(c)}${error}${openNote}${invite}${table}`,
+      breadcrumbs: crumbs(t, course, { label: t.students }),
+      actions: studentView(t, course),
+      main: html`${tabs(t, course, "students")}${flash(c)}${error}${openNote}${invite}${table}`,
       styles,
     });
   });
 
   routes.post("/admin/courses/:id{[0-9]+}/students", async (c) => {
+    const t = T(c);
     const teacher = await d.requireTeacher(c);
     const course = d.courseById(idOf(c, "id"));
     const f = await form(c);
@@ -601,7 +642,7 @@ ${ui.progress({ value: 0, max: 100 })}
       const { changed, notified } = await d.enrol(c, course, { email: f.email ?? "" }, teacher, true);
       return back(c, `/admin/courses/${course.id}/students`, !changed ? "alreadyInvited" : notified ? "invited" : "addedNoMail");
     } catch (err) {
-      errorText(err);
+      errorText(t, err);
       return c.redirect(`/admin/courses/${course.id}/students?error=email`, 303);
     }
   });
