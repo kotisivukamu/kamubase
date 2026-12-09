@@ -13,7 +13,7 @@ const SITE = "https://example.fi";
 const OWNER = "omistaja@example.fi";
 const MOD = "moderaattori@example.fi";
 
-async function setup(opts: { notifyEveryMinutes?: number; clientIpHeader?: string; limits?: Record<string, { max?: number; per?: number }> } = {}) {
+async function setup(opts: { notifyEveryMinutes?: number; clientIpHeader?: string; limits?: Record<string, { max?: number; per?: number }>; env?: Record<string, string> } = {}) {
   const mail: Mail[] = [];
   const app = await createTalk({
     notifyEveryMinutes: opts.notifyEveryMinutes,
@@ -29,6 +29,7 @@ async function setup(opts: { notifyEveryMinutes?: number; clientIpHeader?: strin
       limits: opts.limits,
     },
     sendEmail: async (m) => void mail.push(m),
+    env: opts.env,
   });
   // The widget runs on the customer's site: its calls carry that Origin.
   const own = browser(app, BASE);
@@ -364,5 +365,60 @@ test("R5, R11 comments per client: posting (on top of per account) and reading a
   for (let i = 0; i < 4; i++) assert.equal((await read("198.51.100.1")).status, 200);
   assert.equal((await read("198.51.100.1")).status, 429);
   assert.equal((await read("198.51.100.2")).status, 200);
+  app.close();
+});
+
+test("languages: moderator pages in the request's language, the widget's by KB-Lang, the waiting mail in each moderator's", async () => {
+  const { app, call, signUp, moderator, own, mail } = await setup({ notifyEveryMinutes: 0.002, env: { KAMUBASE_SITE_LANGS: "fi,en,sv" } });
+  const mod = await moderator();
+  const other = await moderator("toinen@example.fi");
+  const anna = await signUp("anna@example.fi", "Anna");
+  await call("/api/comments", "POST", { page: "/a", body: "Hei https://x.example" }, anna);
+
+  // The moderation list: the visitor's choice (the switch's cookie; the
+  // account's saved language, fi from sign-up, comes before the browser's), else fi.
+  const inLang = (lang: string) => `${mod}; __Host-kb_lang=${lang}`;
+  const en = await (await own("/admin/comments", { cookie: inLang("en"), headers: { ...HTML, "accept-language": "fi" } })).text();
+  assert.match(en, /<html lang="en"/);
+  assert.match(en, /has a link/);
+  assert.match(en, /Waiting/);
+  const month = new Intl.DateTimeFormat("en-GB", { month: "short" }).format(new Date());
+  assert.match(en, new RegExp(`<time[^>]*>\\d+ ${month}`));
+  const fi = await (await own("/admin/comments", { cookie: mod, headers: { ...HTML, "accept-language": "en" } })).text();
+  assert.match(fi, /<html lang="fi"/);
+  assert.match(fi, /sisältää linkin/);
+  assert.match(await (await own("/admin/comments/install", { cookie: inLang("sv"), headers: HTML })).text(), /Tillåtna webbplatser/);
+  assert.match(await (await own("/admin/comments/pages", { cookie: inLang("en"), headers: HTML })).text(), /Pages with comments/);
+  assert.match(await (await own("/admin", { cookie: inLang("en"), headers: HTML })).text(), /Approve the first comment/);
+
+  // The widget's calls: KB-Lang first, over the browser's; a language the instance does not speak is passed over.
+  const widget = (lang: string | null, path: string, method = "GET", json?: unknown, acceptLanguage?: string) =>
+    own(path, { method, json, cookie: anna, origin: SITE, headers: { ...(lang ? { "kb-lang": lang } : {}), ...(acceptLanguage ? { "accept-language": acceptLanguage } : {}) } });
+  assert.equal((await (await widget("en", "/api/comments?page=/a", "GET", undefined, "fi")).json()).lang, "en");
+  assert.equal((await (await widget("sv", "/api/comments?page=/a")).json()).lang, "sv");
+  assert.equal((await (await widget("de", "/api/comments?page=/a")).json()).lang, "fi", "the default for a page in German");
+  // Then, as for any request, the signed-in commenter's saved language (Anna's: fi), else the browser's.
+  assert.equal((await (await widget("de", "/api/comments?page=/a", "GET", undefined, "en")).json()).lang, "fi");
+  assert.equal((await (await own("/api/comments?page=/a", { origin: SITE, headers: { "kb-lang": "de", "accept-language": "en" } })).json()).lang, "en");
+  const empty = async (lang: string) => ((await (await widget(lang, "/api/comments", "POST", { page: "/a", body: " " })).json()) as { error?: string; message?: string });
+  const said = async (lang: string) => { const b = await empty(lang); return b.error ?? b.message; };
+  assert.equal(await said("en"), "A comment is 1-4000 characters.");
+  assert.equal(await said("fi"), "Kommentin pituus on 1-4000 merkkiä.");
+  assert.equal(await said("sv"), "En kommentar är 1-4000 tecken.");
+  const noReply = await (await widget("en", "/api/comments", "POST", { page: "/a", body: "x", parent_id: 999 })).json();
+  assert.equal(noReply.error ?? noReply.message, "No such comment to reply to.");
+
+  // The waiting mail: each moderator in their own saved language (one switched to English on a page of the instance).
+  assert.equal((await own("/_kamubase/lang", { json: { lang: "en" }, cookie: other })).status, 200);
+  assert.equal(app.userLang("toinen@example.fi"), "en");
+  mail.length = 0;
+  await new Promise((r) => setTimeout(r, 250));
+  await call("/api/comments", "POST", { page: "/b", body: "Toinen https://y.example" }, anna);
+  await new Promise((r) => setTimeout(r, 250));
+  const toFi = mail.find((m) => m.to === MOD);
+  const toEn = mail.find((m) => m.to === "toinen@example.fi");
+  assert.match(toFi!.subject, /odottaa hyväksyntää/);
+  assert.match(toEn!.subject, /waiting for approval/);
+  assert.match(toEn!.text, /Anna \(\/b\): Toinen/, "the comment as written");
   app.close();
 });

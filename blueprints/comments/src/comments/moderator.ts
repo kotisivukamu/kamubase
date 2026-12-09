@@ -1,4 +1,4 @@
-import { type App, type Context, html, type SiteLang, type ToolSuperadmin, type User } from "@kamubase/core";
+import { type App, type Context, type Dictionary, html, LANG_LOCALES, type ToolSuperadmin, type User } from "@kamubase/core";
 
 // The moderators' view at /admin/comments, on the design system's list
 // blueprint: status tabs with counts, a search, the comments as a table with
@@ -8,6 +8,7 @@ import { type App, type Context, html, type SiteLang, type ToolSuperadmin, type 
 // back to the list as it was; ui.js sends it in the background and swaps in
 // the list (region "comments"), so rows go one after another without a
 // reload. Without JavaScript the same forms post and the page loads again.
+// In the request's language (app.lang), dates too.
 
 type Status = "pending" | "visible" | "hidden";
 const STATUSES: Status[] = ["pending", "visible", "hidden"];
@@ -39,7 +40,7 @@ interface Texts {
   allPages: string;
 }
 
-const TEXTS: Record<SiteLang, Texts> = {
+const TEXTS = {
   fi: {
     title: "Moderointi",
     description: "Uuden kommentoijan ensimmäinen kommentti ja jokainen linkin sisältävä kommentti odottavat hyväksyntää. Hyväksytyn kommentoijan muut kommentit näkyvät heti.",
@@ -127,9 +128,7 @@ const TEXTS: Record<SiteLang, Texts> = {
     onPage: (p) => `Bara sidan ${p}`,
     allPages: "Alla sidor",
   },
-};
-
-const LOCALE: Record<SiteLang, string> = { fi: "fi-FI", en: "en-GB", sv: "sv-FI" };
+} satisfies Dictionary<Texts>;
 
 interface Row {
   id: number;
@@ -150,9 +149,7 @@ export function addModeratorPage(
   requireModerator: (c: Context) => Promise<User>,
   moderate: (moderator: User | ToolSuperadmin, id: number, action: ModerateAction) => void,
 ): void {
-  const { db, ui, site } = app;
-  const t = TEXTS[site.lang];
-  const fmt = new Intl.DateTimeFormat(LOCALE[site.lang], { day: "numeric", month: "short", year: "numeric" });
+  const { db, ui } = app;
 
   const where =
     "c.status = ? AND c.deleted_at IS NULL AND (? = '' OR c.body LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\' OR c.page LIKE ? ESCAPE '\\') AND (? = '' OR c.page = ?)";
@@ -166,6 +163,9 @@ export function addModeratorPage(
 
   app.routes.get("/admin/comments", async (c) => {
     await requireModerator(c);
+    const lang = app.lang(c);
+    const t = TEXTS[lang];
+    const fmt = new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "short", year: "numeric" });
 
     const requested = c.req.query("status") as Status | undefined;
     const status: Status = requested && STATUSES.includes(requested) ? requested : "pending";

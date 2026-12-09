@@ -1,10 +1,15 @@
 // Kamutalk comment widget.
 //   <div id="kamutalk"></div>
 //   <script src="https://talk.example.fi/embed.js" defer></script>
+// Language: data-lang="en" on either element, else the page's <html lang>.
+// It goes to the instance as the KB-Lang header; the comments' answer says
+// which language the instance chose (the default when it does not speak
+// the page's), and the widget's own words follow that.
 // Uses no inline styles and builds every node with textContent, so it works
 // under a strict site CSP and never renders a comment as HTML.
 (() => {
-  const base = new URL(document.currentScript.src).origin;
+  const script = document.currentScript;
+  const base = new URL(script.src).origin;
   const root = document.getElementById("kamutalk");
   if (!root) return;
   const page = location.pathname;
@@ -13,7 +18,7 @@
   // the customer's own trusted sites) sees waiting and hidden comments here
   // and approves, hides or deletes them in place; the full queue is the
   // instance's /admin/comments.
-  const lang = (document.documentElement.lang || "fi").toLowerCase().slice(0, 2);
+  const wanted = (root.dataset.lang || script.dataset.lang || document.documentElement.lang || "").trim().toLowerCase().split("-")[0];
   const texts = {
     fi: {
         title: "Kommentit", empty: "Ei vielä kommentteja.", write: "Kirjoita kommentti", send: "Lähetä",
@@ -52,8 +57,15 @@
         deleted: "Kommentaren har tagits bort.", more: "Visa fler kommentarer",
       },
   };
-  const t = texts[lang] || texts.en;
-  const locale = { fi: "fi-FI", sv: "sv-FI" }[lang] || "en-GB";
+  const locales = { fi: "fi-FI", en: "en-GB", sv: "sv-FI" };
+  // Until the instance answers: the page's language if the widget has it.
+  let t = texts[wanted] || texts.en;
+  let locale = locales[wanted] || "en-GB";
+  const useLang = (lang) => {
+    if (!texts[lang]) return;
+    t = texts[lang];
+    locale = locales[lang];
+  };
 
   const el = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -71,7 +83,7 @@
     const res = await fetch(base + path, {
       method,
       credentials: "include",
-      headers: body ? { "content-type": "application/json" } : {},
+      headers: { ...(body ? { "content-type": "application/json" } : {}), ...(wanted ? { "kb-lang": wanted } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
@@ -95,8 +107,11 @@
   let notice = "";
   let signUpMode = false;
 
-  const fetchPage = (after) =>
-    api("/api/comments?page=" + encodeURIComponent(page) + (after ? "&after=" + encodeURIComponent(after) : ""));
+  const fetchPage = async (after) => {
+    const data = await api("/api/comments?page=" + encodeURIComponent(page) + (after ? "&after=" + encodeURIComponent(after) : ""));
+    useLang(data.lang);
+    return data;
+  };
   const load = async () => {
     me = await api("/api/comments/me");
     const all = [];

@@ -1,6 +1,6 @@
-import { type App, type Context, HTTPException, loadAssets, type RoleDefinition, type ToolSuperadmin, type User } from "@kamubase/core";
+import { type App, type Context, HTTPException, loadAssets, localized, localizedRecord, type RoleDefinition, type ToolSuperadmin, type User } from "@kamubase/core";
 import { addModeratorPage, type ModerateAction } from "./moderator.ts";
-import { talkTexts } from "./text.ts";
+import { TALK_TEXTS, type TalkTexts, talkTexts } from "./text.ts";
 import { addTalkTools } from "./tools.ts";
 import { addModeratorViews } from "./views.ts";
 
@@ -42,10 +42,10 @@ interface CommentRow {
   created_at: string;
 }
 
-/** Comments are keyed by page path: no query, no fragment, no trailing slash. */
-function pagePath(raw: unknown): string {
+/** Comments are keyed by page path: no query, no fragment, no trailing slash. `invalid`: the refusal's words. */
+function pagePath(raw: unknown, invalid: string): string {
   if (typeof raw !== "string" || !raw.startsWith("/") || raw.length > 500) {
-    throw new HTTPException(400, { message: "page must be a path starting with /" });
+    throw new HTTPException(400, { message: invalid });
   }
   const path = raw.split(/[?#]/)[0]!.replace(/\/+$/, "");
   return path === "" ? "/" : path;
@@ -93,9 +93,14 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
     return (c: Context) => files.response(name, headers, c.req.raw)!;
   };
 
+  // The refusals in the request's language. `app.ui` follows the request
+  // being served (the widget's KB-Lang first; `/mcp` is English), so the
+  // shared operations need no Context for it.
+  const refusal = () => talkTexts(app.ui.lang).errors;
+
   const commentId = (c: Context) => {
     const id = Number(c.req.param("id"));
-    if (!Number.isSafeInteger(id)) throw new HTTPException(404, { message: "No such comment" });
+    if (!Number.isSafeInteger(id)) throw new HTTPException(404, { message: refusal().noComment });
     return id;
   };
 
@@ -106,7 +111,6 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
   const requireModerator = (c: Context): Promise<User> => app.requireRole(c, "moderator");
   const moderatorOf = (c: Context): Promise<User | null> => app.getUserWithRole(c, "moderator");
 
-  const t = talkTexts(app.site.lang);
   const snippet = `<div id="kamutalk"></div>\n<script src="${base}/embed.js" defer></script>`;
   /**
    * Deletes a comment (`userId`: only if it is theirs). One with replies
@@ -149,7 +153,7 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
       const status = action === "approve" ? "visible" : "hidden";
       done = db.prepare("UPDATE comments SET status = ?, held_reason = NULL WHERE id = ? AND deleted_at IS NULL").run(status, id).changes > 0 ? status : false;
     }
-    if (!done) throw new HTTPException(404, { message: "No such comment" });
+    if (!done) throw new HTTPException(404, { message: refusal().noComment });
     app.audit(moderator, `comment.${action}`, String(id));
     return done;
   };
@@ -167,21 +171,24 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
   const postLimit = app.rateLimit(TALK_LIMITS.post);
   const readLimit = app.rateLimit(TALK_LIMITS.read);
   addModeratorPage(app, requireModerator, moderate);
-  addModeratorViews(app, t, requireModerator, snippet);
+  addModeratorViews(app, requireModerator, snippet);
 
+  // Labels the library shows are given in every language; it picks the request's.
   // On the admin home: the queue, the pages, how to put the widget on a site.
-  app.addPlace({ label: t.moderate, href: "/admin/comments", text: t.moderateText, icon: "message", roles: ["moderator"] });
-  app.addPlace({ label: t.pages, href: "/admin/comments/pages", text: t.pagesText, icon: "file", roles: ["moderator"] });
-  app.addPlace({ label: t.install, href: "/admin/comments/install", text: t.installText, icon: "code", roles: ["moderator"] });
+  app.addPlace({ label: localized(TALK_TEXTS, (t) => t.moderate), text: localized(TALK_TEXTS, (t) => t.moderateText), href: "/admin/comments", icon: "message", roles: ["moderator"] });
+  app.addPlace({ label: localized(TALK_TEXTS, (t) => t.pages), text: localized(TALK_TEXTS, (t) => t.pagesText), href: "/admin/comments/pages", icon: "file", roles: ["moderator"] });
+  app.addPlace({ label: localized(TALK_TEXTS, (t) => t.install), text: localized(TALK_TEXTS, (t) => t.installText), href: "/admin/comments/install", icon: "code", roles: ["moderator"] });
   const any = (sql: string) => db.prepare(sql).get() !== undefined;
-  app.addSetupStep({ label: t.setup.sites.title, text: t.setup.sites.text, href: "/admin/comments/install", done: () => app.config.trustedOrigins.length > 0 });
-  app.addSetupStep({ label: t.setup.embed.title, text: t.setup.embed.text, href: "/admin/comments/install", done: () => any("SELECT 1 FROM comments LIMIT 1") });
-  app.addSetupStep({ label: t.setup.approve.title, text: t.setup.approve.text, href: "/admin/comments", done: () => any("SELECT 1 FROM comments WHERE status = 'visible' LIMIT 1") });
-  app.addAuditLabels(t.audit);
+  const step = (key: keyof TalkTexts["setup"], href: string, done: () => boolean) =>
+    app.addSetupStep({ label: localized(TALK_TEXTS, (t) => t.setup[key].title), text: localized(TALK_TEXTS, (t) => t.setup[key].text), href, done });
+  step("sites", "/admin/comments/install", () => app.config.trustedOrigins.length > 0);
+  step("embed", "/admin/comments/install", () => any("SELECT 1 FROM comments LIMIT 1"));
+  step("approve", "/admin/comments", () => any("SELECT 1 FROM comments WHERE status = 'visible' LIMIT 1"));
+  app.addAuditLabels(localizedRecord(TALK_TEXTS, (t) => t.audit));
   app.addExport({
     id: "comments",
-    label: t.exportComments.title,
-    description: t.exportComments.text,
+    label: localized(TALK_TEXTS, (t) => t.exportComments.title),
+    description: localized(TALK_TEXTS, (t) => t.exportComments.text),
     columns: ["id", "page", "parent_id", "author", "email", "body", "status", "created_at"],
     // Row by row (the control plane writes the CSV in pieces), never the whole table at once.
     rows: function* () {
@@ -192,11 +199,11 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
     },
   });
   app.addUsage({
-    label: t.usageComments,
+    label: localized(TALK_TEXTS, (t) => t.usageComments),
     perDay: (from) => db.prepare("SELECT substr(created_at, 1, 10) AS day, count(*) AS n FROM comments WHERE created_at >= ? GROUP BY day").all(from) as { day: string; n: number }[],
   });
   // A commenter deleting their account takes their comments (and the replies to them) along: ON DELETE CASCADE.
-  app.onUserDelete(() => {}, t.deleteNote);
+  app.onUserDelete(() => {}, localized(TALK_TEXTS, (t) => t.deleteNote));
 
   // ---------- The moderators' "comments are waiting" mail ----------
   //
@@ -217,13 +224,14 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
     if (fresh.length === 0) return 0;
     const to = app.roles.holders("moderator").map((m) => m.email);
     db.prepare(`UPDATE moderation_notices SET last_sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_comment_id = ? WHERE id = 1`).run(fresh.at(-1)!.id);
-    const d = t.digest(fresh.length, app.site.name);
+    // The comments are quoted as written; our words are in each moderator's own language.
     const lines = fresh.slice(0, NOTIFY_LIST).map((r) => {
       const body = r.body.replace(/\s+/g, " ").trim();
       return `- ${r.author} (${r.page}): ${body.length > 160 ? `${body.slice(0, 160)}…` : body}`;
     });
-    const text = [d.intro, "", ...lines, ...(fresh.length > NOTIFY_LIST ? [d.more(fresh.length - NOTIFY_LIST)] : []), "", d.open, `${base}/admin/comments`, ""].join("\n");
     for (const email of to) {
+      const d = talkTexts(app.userLang(email)).digest(fresh.length, app.site.name);
+      const text = [d.intro, "", ...lines, ...(fresh.length > NOTIFY_LIST ? [d.more(fresh.length - NOTIFY_LIST)] : []), "", d.open, `${base}/admin/comments`, ""].join("\n");
       await app.sendEmail({ to: email, subject: d.subject, text }).catch((err) => console.error(`comments: notice to ${email} failed:`, err));
     }
     return fresh.length;
@@ -293,13 +301,16 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
   };
   routes.get("/api/comments", async (c) => {
     readLimit.enforce(c);
-    const page = pagePath(c.req.query("page"));
+    const page = pagePath(c.req.query("page"), refusal().page);
     const rawLimit = Number(c.req.query("limit") ?? PAGE_ROWS);
     const limit = Number.isSafeInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, MAX_PAGE_ROWS) : PAGE_ROWS;
     const after = /^(\d{1,15})\.(\d{1,15})$/.exec(c.req.query("after") ?? "");
     const user = await app.getUser(c);
     const moderator = user !== null && (await moderatorOf(c)) !== null;
-    return c.json(pageComments(page, { user, moderator }, limit, after ? { thread: Number(after[1]), id: Number(after[2]) } : undefined));
+    // `lang`: the language this answer was made in. The widget shows its own
+    // words in it, so a host page in a language the instance does not speak
+    // gets the instance's choice (the default) instead of a mix.
+    return c.json({ lang: app.lang(c), ...pageComments(page, { user, moderator }, limit, after ? { thread: Number(after[1]), id: Number(after[2]) } : undefined) });
   });
 
   /**
@@ -309,10 +320,11 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
    */
   const postComment = (c: Context, user: User, input: { page: unknown; body: unknown; parent_id?: unknown }, moderator: boolean) => {
     postLimit.enforce(c);
-    const page = pagePath(input.page);
+    const said = talkTexts(app.lang(c)).errors;
+    const page = pagePath(input.page, said.page);
     const body = typeof input.body === "string" ? input.body.trim() : "";
     if (body === "" || body.length > MAX_BODY) {
-      throw new HTTPException(400, { message: `body must be 1-${MAX_BODY} characters` });
+      throw new HTTPException(400, { message: said.body(MAX_BODY) });
     }
     let parentId: number | null = null;
     if (input.parent_id != null) {
@@ -329,7 +341,7 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
         | undefined;
       const open = (status: string) => status === "visible" || (status === "pending" && moderator);
       if (!parent || parent.page !== page || parent.deleted_at !== null || !open(parent.status) || !open(parent.thread_status)) {
-        throw new HTTPException(400, { message: "No such comment to reply to" });
+        throw new HTTPException(400, { message: said.noParent });
       }
       // One level of replies: a reply to a reply joins the same thread.
       parentId = parent.parent_id ?? parent.id;
@@ -337,7 +349,7 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
     const recent = db
       .prepare("SELECT count(*) AS n FROM comments WHERE user_id = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')")
       .get(user.id) as { n: number };
-    if (recent.n >= MAX_PER_HOUR) throw new HTTPException(429, { message: "Too many comments, try again later" });
+    if (recent.n >= MAX_PER_HOUR) throw new HTTPException(429, { message: said.tooMany });
 
     // A first comment waits for a moderator. Once one comment of a person has
     // been approved, their later ones show at once.
@@ -390,7 +402,7 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
     return c.json({ comments: pendingComments().map(({ held_reason: _, ...row }) => row) });
   });
 
-  addTalkTools(app, { db, site: app.site, trustedOrigins: app.config.trustedOrigins, moderate, pendingComments, pageComments, postComment, pagePath });
+  addTalkTools(app, { db, site: app.site, trustedOrigins: app.config.trustedOrigins, moderate, pendingComments, pageComments, postComment, pagePath: (raw) => pagePath(raw, refusal().page) });
 
   // Comments that arrived while the instance was down, or within a window that ended with it.
   scheduleNotice();

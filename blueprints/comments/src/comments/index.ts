@@ -18,5 +18,6 @@ export const comments = (options: CommentsOptions = {}) =>
     migrations: new URL("../../migrations/comments", import.meta.url),
     roles: COMMENTS_ROLES,
     agentInstructions: COMMENTS_AGENT_INSTRUCTIONS,
+    langs: ["fi", "en", "sv"],
     install: (app) => installComments(app, options),
   });

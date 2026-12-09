@@ -15,9 +15,48 @@ It is mounted in `src/server.ts` with `createApp({ blueprints: [comments()] })`
 | `src/comments/app.ts` | `installComments(app)`: the widget's API, the shared operations, the moderators' mail. |
 | `src/comments/moderator.ts`, `views.ts` | The moderators' pages in the admin shell. |
 | `src/comments/tools.ts` | The agents' tools (area `comments`). |
-| `src/comments/text.ts` | Its words in Finnish, English and Swedish. |
+| `src/comments/text.ts` | Its words in Finnish, English and Swedish (the moderation list's are in `moderator.ts`, the widget's in `embed.js`). |
 | `migrations/comments/` | Its tables (`comments`, `moderation_notices`). |
 | `public/comments/` | The widget (`embed.js`, `embed.css`) and `moderator.css`, served at `/embed.js`, `/embed.css` and `/moderator.css`. |
+
+## Languages
+
+The comments speak Finnish, English and Swedish (`langs: ["fi", "en", "sv"]`
+in `index.ts`). `KAMUBASE_SITE_LANGS` says which of them an instance speaks
+(default `fi,en`; add `sv` for Swedish) and `KAMUBASE_SITE_LANG` the
+default among them. Each request is answered in one of them
+(`app.lang(c)`, see AGENTS.md "Languages").
+
+- **Moderator pages** (`/admin/comments`, pages, install) and the admin
+  home's entries follow the moderator's request: their own choice in the
+  language switch, their saved language, the browser's, else the default.
+  Dates use the language's locale (`LANG_LOCALES`).
+- **The widget** follows the page it is embedded on: a `data-lang` on the
+  `#kamutalk` element or the script tag first, else the page's
+  `<html lang>`:
+
+  ```html
+  <div id="kamutalk" data-lang="en"></div>
+  <script src="https://<this instance's host>/embed.js" defer></script>
+  ```
+
+  It sends that as the `KB-Lang` header on every call, so the API's
+  refusals (`error`) come in that language. `GET /api/comments` answers
+  `lang`, the language the instance chose; the widget shows its own words
+  in it. A page in a language the instance does not speak gets the
+  instance's choice for the visitor (their browser's language, else the
+  default), never a mix.
+- **Mail**: the "comments are waiting" mail goes to each moderator in their
+  own saved language (`app.userLang`), else the default.
+- **Agents' tools** answer in English, as all `/mcp` tools do.
+- **Not translated**: the comments themselves, names and page paths are
+  shown as written. The labels the library shows (admin home, setup steps,
+  export, usage, audit words, the note on `/profile`) are given in every
+  language (`localized(TALK_TEXTS, ...)`) and shown in the request's.
+- **Adding a language**: copy a dictionary in `text.ts`, `moderator.ts`
+  (`TEXTS`) and `public/comments/embed.js` (`texts`, and its `locales`),
+  translate it, and add the language to `langs` in `index.ts`. An instance
+  set to speak a language the blueprint lacks stops at start, naming it.
 
 ## Shared operations
 
@@ -56,8 +95,8 @@ addresses are never in a result.
 - **Front door** (`/`): the library's landing and sign-in page. Without code,
   through the instance's settings: `KAMUBASE_SITE_NAME` (default the hostname),
   `KAMUBASE_SITE_INTRO` (a short text; a blank line starts a paragraph),
-  `KAMUBASE_SITE_LOGO_URL` (`https:` only), `KAMUBASE_SITE_LANG` (`fi`, `en`
-  or `sv`) and `KAMUBASE_SITE_ACCENT` (`#rrggbb`). It is the commenters'
+  `KAMUBASE_SITE_LOGO_URL` (`https:` only), the languages (see Languages
+  below) and `KAMUBASE_SITE_ACCENT` (`#rrggbb`). It is the commenters'
   sign-in (and, signed in, `/profile` to delete the account; a
   moderator also gets a button to `/admin`), with a quiet button to the
   control panel at `/_/`. Without `KAMUBASE_SITE_INTRO` it

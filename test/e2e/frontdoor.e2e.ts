@@ -84,7 +84,8 @@ after(async () => {
 });
 
 async function newContext(options: Parameters<Browser["newContext"]>[0] = {}): Promise<BrowserContext> {
-  const context = await browser.newContext({ baseURL: base, ...options });
+  // Finnish unless a test asks for another: the instance speaks fi and en, and Chromium would ask for English.
+  const context = await browser.newContext({ baseURL: base, locale: "fi-FI", ...options });
   await context.exposeFunction("__cspViolation", (text: string) => problems.push(`CSP: ${text}`));
   await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
@@ -776,6 +777,65 @@ test("the style guide: every component and blueprint, without console or CSP err
   });
   assert.ok(focus.outline !== "none" || focus.ring !== "none", JSON.stringify(focus));
 
+  await context.close();
+  assert.deepEqual(problems, []);
+});
+
+test("languages: the switch on the front door and in the control panel, at desktop and phone width", { timeout: 120_000 }, async () => {
+  // An English browser: the door is in English, the switch offers Finnish.
+  const context = await newContext({ locale: "en-US" });
+  const page = await context.newPage();
+  await page.goto("/");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  await page.getByRole("heading", { name: "Sign in or create an account" }).waitFor();
+  await shoot(page, "lang-door-en");
+  // At phone width the switch is in the corner, clear of the card; to Finnish and back.
+  await page.setViewportSize(VIEWS[1].viewport);
+  const corner = await page.locator(".kb-lang-corner").boundingBox();
+  const card = await page.locator(".kb-door-card").boundingBox();
+  assert.ok(corner && card && corner.y + corner.height <= card.y, "the switch sits above the card");
+  await page.getByRole("button", { name: "Suomi" }).click();
+  await page.getByRole("heading", { name: "Kirjaudu tai luo tili" }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "fi");
+  assert.equal(await page.locator('.kb-lang [aria-current="true"]').textContent(), "Suomi");
+  await shoot(page, "lang-door-fi");
+  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("heading", { name: "Sign in or create an account" }).waitFor();
+
+  // The control panel in English: its door, the sign-in mail, the overview.
+  await page.goto("/_/");
+  await page.getByRole("heading", { level: 1, name: "Control panel" }).waitFor();
+  await page.getByLabel("Email address").first().fill(OWNER);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("heading", { name: "Check your email" }).waitFor();
+  const sent = [...mail].reverse().find((m) => m.to === OWNER);
+  assert.match(sent!.subject, /code/i, "the sign-in mail in the page's language");
+  await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
+  await page.waitForURL(`${base}/_/`);
+  await page.getByRole("heading", { level: 1, name: "Overview" }).waitFor();
+  await shoot(page, "lang-cp-en");
+
+  // The user menu offers Finnish, at both widths.
+  for (const view of VIEWS) {
+    await page.setViewportSize(view.viewport);
+    await page.locator(".kb-user-menu button[aria-haspopup]").click();
+    await page.getByRole("menuitem", { name: "Suomi" }).waitFor();
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize(VIEWS[1].viewport);
+  await page.locator(".kb-user-menu button[aria-haspopup]").click();
+  await page.getByRole("menuitem", { name: "Suomi" }).click();
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("lang"), "fi");
+  await shoot(page, "lang-cp-fi");
+  // Saved to the superadmin: another browser (English, no cookie of the switch) gets Finnish on the control panel.
+  const cookies = (await context.cookies()).filter((c) => c.name.includes("superadmin"));
+  const other = await newContext({ locale: "en-US" });
+  await other.addCookies(cookies);
+  const op = await other.newPage();
+  await op.goto("/_/");
+  await op.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  await other.close();
   await context.close();
   assert.deepEqual(problems, []);
 });

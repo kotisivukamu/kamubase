@@ -1,8 +1,9 @@
-import { type App, type Context, html, type User } from "@kamubase/core";
-import type { TalkTexts } from "./text.ts";
+import { type App, type Context, html, LANG_LOCALES, type SiteLang, type User } from "@kamubase/core";
+import { talkTexts } from "./text.ts";
 
 // Two moderator views besides the moderation list: the pages with their comment
-// counts (the list blueprint) and the install page (a stack of cards).
+// counts (the list blueprint) and the install page (a stack of cards), in
+// the request's language.
 
 const PER_PAGE = 25;
 
@@ -14,9 +15,10 @@ interface PageRow {
   latest: string;
 }
 
-export function addModeratorViews(app: App, t: TalkTexts, requireModerator: (c: Context) => Promise<User>, snippet: string): void {
-  const { db, ui, site } = app;
-  const fmt = new Intl.DateTimeFormat({ fi: "fi-FI", en: "en-GB", sv: "sv-FI" }[site.lang], { day: "numeric", month: "short", year: "numeric" });
+const dateFormat = (lang: SiteLang) => new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "short", year: "numeric" });
+
+export function addModeratorViews(app: App, requireModerator: (c: Context) => Promise<User>, snippet: string): void {
+  const { db, ui } = app;
 
   const count = db.prepare("SELECT count(DISTINCT page) AS n FROM comments WHERE deleted_at IS NULL AND (? = '' OR page LIKE ? ESCAPE '\\')");
   const list = db.prepare(
@@ -29,6 +31,8 @@ export function addModeratorViews(app: App, t: TalkTexts, requireModerator: (c: 
 
   app.routes.get("/admin/comments/pages", async (c) => {
     await requireModerator(c);
+    const t = talkTexts(app.lang(c));
+    const fmt = dateFormat(app.lang(c));
     const q = (c.req.query("q") ?? "").trim().slice(0, 200);
     const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
     const total = (count.get(q, like) as { n: number }).n;
@@ -77,6 +81,7 @@ export function addModeratorViews(app: App, t: TalkTexts, requireModerator: (c: 
 
   app.routes.get("/admin/comments/install", async (c) => {
     await requireModerator(c);
+    const t = talkTexts(app.lang(c));
     const origins = app.config.trustedOrigins;
     const sites = origins.length
       ? html`<ul class="kt-sites">${origins.map((o) => html`<li>${ui.icon("globe")}<span class="font-mono">${o}</span>${ui.badge(t.allowed, "success")}</li>`)}</ul>`
