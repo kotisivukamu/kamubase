@@ -1,6 +1,6 @@
 # kamubase
 
-kamubase is a small backend library for Node 24 and TypeScript. An app built
+kamubase is a small backend library for Node 26 and TypeScript. An app built
 on it is one process with one SQLite database and gets, without writing them:
 
 - user accounts (sign-in by emailed link or password) and roles
@@ -9,7 +9,8 @@ on it is one process with one SQLite database and gets, without writing them:
 - SQL migrations, mail, file storage (on the volume or in an S3 bucket),
   scheduled jobs, rate limits and optional continuous backup with Litestream
 - an MCP endpoint at `/mcp`, so superadmins can run the app from their own
-  agents (Claude Code, claude.ai) with full access, every change audited;
+  agents (Claude Code, claude.ai), with the access per area they approve
+  (none, read or write), every change audited;
   end users never use it
 
 The repository holds the library, three ready apps and an empty template:
@@ -24,7 +25,7 @@ The repository holds the library, three ready apps and an empty template:
 
 ## Quick start
 
-Needs Node 24 and pnpm 11.
+Needs Node 26 and pnpm 11.
 
     pnpm install
     pnpm build

@@ -1,6 +1,6 @@
 # @kamubase/core
 
-A small backend library for Node 24 and TypeScript. One app is one process
+A small backend library for Node 26 and TypeScript. One app is one process
 with one SQLite database, and comes with:
 
 - SQL migrations, applied at every boot
@@ -10,7 +10,8 @@ with one SQLite database, and comes with:
   usage, files, scheduled jobs, backups and settings
 - mail, file storage (local or S3), scheduled jobs and rate limits
 - an MCP endpoint at `/mcp`, so superadmins can run the app from their own
-  agents with full access, every change audited (end users never use it)
+  agents, with the access per area they approve (none, read or write),
+  every change audited (end users never use it)
 
 ```ts
 import { createApp } from "@kamubase/core";

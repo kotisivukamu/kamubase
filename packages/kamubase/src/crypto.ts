@@ -1,4 +1,4 @@
-// Web Crypto only, which Node 24 and browsers both have, so app code that
+// Web Crypto only, which Node 26 and browsers both have, so app code that
 // uses these runs unchanged in either.
 
 const encoder = new TextEncoder();

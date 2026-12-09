@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install -g pnpm@11.3.0
       - name: The tag is the version of every package
         run: |
@@ -89,7 +89,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version: 26
       # Trusted publishing needs npm 11.5.1 or later.
       - run: npm install -g npm@11 pnpm@11.3.0
       - run: node scripts/set-version.ts "${TAG#v}"
@@ -125,7 +125,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24
+          node-version: 26
       - run: npm install -g pnpm@11.3.0
       # npm takes a minute or two to serve a version it has just accepted.
       # Without this wait the lockfile step below fails with "no matching

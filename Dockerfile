@@ -4,7 +4,7 @@
 #   kamubase-template: the empty app, templates/base, the default)
 # The deploy copies the package's published files (dist, src, migrations,
 # public for the apps) plus its production dependencies.
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 ARG APP=kamubase-template
 RUN npm install -g pnpm@11.3.0
 WORKDIR /repo
@@ -14,7 +14,7 @@ RUN pnpm install --frozen-lockfile \
  && pnpm --filter "$APP" deploy --prod --legacy /app
 
 # The same Litestream as build/runtime.Dockerfile (test/backup.test.ts checks).
-FROM node:24-slim AS litestream
+FROM node:26-slim AS litestream
 ARG TARGETARCH
 ARG LITESTREAM_VERSION=0.5.19
 ARG LITESTREAM_SHA256_AMD64=35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87
@@ -23,7 +23,7 @@ ADD --checksum=sha256:${LITESTREAM_SHA256_AMD64} https://github.com/benbjohnson/
 ADD --checksum=sha256:${LITESTREAM_SHA256_ARM64} https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-arm64.tar.gz /tmp/litestream-arm64.tar.gz
 RUN tar -xzf "/tmp/litestream-${TARGETARCH}.tar.gz" -C /usr/local/bin litestream
 
-FROM node:24-slim
+FROM node:26-slim
 ENV NODE_ENV=production \
     KAMUBASE_DATA_DIR=/data \
     PORT=8080

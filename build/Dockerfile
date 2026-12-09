@@ -3,7 +3,7 @@
 # `builder-<sha12>` image by .github/workflows/images.yml; a hosting platform
 # pins one by tag. Same Node base as runtime.Dockerfile, so whatever a
 # dependency compiles here runs there.
-FROM node:24-slim
+FROM node:26-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \

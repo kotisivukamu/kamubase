@@ -164,7 +164,7 @@ for (const app of Object.keys(APPS) as App[]) {
     const { result, layer } = publishBuild(app, `${app}-ok`);
     assert.deepEqual(result, { ok: true });
 
-    // The runtime image is node:24-slim + this layer, running
+    // The runtime image is node:26-slim + this layer, running
     // `node src/server.ts` in /app with NODE_ENV=production.
     const rootfs = join(work, "rootfs", app);
     mkdirSync(rootfs, { recursive: true });

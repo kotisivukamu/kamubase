@@ -11,7 +11,7 @@
     "test:repo": "pnpm build && node scripts/with-tmpdir.ts node --test --test-timeout=900000 test/repo/*.repo.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "better-auth": "1.7.29",
     "playwright-core": "1.65.1"
   },

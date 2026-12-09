@@ -63,7 +63,7 @@ platform" and "Publishing from a customer repo" are that contract.
 
 ## Rules
 
-- Node 24 and TypeScript, run directly (`node src/server.ts`). Keep app code
+- Node 26 and TypeScript, run directly (`node src/server.ts`). Keep app code
   to erasable syntax: no enums, namespaces or parameter properties.
 - **Only `@kamubase/core` touches Node.** App and template code (`apps/*/src`,
   `templates/*/src`) never imports `node:*` (or a bare built-in), never uses

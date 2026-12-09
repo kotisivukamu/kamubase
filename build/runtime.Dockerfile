@@ -9,7 +9,7 @@
 # by version and by the checksums of its release's checksums.txt. The root
 # Dockerfile pins the same (test/backup.test.ts checks), and CI's tests run
 # this version.
-FROM node:24-slim AS litestream
+FROM node:26-slim AS litestream
 ARG TARGETARCH
 ARG LITESTREAM_VERSION=0.5.19
 ARG LITESTREAM_SHA256_AMD64=35d6df14ea5462e442a56f819318a6fd305ae7d9f8a5d9b71b27662124c2ec87
@@ -18,7 +18,7 @@ ADD --checksum=sha256:${LITESTREAM_SHA256_AMD64} https://github.com/benbjohnson/
 ADD --checksum=sha256:${LITESTREAM_SHA256_ARM64} https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-arm64.tar.gz /tmp/litestream-arm64.tar.gz
 RUN tar -xzf "/tmp/litestream-${TARGETARCH}.tar.gz" -C /usr/local/bin litestream
 
-FROM node:24-slim
+FROM node:26-slim
 ENV NODE_ENV=production \
     KAMUBASE_DATA_DIR=/data \
     PORT=8080
