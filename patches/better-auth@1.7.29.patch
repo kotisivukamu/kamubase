@@ -1,0 +1,17 @@
+diff --git a/dist/db/get-migration.mjs b/dist/db/get-migration.mjs
+index 95213b7a4942c11fdf09e51aa47b65d77b10b574..e50ee4a870746c394deb74d4e591d80f980d0333 100644
+--- a/dist/db/get-migration.mjs
++++ b/dist/db/get-migration.mjs
+@@ -319,8 +319,11 @@ function matchType(columnDataType, fieldType, dbType) {
+ 	function normalize(type) {
+ 		return type.toLowerCase().split("(")[0].trim();
+ 	}
+-	if (fieldType === "string[]" || fieldType === "number[]") return columnDataType.toLowerCase().includes("json");
+ 	const types = map[dbType];
++	if (fieldType === "string[]" || fieldType === "number[]") {
++		const column = normalize(columnDataType);
++		return columnDataType.toLowerCase().includes("json") || types.json.some((t) => t.toLowerCase() === column);
++	}
+ 	return (Array.isArray(fieldType) ? types["string"].map((t) => t.toLowerCase()) : types[fieldType].map((t) => t.toLowerCase())).includes(normalize(columnDataType));
+ }
+ /**

@@ -9,3 +9,5 @@ packages:
 allowBuilds:
   esbuild: false
   "@parcel/watcher": false
+patchedDependencies:
+  better-auth@1.7.29: patches/better-auth@1.7.29.patch

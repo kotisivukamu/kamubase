@@ -1283,6 +1283,21 @@ minute; `ON DELETE CASCADE` from the superadmin user). Tests:
 `test/agenttools.test.ts`, the the comments tools in
 `test/kamutalk-mcp.test.ts`, the browser flow in `test/e2e/frontdoor.e2e.ts`.
 
+## Better Auth patch (array columns on SQLite)
+
+`patches/better-auth@1.7.29.patch` (`patchedDependencies` in
+`pnpm-workspace.yaml`) carries upstream PR better-auth/better-auth#13042:
+Better Auth creates `string[]` columns as `TEXT` on SQLite, then its own
+schema check wants "json" in the type name and warns on every start (17
+warnings for the superadmin OAuth tables). The patch only changes that
+check (`matchType` in `dist/db/get-migration.mjs`); storage is unchanged.
+It applies in this repo only (development, tests, CI, the empty-app image):
+customer repos install `@kamubase/core` from npm and get Better Auth as
+published, warnings included, until a fixed release reaches them through
+`^1.7.29`. On a Better Auth bump: drop the patch if the release has the
+fix, else regenerate it (`pnpm patch`, `pnpm patch-commit`); the root pins
+`better-auth` exactly, so a stale patch fails the install visibly.
+
 ## Better Auth endpoints (allow-list)
 
 Both pools answer over HTTP only the Better Auth endpoints
