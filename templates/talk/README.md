@@ -130,15 +130,20 @@ same code is meant to run in the browser later. Read variables from
   address in Users and roles. It takes effect once that address is proven by
   a sign-in link, so a password sign-up with someone's address never
   moderates.
-- **Tools for agents**: add one with `talk.tool({ ... })` next to the route
-  that does the same thing, calling the same function (see `AGENTS.md`).
+- **Tools for agents**: add one with `talk.tool({ area, ... })` next to the
+  route that does the same thing, calling the same function (see
+  `AGENTS.md`); `area` is `comments`, a library area, or one declared with
+  `talk.toolArea({ name, title })`.
 
 ## Connect your agent
 
 End users never use MCP: commenters and moderators connect no agent. A
 superadmin can moderate from their own agent (Claude Code, claude.ai). The
-agent acts for the superadmin with full access, and every change is in the
-audit trail as theirs, marked "agent: <name>".
+agent acts for the superadmin within the access approved for it, and every
+change is in the audit trail as theirs, marked "agent: <name>". The
+approval page offers everything (the default), view only, or a level per
+area (none, read, write): Comments, Data, Users and roles, Files,
+Monitoring, Settings.
 
 Claude Code:
 

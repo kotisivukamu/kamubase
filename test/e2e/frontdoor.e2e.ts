@@ -513,10 +513,26 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
     await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
     await page.waitForURL(/\/mcp\/approve\?/);
-    await page.getByText("Claude Code pyytää täyttä pääsyä").waitFor();
-    await page.getByText("Agentti saa täyden pääsyn").waitFor();
+    await page.getByText("Claude Code pyytää pääsyä").waitFor();
     await page.getByText("Hyväksy kommentti").waitFor();
-    await page.getByText("SQL-kysely").waitFor();
+    await page.getByText(/SQL-kysely/).waitFor();
+    // The quick choices and the area rows keep in step (agents.js): view only sets every area to read,
+    // an area changed by hand clears the quick choice, everything sets each area to its highest level.
+    const comments = page.getByRole("group", { name: "Kommentit" });
+    await page.getByLabel("Vain katselu").check();
+    assert.equal(await comments.getByLabel("Katsoo").isChecked(), true);
+    assert.equal(await page.getByRole("group", { name: "Tiedot" }).getByLabel("Katsoo").isChecked(), true);
+    await comments.getByLabel("Toimii").check();
+    assert.equal(await page.getByLabel("Vain katselu").isChecked(), false);
+    assert.equal(await page.getByLabel("Kaikki oikeudet").isChecked(), false);
+    await page.getByLabel("Kaikki oikeudet").check();
+    assert.equal(await page.getByRole("group", { name: "Tiedot" }).getByLabel("Toimii").isChecked(), true);
+    assert.equal(await page.getByRole("group", { name: "Seuranta" }).getByLabel("Katsoo").isChecked(), true);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 860 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
     await shoot(page, "agent-approve");
     await page.getByRole("button", { name: "Hyväksy" }).click();
     await page.waitForURL((u) => u.href.startsWith(redirect));
@@ -544,7 +560,7 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
 
     await page.goto("/_/account");
     const row = page.locator(".kb-agent", { hasText: "Claude Code" });
-    await row.getByText("Täysi pääsy").waitFor();
+    await row.getByText("Kaikki oikeudet").waitFor();
     await row.getByText(/asti$/).waitFor();
     // The row fits the card: nothing to scroll sideways, the remove button inside the card.
     for (const width of [1280, 390]) {

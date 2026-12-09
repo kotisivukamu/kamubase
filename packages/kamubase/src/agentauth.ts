@@ -14,7 +14,7 @@ export const AGENT_REFRESH_SECONDS = 30 * 86400;
 /** A connection lasts at most this long from the superadmin's approval; then they approve again. */
 export const AGENT_GRANT_DAYS = 90;
 
-/** The scopes advertised and granted. An approval gives full access; the scopes exist so MCP clients work. */
+/** The scopes advertised and granted. They exist so MCP clients work; what an agent may do is the approval's access per area (mcp.ts). */
 export const AGENT_SCOPES = ["read", "write"] as const;
 
 export const mcpUrlOf = (base: string) => `${base}/mcp`;
@@ -28,7 +28,7 @@ export const AGENT_TABLES = {
   resource: "_kamubase_superadmin_oauth_resource",
   clientResource: "_kamubase_superadmin_oauth_client_resource",
   clientAssertion: "_kamubase_superadmin_oauth_client_assertion",
-  /** One row per superadmin and agent they approved: when (the 90-day cap counts from it) and when it was last used. */
+  /** One row per superadmin and agent they approved: when (the 90-day cap counts from it), the access per area (JSON), when it was last used. */
   grants: "_kamubase_superadmin_agent_grants",
 } as const;
 
@@ -76,6 +76,7 @@ export function ensureAgentGrants(db: DatabaseSync, userTable: string): void {
        user_id TEXT NOT NULL REFERENCES "${userTable}"(id) ON DELETE CASCADE,
        client_id TEXT NOT NULL,
        approved_at TEXT NOT NULL,
+       areas TEXT NOT NULL DEFAULT '{}',
        last_used_at TEXT,
        PRIMARY KEY (user_id, client_id)
      )`,

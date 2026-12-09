@@ -46,7 +46,7 @@ import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
 import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
 import { createUi, type Ui } from "./ui.ts";
 import { addLibraryTools } from "./agenttools.ts";
-import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
+import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolArea, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
 
 export { HTTPException } from "hono/http-exception";
@@ -73,7 +73,7 @@ export {
 } from "./feedback.ts";
 export { csvChunks, type DataExport, type SetupStep, toCsv, type UserDeleteHook } from "./datapages.ts";
 export type { UsageSeries } from "./controlplane.ts";
-export { AGENT_GRANT_DAYS, AGENT_SCOPES, type AgentScope, agentOf, checkToolInput, LEGACY_VERSIONS, type Localized, MCP_BODY_LIMIT, MODERN_VERSIONS, type ToolContext, type ToolDefinition, type ToolField, type ToolInput, type ToolSuperadmin } from "./mcp.ts";
+export { AGENT_GRANT_DAYS, AGENT_LEVELS, AGENT_SCOPES, type AgentGrant, type AgentLevel, type AgentScope, agentOf, CORE_AREAS, checkToolInput, LEGACY_VERSIONS, type Localized, MCP_BODY_LIMIT, MODERN_VERSIONS, type ToolArea, type ToolContext, type ToolDefinition, type ToolField, type ToolInput, type ToolSuperadmin } from "./mcp.ts";
 export { iconLinks } from "./icons.ts";
 export {
   CRON_DEFAULT_TIMEOUT_SECONDS,
@@ -294,10 +294,19 @@ export interface App {
   /** Words for the app's own audit actions (`{ "comment.approve": "approved a comment" }`). */
   addAuditLabels(labels: Record<string, string>): void;
   /**
+   * An area of the app's tools for agents (`{ name: "comments", title: { fi: "Kommentit", en: "Comments" } }`):
+   * the approval page grants each area none, read or write. Declare it
+   * before the tools that name it. The library's areas: data, users,
+   * files, cron, monitoring, settings.
+   */
+  toolArea(def: ToolArea): void;
+  /**
    * A tool for agents at `/mcp` (see AGENTS.md, "Agents (MCP)"). Agents are
-   * superadmins' only and have full access: the handler gets the superadmin
-   * (`ctx.superadmin`) and calls the same shared operation the app's route
-   * calls, with that superadmin as the actor (audited "via agent").
+   * superadmins' only, within the access per area the superadmin approved:
+   * the tool names its `area`; a read grant gives the area's read tools,
+   * write all of them. The handler gets the superadmin (`ctx.superadmin`)
+   * and calls the same shared operation the app's route calls, with that
+   * superadmin as the actor (audited "via agent").
    */
   tool<I = Record<string, unknown>>(def: ToolDefinition<I>): void;
   /**
@@ -1381,6 +1390,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       if (actor.pool !== "superadmin" || !via) throw new Error("app.audit: records what a user (a role-holder) did, or a tool's ctx.superadmin");
       audit.record("superadmin", actor.email, action, target ?? null, detail ?? null, via);
     },
+    toolArea: (def) => agents.area(def),
     tool: (def) => agents.tool(def),
     cron: (job) => cron.define(job),
     sendEmail,

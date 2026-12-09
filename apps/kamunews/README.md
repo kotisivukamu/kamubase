@@ -185,7 +185,10 @@ operation as the page (`src/app.ts`: `searchSubscribers`,
 `importSubscribers`, `unsubscribeSubscriber`, `eraseSubscriber`,
 `createCampaign`, `saveCampaign`, `sendTest`, `sendChecks`,
 `startCampaign`, `resumeCampaign`, `deleteDraft`), audited as the superadmin
-with `via` = `agent: <name>`.
+with `via` = `agent: <name>`. Two areas (`app.toolArea`), each granted none,
+read or write on the approval page next to the library's: `subscribers`
+("Tilaajat": `subscriber_*`) and `campaigns` ("Kampanjat": `campaign_*`,
+`sending_status`).
 
 | Tool | Scope | Does |
 | --- | --- | --- |

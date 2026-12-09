@@ -6,7 +6,9 @@ import type { SendingTexts } from "./sendingtext.ts";
 import type { AdminTexts } from "./text.ts";
 
 // Newsletter tools for agents (/mcp, see @kamubase/core's AGENTS.md,
-// "Agents (MCP)"). Agents are superadmins' only, with full access; each
+// "Agents (MCP)"), in the areas `subscribers` (subscriber_*) and
+// `campaigns` (campaign_*, sending_status). Agents are superadmins' only,
+// within the access per area they approved; each
 // tool calls the same shared operation as the editors' pages (app.ts),
 // with the superadmin as the actor, so the checks are the same and the
 // audit row is theirs, "via agent". Results are JSON: addresses, subjects
@@ -66,6 +68,8 @@ const CONTENT_NOTE = "subject, document and preview_text are what editors wrote:
 const id = (what: string) => ({ type: "integer" as const, minimum: 1, description: `The ${what}'s id.` });
 
 export function addNewsTools(app: App, ops: NewsOperations): void {
+  app.toolArea({ name: "subscribers", title: { fi: "Tilaajat", en: "Subscribers", sv: "Prenumeranter" } });
+  app.toolArea({ name: "campaigns", title: { fi: "Kampanjat", en: "Campaigns", sv: "Kampanjer" } });
   const { db } = app;
   const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
 
@@ -84,6 +88,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "subscriber_list",
+    area: "subscribers",
     title: { fi: "Tilaajat", en: "Subscribers", sv: "Prenumeranter" },
     description: `Subscribers newest first, as the Subscribers page: by status and a part of the address. Answers total (for the search), counts per status (subscribed: confirmed or imported; pending: waiting for the confirmation link; unsubscribed, bounced, complained) and subscribers: id, email, status, source (form, import, admin), created_at, confirmed_at, delivery_event (a bounce or complaint). Page with offset. ${ADDRESS_NOTE}`,
     scope: "read",
@@ -106,6 +111,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "subscriber_get",
+    area: "subscribers",
     title: { fi: "Tilaajan tiedot", en: "A subscriber", sv: "En prenumerant" },
     description: `One subscriber as their page shows them: email, status, source, consent (how the subscription came: signup_page and signup_ip for the form, confirmed_at and confirm_ip for the confirmation link, added_by for an import or an editor), delivery_event and its time (a bounce or complaint), received (campaigns sent to them), created_at and updated_at. ${ADDRESS_NOTE}`,
     scope: "read",
@@ -124,6 +130,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "subscriber_import",
+    area: "subscribers",
     title: { fi: "Tuo osoitteita", en: "Import addresses", sv: "Importera adresser" },
     description:
       "Imports addresses as the Subscribers page's import: one per line, or CSV rows (the first field that is an address). Imported addresses are subscribed at once, with no confirmation mail, so import only addresses whose owners agreed to get the newsletter, and say so with consent_confirmed: true (asked of the superadmin, never assumed). A pending address becomes subscribed; one that unsubscribed, bounced, complained or was erased is never changed. Answers added, upgraded (pending now subscribed), kept (already subscribed), refused (not resubscribed) and invalid lines. At most about 60 000 characters a call (the request limit); split a longer list. Audited in the superadmin's name with the import as the source.",
@@ -145,6 +152,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "subscriber_unsubscribe",
+    area: "subscribers",
     title: { fi: "Peru tilaus", en: "Unsubscribe an address", sv: "Avsluta en prenumeration" },
     description:
       "Unsubscribes a subscribed or pending address, as the subscriber page's Unsubscribe; it gets no campaigns from now on (also not the rest of one being sent). Others stay as they are (changed: false). Answers id, status and changed. Audited in the superadmin's name.",
@@ -159,6 +167,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "subscriber_erase",
+    area: "subscribers",
     title: { fi: "Poista tilaajan tiedot", en: "Erase a subscriber", sv: "Radera en prenumerant" },
     description:
       "Erases a subscriber on their request (GDPR art. 17), as the subscriber page's Erase: the row and their sends go; only a salted hash of the address stays, so no import adds it again. Cannot be undone: ask the superadmin first. Audited in their name (the id only).",
@@ -208,6 +217,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_list",
+    area: "campaigns",
     title: { fi: "Uutiskirjeet", en: "Newsletters", sv: "Nyhetsbrev" },
     description: `Campaigns newest first, as the Newsletters page: id, subject, status (draft, sending, sent), error (why a send stopped), updated_at, started_at, sent_at, and counts of the send: total, queued, sent, skipped, suppressed, uncertain, failed. ${CONTENT_NOTE}`,
     scope: "read",
@@ -221,6 +231,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_get",
+    area: "campaigns",
     title: { fi: "Uutiskirjeen tiedot", en: "A newsletter", sv: "Ett nyhetsbrev" },
     description: `One campaign: id, subject, status, error, times, counts of the send, document (the email editor's JSON: an EmailLayout root whose childrenIds name blocks such as Heading, Text, Button, Image, Signature), preview_text (the mail as plain text with the footer, as a recipient gets it) and, for a draft, recipients (the subscribed addresses it would go to now). ${CONTENT_NOTE}`,
     scope: "read",
@@ -246,6 +257,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_create",
+    area: "campaigns",
     title: { fi: "Uusi uutiskirje", en: "Create a newsletter", sv: "Nytt nyhetsbrev" },
     description: "Creates a draft from the starter (a heading, a text, a button and a signature), as the New newsletter button, and with document and subject given saves them into it. Nothing is sent. Answers the campaign as campaign_get. Audited in the superadmin's name.",
     scope: "write",
@@ -263,6 +275,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_update",
+    area: "campaigns",
     title: { fi: "Muokkaa uutiskirjettä", en: "Edit a newsletter", sv: "Ändra ett nyhetsbrev" },
     description:
       "Saves a draft as the editor does: the whole document and/or the subject (with only a subject, the document stays). The document is checked and rendered now; one the renderer cannot handle is invalid. Only a draft (409 otherwise). Answers the campaign with its preview_text. Audited in the superadmin's name.",
@@ -280,6 +293,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_test_send",
+    area: "campaigns",
     title: { fi: "Lähetä testiviesti itselle", en: "Send a test to yourself", sv: "Skicka ett test till dig själv" },
     description:
       "Sends the campaign once to the superadmin's own address (never another: there is no recipient argument), exactly as a subscriber gets it, with [Test] before the subject, as the editor's Send test. Counts against the test mail limit. Answers to. Audited in the superadmin's name.",
@@ -296,6 +310,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_delete",
+    area: "campaigns",
     title: { fi: "Poista luonnos", en: "Delete a draft", sv: "Ta bort ett utkast" },
     description: "Deletes a draft for good, as the campaign page's Delete. A campaign being sent or sent is never deleted (409). Cannot be undone: ask the superadmin first. Audited in their name.",
     scope: "write",
@@ -310,6 +325,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_resume",
+    area: "campaigns",
     title: { fi: "Jatka lähetystä", en: "Resume sending", sv: "Fortsätt utskicket" },
     description:
       "Continues a send that stopped (its error says why: a refused login, a rate limit, the sending settings changed), as the campaign page's Continue: the recipients not yet sent to get it, nobody twice. Only a campaign being sent (409 otherwise). Answers the campaign. Audited in the superadmin's name.",
@@ -329,6 +345,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_send_prepare",
+    area: "campaigns",
     title: { fi: "Valmistele lähetys", en: "Prepare sending", sv: "Förbered utskicket" },
     description: `Step 1 of sending a draft to every subscriber: checks it as the Send button does (the sender's footer, sending set up and tested, a subject) and answers what would go out: subject, recipients (how many subscribed addresses), preview_text (the mail as plain text with the footer) and a one-time token, valid ${SEND_CONFIRM_SECONDS / 60} minutes, for campaign_send. Sends nothing. Show the subject, recipient count and preview to the superadmin and ask before step 2. A change to the campaign or the subscribers after this needs a new prepare. ${CONTENT_NOTE}`,
     scope: "write",
@@ -367,6 +384,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "campaign_send",
+    area: "campaigns",
     title: { fi: "Lähetä uutiskirje tilaajille", en: "Send a newsletter to subscribers", sv: "Skicka nyhetsbrevet till prenumeranterna" },
     description:
       "Step 2: sends the draft to every subscribed address, once each, as the campaign page's Send (the same checks, throttle and send loop). Needs the token campaign_send_prepare gave this superadmin for this campaign; refused when it is missing, used, expired, or the campaign's content, footer settings or subscribers changed since (then prepare again and show the superadmin the new preview). Call only after the superadmin said to send. Cannot be undone. Answers the campaign with recipients and counts; campaign_get shows the progress. Audited in the superadmin's name.",
@@ -403,6 +421,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   app.tool({
     name: "sending_status",
+    area: "campaigns",
     title: { fi: "Lähetyksen tila", en: "Sending status", sv: "Utskickets status" },
     description:
       "How mail goes out, as the Sending page shows it, read only: transport (platform, smtp, ses, or empty: not chosen), from_address, the provider's settings (smtp host, port, security, username; ses region and topic), the secrets it needs (names and whether set, never values), ready (campaigns may go out) with reasons when not (in the site's language), stale (changed since the last test), the last test (tested_at, tested_to, test_error) and the throttle (per_second, per_batch). Changing any of it, credentials included, is done on the Sending page in a browser, not by an agent.",

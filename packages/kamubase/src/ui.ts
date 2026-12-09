@@ -242,6 +242,8 @@ export interface RadioOptions {
   options: readonly { value: string; label: Content; hint?: Content }[];
   value?: string;
   hint?: Content;
+  /** The choices side by side (wrapping on a narrow screen): short labels such as levels. */
+  inline?: boolean;
 }
 
 export interface CardOptions {
@@ -567,7 +569,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
       const radio = `<input${attrs({ type: "radio", class: "kb-radio", id, name: o.name, value: opt.value, checked: opt.value === o.value, "aria-describedby": hintId })}>`;
       return html`<div class="kb-check">${raw(radio)}<div class="kb-check-text"><label class="kb-label" for="${id}">${opt.label}</label>${opt.hint ? html`<p class="kb-hint" id="${hintId}">${opt.hint}</p>` : ""}</div></div>`;
     });
-    return html`<fieldset class="kb-fieldset"><legend class="kb-label">${o.legend}</legend>${o.hint ? html`<p class="kb-hint">${o.hint}</p>` : ""}<div class="kb-choices">${items}</div></fieldset>`;
+    return html`<fieldset class="kb-fieldset"><legend class="kb-label">${o.legend}</legend>${o.hint ? html`<p class="kb-hint">${o.hint}</p>` : ""}<div class="${cx("kb-choices", o.inline && "kb-choices-inline")}">${items}</div></fieldset>`;
   };
 
   const card = (o: CardOptions): Html => {

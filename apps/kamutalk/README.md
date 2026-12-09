@@ -16,7 +16,10 @@ tools (`src/tools.ts`) all call these, so a rule changes in one place.
 
 Every instance serves `/mcp` (the library's, see AGENTS.md "Agents (MCP)"):
 for superadmins only, never for commenters or moderators. kamutalk adds,
-on top of the library's tools, all audited as the superadmin through the agent:
+on top of the library's tools, all audited as the superadmin through the agent.
+They are the area `comments` ("Kommentit", `app.toolArea` in `src/tools.ts`):
+the approval page grants it none, read (the two list tools) or write (all six),
+next to the library's areas:
 
 | Tool | Scope | Does |
 | --- | --- | --- |

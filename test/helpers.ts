@@ -205,19 +205,24 @@ export async function registerAgent(call: Call, clientName = "Claude Code"): Pro
  * redirect, sends the browser to authorize with PKCE and the resource; a
  * superadmin signs in at the control plane's door (by link) and approves;
  * then the code is exchanged. `cookie`: a superadmin session already there.
+ * `grant`: what the superadmin chooses on the approval page: by default
+ * what the page has checked (every area at its highest level); "read" the
+ * "view only" quick choice (as a browser without JavaScript posts it: the
+ * rows stay as they were); an object sets each named area's row and leaves
+ * the rest at none, with no quick choice.
  */
 export async function connectAgent(
   call: Call,
   mail: Mail[],
   base: string,
   email: string,
-  opts: { scope?: string; cookie?: string; clientName?: string; resource?: string } = {},
+  opts: { scope?: string; cookie?: string; clientName?: string; clientId?: string; prompt?: string; resource?: string; grant?: "read" | Record<string, "none" | "read" | "write"> } = {},
 ): Promise<AgentConnection> {
   const redirect = "http://localhost:43117/callback";
-  const clientId = await registerAgent(call, opts.clientName);
+  const clientId = opts.clientId ?? (await registerAgent(call, opts.clientName));
   const { verifier, challenge } = await pkce();
   const resource = opts.resource ?? `${base}/mcp`;
-  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, scope: opts.scope ?? "read write offline_access", state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource });
+  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, scope: opts.scope ?? "read write offline_access", state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource, ...(opts.prompt ? { prompt: opts.prompt } : {}) });
   let jar = opts.cookie ?? "";
   let res = await call(`/_/auth/oauth2/authorize?${q}`, { origin: null, cookie: jar });
   assert.equal(res.status, 302, await res.clone().text());
@@ -250,7 +255,7 @@ export async function connectAgent(
   assert.equal(page.status, 200, await page.clone().text());
   assert.match(page.headers.get("content-security-policy") ?? "", /form-action 'self' http:\/\/localhost:43117/);
   const approvePage = await page.text();
-  res = await call("/mcp/approve", { cookie: jar, form: { oauth_query: location.slice("/mcp/approve?".length), decision: "approve" } });
+  res = await call("/mcp/approve", { cookie: jar, form: { oauth_query: location.slice("/mcp/approve?".length), decision: "approve", ...grantForm(approvePage, opts.grant) } });
   assert.equal(res.status, 303, await res.clone().text());
   const back = new URL(res.headers.get("location")!);
   assert.equal(back.origin + back.pathname, redirect);
@@ -260,6 +265,13 @@ export async function connectAgent(
   assert.equal(exchange.status, 200, JSON.stringify(exchange.body));
   const body = exchange.body as { access_token: string; refresh_token: string; scope: string };
   return { clientId, accessToken: body.access_token, refreshToken: body.refresh_token, scope: body.scope, cookie: jar, approvePage };
+}
+
+/** The approval form's access fields: the page's checked radios, the "view only" quick choice over them, or the given rows. */
+export function grantForm(approvePage: string, grant?: "read" | Record<string, "none" | "read" | "write">): Record<string, string> {
+  if (grant && grant !== "read") return Object.fromEntries(Object.entries(grant).map(([area, level]) => [`area_${area}`, level]));
+  const checked = Object.fromEntries([...approvePage.matchAll(/name="(area_[a-z0-9_]+|preset)" value="([a-z]+)" checked/g)].map((m) => [m[1]!, m[2]!]));
+  return grant === "read" ? { ...checked, preset: "read" } : checked;
 }
 
 /** A form-encoded request to the token endpoint, as agents send it. */

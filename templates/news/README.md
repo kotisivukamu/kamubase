@@ -99,8 +99,10 @@ A token that matches nobody gets exactly the same pages.
 
 End users never use MCP: editors and subscribers connect no agent. A
 superadmin can run the newsletter from their own agent (Claude Code,
-claude.ai). The agent acts for the superadmin with full access, and every
-change is in the audit trail as theirs, marked "agent: <name>".
+claude.ai). The agent acts for the superadmin within the access approved
+for it (everything, view only, or a level per area: Subscribers,
+Campaigns and the library's areas), and every change is in the audit
+trail as theirs, marked "agent: <name>".
 
     claude mcp add --transport http newsletter https://<this instance's host>/mcp
 

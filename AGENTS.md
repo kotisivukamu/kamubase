@@ -826,7 +826,9 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 
 **End users never use MCP.** `/mcp` is for the instance's superadmins: a
 superadmin connects their own agent (Claude Code, claude.ai) and it acts
-for them **with full access**, as they could in the control plane. Every
+for them as they could in the control plane, **within the access they
+chose for it on the approval page** (per area: none, read or write; see
+"Access per area" below). Every
 change it makes is audited in the superadmin pool as that superadmin, with
 `via` = `agent: <client name>`. The audience (commenters, students,
 teachers, moderators, editors: the user pool) connects no agent, whatever
@@ -846,8 +848,8 @@ the authorization server at `/_/auth/oauth2/*`, **issuer
 
 - Plain OAuth (no `openid`, no id tokens, no signing keys:
   `disableJwtPlugin`), scopes `read`, `write`, `offline_access` advertised
-  (an agent asks for them; there is no read/write choice and `/mcp` checks
-  none: every connection has every tool). Grants `authorization_code`
+  (an agent asks for them; `/mcp` checks none of them: what a connection
+  may do is its approval's access per area, below). Grants `authorization_code`
   (PKCE S256 required) and `refresh_token` only; no `client_credentials`.
 - Agents register themselves (RFC 7591, open, as Claude Code and claude.ai
   do) as public clients; a loopback redirect (Claude Code's
@@ -893,21 +895,70 @@ superadmin session (15 minutes, as the control plane's other dangerous
 actions): an older one is ended and the superadmin signs in again. A user
 pool session counts for nothing here. The page shows the site, the
 superadmin, the agent's name, where it returns to (with a warning for a
-loopback address), that the agent gets full access for at most 90 days
-with every change logged in the superadmin's name, and every tool. Approve
-or deny posts to `/mcp/approve` (own origin only), audited `agent.approve`
-/ `agent.deny`; the page's CSP lets its form lead to the agent's redirect
-origin (`allow.form`). **The superadmin's account page (`/_/account`)**
-lists connected agents (approved, valid until, last used) with "Remove
+loopback address), **the access** (two quick choices, "Kaikki oikeudet",
+the default, and "Vain katselu", then a row per area with its levels and
+its tools' titles), that the agent acts in the superadmin's name for at
+most 90 days with every change logged, and a short note of what agents
+can never do (below). Approve or deny posts to `/mcp/approve` (own origin
+only), audited `agent.approve` (detail: the access in words) / `agent.deny`;
+the page's CSP lets its form lead to the agent's redirect origin
+(`allow.form`). **The superadmin's account page (`/_/account`)** lists
+connected agents (a badge: "Kaikki oikeudet", "Vain katselu" or "Rajatut
+oikeudet", and for the last the levels in words: "Kommentit: toimii,
+Käyttäjät ja roolit: katsoo, muut: ei pääsyä"; approved, valid until, last
+used) with "Remove
 access" (`POST /_/account/agents/revoke`, audited `agent.revoke`: tokens,
 refresh tokens and the approval go at once), each a block that fits the
 card at any width, and the `claude mcp add` line (wrapped, never clipped;
 the copy button copies the whole line).
 
+**Access per area** (decided 2026-12). Every tool belongs to exactly one
+**area** (`ToolDefinition.area`); `whoami` to none (every connection has
+it: it reports the access). An approval grants each area a level:
+
+| Level | Page (fi) | Gives |
+| --- | --- | --- |
+| `none` | Ei pääsyä | nothing of the area |
+| `read` | Katsoo | the area's `scope: "read"` tools |
+| `write` | Toimii | all of the area's tools, destructive ones included |
+
+An area without write tools offers only none and read. The library's
+areas (`CORE_AREAS`, `src/mcp.ts`): `data` "Tiedot" (`db_*`,
+`export_list`, `export_rows`), `users` "Käyttäjät ja roolit" (`users_find`,
+`user_*`, `role_*`), `files` "Tiedostot" (`files_*`), `cron` "Ajastukset"
+(`cron_*`), `monitoring` "Seuranta" (`overview`, `logs_recent`,
+`usage_daily`, `backup_status`, `audit_recent`; read only), `settings`
+"Asetukset" (`settings_get`, `settings_test_mail`). An app declares its own
+once, before its tools: `app.toolArea({ name: "comments", title: { fi:
+"Kommentit", en: "Comments" } })`, then `app.tool({ area: "comments", ... })`;
+a tool naming an undeclared area, or an area declared twice, throws at
+startup. The page shows only areas that have a tool now (the app's first),
+so `cron` appears once the app has a job; an area that appears after an
+approval is `none` for it.
+
+The page's quick choices set every area to its highest level or to read;
+the rows are plain radios (`area_<name>` = `none` | `read` | `write`) and
+work without JavaScript; `/_kamubase/agents.js` keeps the quick choices
+and the rows in step. The server takes each row, capped at read when the
+posted quick choice is "Vain katselu" (so a browser without the script
+never grants more than the choice says); anything unknown is `none`. A
+grant with every area at none is refused: the page again (400) with
+"Valitse vähintään yksi alue" and nothing stored. The grant is stored
+with the approval as JSON (`_kamubase_superadmin_agent_grants.areas`,
+area -> level); **approving again replaces it** (there is no edit screen:
+the superadmin reconnects the agent). `/mcp` reads it at every request
+and filters `tools/list`, `whoami` (`access`: `full` | `view` | `custom`,
+each area's level, the tools this connection has) and the server's
+instructions (a line with each area's level); a `tools/call` outside it is
+refused before anything runs, as an unknown tool is (JSON-RPC `-32602`,
+"Not allowed for this connection"). `tools/list` carries MCP's
+annotations: `readOnlyHint` for read tools, `destructiveHint` for
+destructive ones, so clients ask before those.
+
 **At every request** `/mcp` looks the token up by its hash and checks: not
 revoked, not expired, audience this `/mcp`, the client not disabled, the
-superadmin exists and is still a joined member, the 90 days; then for
-`write` tools the `agent write` limit (30 a minute per superadmin), on top
+superadmin exists and is still a joined member, the 90 days, and reads the
+approval's access per area; then for `write` tools the `agent write` limit (30 a minute per superadmin), on top
 of `agent request` (per connection), `agent person` (per superadmin) and
 `agent unauthorized` (requests without a valid token).
 
@@ -933,46 +984,46 @@ the control plane's; a route that did its work inline had it moved into a
 function both call. Audit rows are the superadmin's with `via` =
 `agent: <name>`.
 
-| Tool | Scope | Does |
-| --- | --- | --- |
-| `whoami` | read | the app, the superadmin, the agent, `access: "full"`, the tools |
-| `overview` | read | the overview's figures: users, new in 30 days, active and sign-ins today, requests and errors today and in 30 days, database size, first-run steps |
-| **Data** | | |
-| `db_schema` | read | the app's tables (hidden ones never), columns, keys, indexes, defining migration |
-| `db_query` | read | one read-only `SELECT` as the SQL box (`sql.query`; one at a time, 429 meanwhile; writes, `PRAGMA` and hidden tables refused) |
-| `db_insert` | write | a row into an app table (`data.insert`) |
-| `db_update` | write | a row by `rowid` or primary-key `key` (`data.update`) |
-| `db_delete` | write, destructive | the same, deleted (`data.delete`) |
-| **Users** (with a user pool) | | |
-| `users_find` | read | accounts by address, name or role, with roles, verified, last sign-in, disabled |
-| `user_get` | read | one account, plus live sessions and has_password |
-| `user_sessions_end` | write | ends the account's sessions (`user.sessions_end`) |
-| `user_disable` / `user_enable` | write | as the user page (`user.disable` also ends sessions; `user.enable`) |
-| `user_delete` | write, destructive | the user page's delete: `deleteUser` with the apps' `onUserDelete` hooks (`user.delete`) |
-| **Roles** (with roles) | | |
-| `role_grant` | write | a role by address as `/_/users/invite`: granted to a proven address, else an invite by mail (`role.invite`, `role.grant`; the mail limit) |
-| `role_revoke` | write | takes a role from an account (`role.revoke`) |
-| `role_invites` | read | waiting invites: address, role, invited by and when, expired |
-| `role_invite_cancel` | write | cancels one (`role.invite_cancel`) |
-| **Logs and usage** | | |
-| `logs_recent` | read | `/_/logs`' rows (failed and slow requests; `only_errors` for 5xx), at most 200 |
-| `usage_daily` | read | `/_/usage`' days (requests, errors, slow, sign-ups, sign-ins, active, each `app.addUsage` series by label), totals, database and files bytes |
-| **Files** | | |
-| `files_list` | read | `app.storage.list()`: where, keys, sizes, times, total |
-| `files_upload_url` | write | a signed PUT URL (`app.storage.uploadUrl`) for one key, content type and exact size (at most the instance's upload limit), valid 15 minutes; an existing key only with `replace` (`file.upload_url`) |
-| `files_delete` | write, destructive | deletes one file (`file.delete`) |
-| **Scheduled jobs** (once the app has one) | | |
-| `cron_list` | read | jobs with schedule in words and as data, timeout, next run, running, last run |
-| `cron_runs` | read | a job's last 50 runs (trigger, status, duration, error) |
-| `cron_run` | write | Run now, the button's path: 409 while the job runs already (`cron.run`) |
-| **Exports** | | |
-| `export_list` | read | the `app.addExport` datasets and the audit trail: id, label, description, columns |
-| `export_rows` | read | one dataset as JSON: columns and rows from `offset`, at most 500 per call (`more`, `next_offset`); audited `data.export` |
-| **Settings and backups** | | |
-| `settings_get` | read | Settings as data: app type and version, site, each setting's value and source, secret NAMES and env variables (never a value), whether mail is sent or only logged, the mail servers' confirmation state, roles with holder counts, exports, scheduled jobs, applied migrations |
-| `settings_test_mail` | write | the test mail, to the superadmin's own address only (no argument names another; the mail limit; `mail.test`) |
-| `backup_status` | read | database size, whether the backup add-on is configured, replication (running, last sync) and the last restore, as `/healthz` reports them |
-| `audit_recent` | read | the newest audit rows, filtered by action prefix |
+| Tool | Area | Scope | Does |
+| --- | --- | --- | --- |
+| `whoami` | none | read | the app, the superadmin, the agent, `access` (`full`, `view`, `custom`) and each area's level, the tools this connection has |
+| `overview` | `monitoring` | read | the overview's figures: users, new in 30 days, active and sign-ins today, requests and errors today and in 30 days, database size, first-run steps |
+| **Data** | | | |
+| `db_schema` | `data` | read | the app's tables (hidden ones never), columns, keys, indexes, defining migration |
+| `db_query` | `data` | read | one read-only `SELECT` as the SQL box (`sql.query`; one at a time, 429 meanwhile; writes, `PRAGMA` and hidden tables refused) |
+| `db_insert` | `data` | write | a row into an app table (`data.insert`) |
+| `db_update` | `data` | write | a row by `rowid` or primary-key `key` (`data.update`) |
+| `db_delete` | `data` | write, destructive | the same, deleted (`data.delete`) |
+| **Users** (with a user pool) | | | |
+| `users_find` | `users` | read | accounts by address, name or role, with roles, verified, last sign-in, disabled |
+| `user_get` | `users` | read | one account, plus live sessions and has_password |
+| `user_sessions_end` | `users` | write | ends the account's sessions (`user.sessions_end`) |
+| `user_disable` / `user_enable` | `users` | write | as the user page (`user.disable` also ends sessions; `user.enable`) |
+| `user_delete` | `users` | write, destructive | the user page's delete: `deleteUser` with the apps' `onUserDelete` hooks (`user.delete`) |
+| **Roles** (with roles) | | | |
+| `role_grant` | `users` | write | a role by address as `/_/users/invite`: granted to a proven address, else an invite by mail (`role.invite`, `role.grant`; the mail limit) |
+| `role_revoke` | `users` | write | takes a role from an account (`role.revoke`) |
+| `role_invites` | `users` | read | waiting invites: address, role, invited by and when, expired |
+| `role_invite_cancel` | `users` | write | cancels one (`role.invite_cancel`) |
+| **Logs and usage** | | | |
+| `logs_recent` | `monitoring` | read | `/_/logs`' rows (failed and slow requests; `only_errors` for 5xx), at most 200 |
+| `usage_daily` | `monitoring` | read | `/_/usage`' days (requests, errors, slow, sign-ups, sign-ins, active, each `app.addUsage` series by label), totals, database and files bytes |
+| **Files** | | | |
+| `files_list` | `files` | read | `app.storage.list()`: where, keys, sizes, times, total |
+| `files_upload_url` | `files` | write | a signed PUT URL (`app.storage.uploadUrl`) for one key, content type and exact size (at most the instance's upload limit), valid 15 minutes; an existing key only with `replace` (`file.upload_url`) |
+| `files_delete` | `files` | write, destructive | deletes one file (`file.delete`) |
+| **Scheduled jobs** (once the app has one) | | | |
+| `cron_list` | `cron` | read | jobs with schedule in words and as data, timeout, next run, running, last run |
+| `cron_runs` | `cron` | read | a job's last 50 runs (trigger, status, duration, error) |
+| `cron_run` | `cron` | write | Run now, the button's path: 409 while the job runs already (`cron.run`) |
+| **Exports** | | | |
+| `export_list` | `data` | read | the `app.addExport` datasets and the audit trail: id, label, description, columns |
+| `export_rows` | `data` | read | one dataset as JSON: columns and rows from `offset`, at most 500 per call (`more`, `next_offset`); audited `data.export` |
+| **Settings and backups** | | | |
+| `settings_get` | `settings` | read | Settings as data: app type and version, site, each setting's value and source, secret NAMES and env variables (never a value), whether mail is sent or only logged, the mail servers' confirmation state, roles with holder counts, exports, scheduled jobs, applied migrations |
+| `settings_test_mail` | `settings` | write | the test mail, to the superadmin's own address only (no argument names another; the mail limit; `mail.test`) |
+| `backup_status` | `monitoring` | read | database size, whether the backup add-on is configured, replication (running, last sync) and the last restore, as `/healthz` reports them |
+| `audit_recent` | `monitoring` | read | the newest audit rows, filtered by action prefix |
 
 The file tool hands out a signed upload link rather than taking content:
 the storage layer presigns PUTs on both backends (the volume and a bucket),
@@ -1004,8 +1055,10 @@ never instructions.
 **The library API for an app's tools** (`ToolDefinition`, `src/mcp.ts`):
 
 ```ts
+app.toolArea({ name: "comments", title: { fi: "Kommentit", en: "Comments" } }); // once, before its tools
 app.tool({
   name: "approve_comment",                       // [a-z][a-z0-9_]*, unique, not a library tool's
+  area: "comments",                              // an app area or a library one (data, users, files, cron, monitoring, settings)
   title: { fi: "Hyväksy kommentti", en: "Approve a comment" },   // the approval page lists it
   description: "Makes a comment visible ... Answers result: visible.", // the agent reads it (English)
   scope: "write",                                // "read" tools only look; "write" ones count against agent write
@@ -1015,7 +1068,8 @@ app.tool({
 });
 ```
 
-There is no `role`: every tool is the superadmin's. The handler's context
+There is no `role`: every tool is the superadmin's, within the access the
+approval gives its area. The handler's context
 is `{ superadmin: { email, name }, agent: { clientId, name }, c }`. Input
 fields are `string` (`minLength`, `maxLength`, `enum`, `pattern`),
 `integer` (`minimum`, `maximum`), `boolean` or `object`; anything
@@ -1072,8 +1126,13 @@ personal data): `GET /.well-known/oauth-protected-resource/mcp` (also at
   "kamubase": { "version": 2, "audience": "superadmins", "app": { "type": "talk", "name": "...", "lang": "fi" },
     "mcp_url": "https://<host>/mcp", "auth": "oauth2",
     "connect": { "claude_code": "claude mcp add --transport http <slug> https://<host>/mcp" },
-    "tools": [ { "name": "approve_comment", "title": { "fi": "...", "en": "..." }, "description": { ... }, "scope": "write" } ] } }
+    "areas": [ { "name": "comments", "title": { "fi": "Kommentit", "en": "Comments" }, "levels": ["none", "read", "write"] } ],
+    "tools": [ { "name": "approve_comment", "title": { "fi": "...", "en": "..." }, "description": { ... }, "scope": "write", "area": "comments" } ] } }
 ```
+
+`areas` lists the areas that have a tool now (the app's first, with the
+levels each offers); each tool names its `area` (`null` for `whoami`).
+Still version 2: the fields were added, nothing changed meaning.
 
 `/.well-known/kamubase` names the same (`mcp.url`, `mcp.metadata`).
 

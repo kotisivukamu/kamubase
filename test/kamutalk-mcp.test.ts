@@ -171,5 +171,39 @@ test("the public description lists kamutalk's tools, with no roles", async () =>
   assert.equal(approve.roles, undefined);
   assert.equal(approve.scope, "write");
   assert.equal(approve.title.fi, "Hyväksy kommentti");
+  assert.equal(approve.area, "comments");
+  assert.deepEqual(meta.kamubase.areas[0], { name: "comments", title: { fi: "Kommentit", en: "Comments", sv: "Kommentarer" }, levels: ["none", "read", "write"] });
+  app.close();
+});
+
+test("a mixed grant: comments write, users and roles read, the rest none; the agent moderates but cannot touch accounts or data, and the account page says so", async () => {
+  const { app, mail, call, post, commenter } = await setup();
+  const anna = await commenter("anna@example.fi", "Anna");
+  const first = await post(anna, "/blogi/eka", "Hei kaikki");
+  const agent = await connectAgent(call, mail, BASE, OWNER, { grant: { comments: "write", users: "read" } });
+  assert.match(agent.approvePage, /Kommentit/);
+  assert.match(agent.approvePage, /name="area_comments" value="write" checked/);
+
+  const tools = (await rpc(call, agent.accessToken, "tools/list")).body.result.tools;
+  assert.deepEqual(tools.map((t: any) => t.name), ["whoami", "users_find", "user_get", "role_invites", "list_pending_comments", "list_comments", "approve_comment", "hide_comment", "delete_comment", "reply_to_comment"]);
+  const byName = Object.fromEntries(tools.map((t: any) => [t.name, t.annotations]));
+  assert.equal(byName.list_comments.readOnlyHint, true);
+  assert.equal(byName.approve_comment.readOnlyHint, false);
+  assert.equal(byName.approve_comment.destructiveHint, false);
+  assert.equal(byName.delete_comment.destructiveHint, true);
+
+  assert.deepEqual((await callTool(call, agent.accessToken, "approve_comment", { comment_id: first })).result, { id: first, result: "visible" });
+  assert.equal((await callTool(call, agent.accessToken, "users_find", { query: "anna" })).result.total, 1);
+  for (const [name, args] of [["user_disable", { user_id: "x" }], ["role_grant", { email: "x@example.fi", role: "moderator" }], ["db_query", { sql: "SELECT 1" }], ["logs_recent", {}]] as const) {
+    const r = await callTool(call, agent.accessToken, name, args);
+    assert.equal(r.body.error.code, -32602, name);
+    assert.match(r.body.error.message, /Not allowed for this connection/, name);
+  }
+  const who = await callTool(call, agent.accessToken, "whoami");
+  assert.equal(who.result.access, "custom");
+  assert.deepEqual(who.result.areas.map((a: any) => [a.area, a.level]), [["comments", "write"], ["data", "none"], ["users", "read"], ["files", "none"], ["monitoring", "none"], ["settings", "none"]]);
+
+  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  assert.match(page, /Kommentit: toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä/);
   app.close();
 });

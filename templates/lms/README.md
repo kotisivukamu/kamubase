@@ -103,8 +103,10 @@ same code is meant to run in the browser later. Read variables from
 
 End users never use MCP: teachers and students connect no agent. A
 superadmin can run the courses from their own agent (Claude Code,
-claude.ai). The agent acts for the superadmin with full access, and every
-change is in the audit trail as theirs, marked "agent: <name>".
+claude.ai). The agent acts for the superadmin within the access approved
+for it (everything, view only, or a level per area: Courses, Students and
+the library's areas), and every change is in the audit trail as theirs,
+marked "agent: <name>".
 
     claude mcp add --transport http courses https://<this instance's host>/mcp
 

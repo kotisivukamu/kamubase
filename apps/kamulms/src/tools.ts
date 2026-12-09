@@ -4,7 +4,9 @@ import { embedOf, embedPageUrl } from "./embed.ts";
 import type { Texts } from "./text.ts";
 
 // Course tools for agents (/mcp, see @kamubase/core's AGENTS.md, "Agents
-// (MCP)"). Agents are superadmins' only, with full access; each tool calls
+// (MCP)"), in the areas `courses` (course_*, lesson_*) and `students`
+// (student_*). Agents are superadmins' only, within the access per area
+// they approved; each tool calls
 // the same shared operation as the teachers' pages and the JSON API
 // (app.ts), with the superadmin as the actor, so the checks are the same
 // and the audit row is theirs, "via agent". Results are JSON: titles,
@@ -63,6 +65,8 @@ const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"] as const;
 const id = (what: string) => ({ type: "integer" as const, minimum: 1, description: `The ${what}'s id.` });
 
 export function addLmsTools(app: App, ops: LmsOperations): void {
+  app.toolArea({ name: "courses", title: { fi: "Kurssit", en: "Courses", sv: "Kurser" } });
+  app.toolArea({ name: "students", title: { fi: "Opiskelijat", en: "Students", sv: "Studerande" } });
   const { db } = app;
   const base = app.config.baseUrl.replace(/\/+$/, "");
   const expiresAt = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
@@ -136,6 +140,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "course_list",
+    area: "courses",
     title: { fi: "Kurssit", en: "Courses", sv: "Kurser" },
     description: `Every course, newest first, as the teachers' Courses page: id, slug, title, description, url, published, sequential, restricted (only enrolled students open it), sku and buy_url (sold in the shop), lesson_count and student_count (active enrolments). ${TEXT_NOTE}`,
     scope: "read",
@@ -147,6 +152,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "course_get",
+    area: "courses",
     title: { fi: "Kurssin tiedot", en: "A course", sv: "En kurs" },
     description: `One course with its lessons in order: each lesson's id, position, title, body (Markdown), free_preview (open to everyone), video (null, {kind: upload, key} or {kind: embed, provider, url}) and files (name, content_type, size). Also student_count (active) and revoked_count. ${TEXT_NOTE}`,
     scope: "read",
@@ -160,6 +166,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "course_create",
+    area: "courses",
     title: { fi: "Uusi kurssi", en: "Create a course", sv: "Ny kurs" },
     description: "Creates a course, as the New course form: a draft unless published is true. A taken slug is a conflict. Answers the course. Audited in the superadmin's name.",
     scope: "write",
@@ -169,6 +176,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "course_update",
+    area: "courses",
     title: { fi: "Muokkaa kurssia", en: "Update a course", sv: "Ändra en kurs" },
     description:
       "Changes a course's details: only the fields given. Setting published to true shows it to students. An empty sku stops selling it (and clears buy_url); a sku given without restricted also closes the course, as the API does. Answers the course. Audited in the superadmin's name.",
@@ -179,6 +187,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "course_delete",
+    area: "courses",
     title: { fi: "Poista kurssi", en: "Delete a course", sv: "Ta bort en kurs" },
     description:
       "Deletes a course for good with its lessons, videos, files, enrolments and the students' progress in it, as the course page's Delete. Cannot be undone: ask the superadmin first. Audited in their name.",
@@ -202,6 +211,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_add",
+    area: "courses",
     title: { fi: "Lisää oppitunti", en: "Add a lesson", sv: "Lägg till en lektion" },
     description: "Adds a lesson at the end of a course. Answers the lesson (as in course_get). Audited in the superadmin's name.",
     scope: "write",
@@ -211,6 +221,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_update",
+    area: "courses",
     title: { fi: "Muokkaa oppituntia", en: "Update a lesson", sv: "Ändra en lektion" },
     description: "Changes a lesson's title, text or free preview: only the fields given. Answers the lesson. Audited in the superadmin's name.",
     scope: "write",
@@ -220,6 +231,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_move",
+    area: "courses",
     title: { fi: "Siirrä oppitunti", en: "Move a lesson", sv: "Flytta en lektion" },
     description: "Moves a lesson to a position in its course (1 is first); the others shift. Answers the course's lessons in the new order (id, position, title). Audited in the superadmin's name.",
     scope: "write",
@@ -233,6 +245,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_delete",
+    area: "courses",
     title: { fi: "Poista oppitunti", en: "Delete a lesson", sv: "Ta bort en lektion" },
     description: "Deletes a lesson for good with its video, files and the students' progress in it; the lessons after it move up. Cannot be undone: ask the superadmin first. Audited in their name.",
     scope: "write",
@@ -249,6 +262,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_video_set_link",
+    area: "courses",
     title: { fi: "Lisää video linkillä", en: "Set a video link", sv: "Lägg till en video med länk" },
     description:
       "Makes a YouTube or Vimeo video the lesson's video, from its link (watch, share, embed or unlisted Vimeo link), as the lesson page's video field: only the provider and the video's id are kept. Anything else is invalid. An uploaded video the lesson had is deleted. Answers the lesson. Audited in the superadmin's name.",
@@ -259,6 +273,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_video_upload_url",
+    area: "courses",
     title: { fi: "Lataa video", en: "Upload a video", sv: "Ladda upp en video" },
     description: `Step 1 of uploading a video file (MP4, WebM or MOV) for a lesson: answers a signed url to PUT exactly size bytes to, with the headers given (curl -T <file> -H 'content-type: <type>' '<url>'), within ${Math.round(ops.limits.uploadSeconds / 60)} minutes, and the key. Nothing changes on the lesson until step 2, lesson_video_attach with that key. At most max_bytes.`,
     scope: "write",
@@ -279,6 +294,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_video_attach",
+    area: "courses",
     title: { fi: "Liitä ladattu video", en: "Attach an uploaded video", sv: "Bifoga en uppladdad video" },
     description:
       "Step 2 of uploading a video: after the PUT went through, makes the uploaded file (the key lesson_video_upload_url gave for this lesson) the lesson's video. A video the lesson had before (an uploaded file or a link) is replaced; an earlier uploaded file is deleted. Answers the lesson. Audited in the superadmin's name.",
@@ -289,6 +305,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_video_remove",
+    area: "courses",
     title: { fi: "Poista video", en: "Remove a video", sv: "Ta bort en video" },
     description: "Removes the lesson's video, an uploaded file (deleted for good) or a link, as the lesson page's Remove. Cannot be undone for an uploaded file. Answers the lesson. Audited in the superadmin's name.",
     scope: "write",
@@ -305,6 +322,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_file_upload_url",
+    area: "courses",
     title: { fi: "Lataa tiedosto oppitunnille", en: "Upload a lesson file", sv: "Ladda upp en fil till lektionen" },
     description: `Step 1 of adding a file students download (a worksheet, slides): answers a signed url to PUT exactly size bytes to with the headers given, within ${Math.round(ops.limits.uploadSeconds / 60)} minutes, and the file's id. Students see it only after step 2, lesson_file_attach. At most ${ops.limits.fileMaxBytes} bytes and ${ops.limits.filesPerLesson} files a lesson. An upload never attached is dropped after a while.`,
     scope: "write",
@@ -326,6 +344,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_file_attach",
+    area: "courses",
     title: { fi: "Julkaise ladattu tiedosto", en: "Attach an uploaded file", sv: "Bifoga en uppladdad fil" },
     description: "Step 2 of adding a lesson file: after the PUT went through, shows the file (file_id from lesson_file_upload_url) to students. Answers the file. Audited in the superadmin's name.",
     scope: "write",
@@ -335,6 +354,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "lesson_file_delete",
+    area: "courses",
     title: { fi: "Poista oppitunnin tiedosto", en: "Delete a lesson file", sv: "Ta bort en lektionsfil" },
     description: "Deletes a lesson file for good, as the lesson page's Remove. Cannot be undone: ask the superadmin first. Audited in their name.",
     scope: "write",
@@ -357,6 +377,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "student_list",
+    area: "students",
     title: { fi: "Kurssin opiskelijat", en: "A course's students", sv: "Kursens studerande" },
     description: `A course's enrolments, oldest first: id, email, state (active or revoked), source (invite or purchase), order_id, invited_by, created_at, revoked_at, notified_at (when the course mail went), account (null until they signed in once: name, verified, disabled, last_sign_in_at) and progress (lessons completed of lessons, last_activity_at: the latest completed lesson). With state, only active or revoked ones. ${TEXT_NOTE}`,
     scope: "read",
@@ -371,6 +392,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "student_add",
+    area: "students",
     title: { fi: "Lisää opiskelija", en: "Add a student", sv: "Lägg till en studerande" },
     description:
       "Enrols an address in a course by hand, as the students page's invite: a new address, or one revoked before (then it is granted by hand, so a refund of an old order no longer takes it away). With notify (default true) the student gets the course's mail with its link, once per course and address ever, within the invite mail limits. Answers the enrolment, changed (false when already enrolled) and notified. Audited in the superadmin's name.",
@@ -392,6 +414,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
   const setTool = (action: "revoke" | "restore", name: string, title: { fi: string; en: string; sv: string }, description: string) =>
     app.tool({
       name,
+      area: "students",
       title,
       description,
       scope: "write",
@@ -413,6 +436,7 @@ export function addLmsTools(app: App, ops: LmsOperations): void {
 
   app.tool({
     name: "student_status",
+    area: "students",
     title: { fi: "Opiskelijan tilanne", en: "A student's status", sv: "En studerandes status" },
     description: [
       "Why a person can or cannot see a course's lessons and videos, by their address. Read-only.",

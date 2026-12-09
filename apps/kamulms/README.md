@@ -416,7 +416,10 @@ same operation as the page and the JSON API (`src/app.ts`: `createCourse`,
 `moveLesson`, `setEmbed`, `videoUploadUrl` / `attachVideo`, `startFile` /
 `finishFile`, `enrol`, `setEnrollment`, `studentsOf`, `courseLock`, ...), so
 the rules and audit actions are the same; rows are the superadmin's with
-`via` = `agent: <name>`.
+`via` = `agent: <name>`. Two areas (`app.toolArea`), each granted none,
+read or write on the approval page next to the library's: `courses`
+("Kurssit": `course_*`, `lesson_*`) and `students` ("Opiskelijat":
+`student_*`).
 
 | Tool | Scope | Does |
 | --- | --- | --- |

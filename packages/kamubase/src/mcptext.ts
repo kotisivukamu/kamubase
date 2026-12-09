@@ -12,9 +12,29 @@ export interface AgentTexts {
   agent: string;
   returnsTo: string;
   loopback: string;
-  fullAccessTitle: string;
-  fullAccessText(days: number): string;
-  toolsTitle: string;
+  /** The approval's note: whose name changes are made in, how long it lasts, re-approval replaces. */
+  accessTitle: string;
+  accessText(days: number): string;
+  /** The quick choices above the areas. */
+  presetLegend: string;
+  presetAll: string;
+  presetAllHint: string;
+  presetRead: string;
+  presetReadHint: string;
+  presetCustom: string;
+  presetCustomHint: string;
+  areasTitle: string;
+  /** A level's name on the approval page (radio labels). */
+  levels: { none: string; read: string; write: string };
+  /** A level in the account page's summary: "Kommentit: toimii". */
+  levelWords: { none: string; read: string; write: string };
+  /** "muut" in "..., muut: ei pääsyä". */
+  others: string;
+  /** Before the write tools of an area that has read tools too: "Toimii: lisäksi ...". */
+  also: string;
+  chooseSomething: string;
+  neverTitle: string;
+  neverText: string;
   approve: string;
   deny: string;
   badRequestTitle: string;
@@ -32,6 +52,9 @@ export interface AgentTexts {
   until: readonly [string, string];
   never: string;
   fullAccess: string;
+  viewOnly: string;
+  limited: string;
+  colAccess: string;
   revoke: string;
   revokeQuestion: string;
   none: string;
@@ -40,23 +63,38 @@ export interface AgentTexts {
 const TEXTS: Record<SiteLang, AgentTexts> = {
   fi: {
     approveTitle: "Agentin yhdistäminen",
-    approveIntro: (client, site) => `${client} pyytää täyttä pääsyä palveluun ${site} pääkäyttäjän tunnuksillasi.`,
+    approveIntro: (client, site) => `${client} pyytää pääsyä palveluun ${site} pääkäyttäjän tunnuksillasi. Valitse, mitä se saa tehdä.`,
     signedInAs: "Pääkäyttäjä",
     app: "Palvelu",
     agent: "Agentti",
     returnsTo: "Palaa osoitteeseen",
     loopback: "Agentti toimii tällä tietokoneella. Hyväksy vain, jos aloitit yhdistämisen itse juuri nyt.",
-    fullAccessTitle: "Agentti saa täyden pääsyn",
-    fullAccessText: (days) =>
-      `Agentti voi lukea ja muuttaa kaikkia palvelun tietoja sekä antaa ja poistaa rooleja, kuten sinä hallintapaneelissa. Jokainen muutos kirjataan lokiin sinun nimissäsi. Pääsy on voimassa enintään ${days} päivää, ja voit poistaa sen omalta sivultasi hallintapaneelissa.`,
-    toolsTitle: "Agentin työkalut",
+    accessTitle: "Agentti toimii sinun nimissäsi",
+    accessText: (days) =>
+      `Agentti tekee sallituilla alueilla saman kuin sinä hallintapaneelissa. Jokainen muutos kirjataan lokiin sinun nimissäsi. Pääsy on voimassa enintään ${days} päivää, ja voit poistaa sen omalta sivultasi hallintapaneelissa. Uusi hyväksyntä korvaa aiemmat oikeudet.`,
+    presetLegend: "Oikeudet",
+    presetAll: "Kaikki oikeudet",
+    presetAllHint: "Agentti voi katsoa ja muuttaa kaikkea alla olevaa.",
+    presetRead: "Vain katselu",
+    presetReadHint: "Agentti voi katsoa tietoja mutta ei muuta mitään.",
+    presetCustom: "Valitse alueittain",
+    presetCustomHint: "Oikeudet alla olevien valintojen mukaan.",
+    areasTitle: "Alueet",
+    levels: { none: "Ei pääsyä", read: "Katsoo", write: "Toimii" },
+    levelWords: { none: "ei pääsyä", read: "katsoo", write: "toimii" },
+    others: "muut",
+    also: "lisäksi",
+    chooseSomething: "Valitse vähintään yksi alue, jolle agentti saa pääsyn.",
+    neverTitle: "Agentti ei voi koskaan",
+    neverText:
+      "hallita pääkäyttäjiä, muuttaa oman tilisi turvallisuutta (salasana, kaksivaiheinen kirjautuminen, istunnot, agentit), vahvistaa sähköpostipalvelinta eikä ladata koko tietokantaa. Ne tehdään hallintapaneelissa.",
     approve: "Hyväksy",
     deny: "Peru",
     badRequestTitle: "Pyyntö ei kelpaa",
     badRequestText: "Yhdistämispyyntö on vanhentunut tai virheellinen. Aloita yhdistäminen uudelleen agentista.",
     frontPage: "Etusivulle",
     cardTitle: "Agentit",
-    cardText: "Agentit, joille olet antanut pääsyn tähän palveluun. Agentilla on täysi pääsy, ja sen muutokset kirjataan lokiin sinun nimissäsi.",
+    cardText: "Agentit, joille olet antanut pääsyn tähän palveluun. Agentin muutokset kirjataan lokiin sinun nimissäsi.",
     connectTitle: "Yhdistä agentti",
     connectText: "Lisää tämä osoite agenttiisi. Claude Codessa:",
     connectOther: "Agentti avaa selaimeen hallintapaneelin kirjautumisen. Kirjaudu ja hyväksy.",
@@ -65,30 +103,48 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colValid: "Voimassa",
     until: ["", " asti"],
     never: "Ei vielä",
-    fullAccess: "Täysi pääsy",
+    fullAccess: "Kaikki oikeudet",
+    viewOnly: "Vain katselu",
+    limited: "Rajatut oikeudet",
+    colAccess: "Oikeudet",
     revoke: "Poista pääsy",
     revokeQuestion: "Poistetaanko agentin pääsy? Agentti ei voi enää toimia puolestasi.",
     none: "Et ole yhdistänyt agentteja.",
   },
   en: {
     approveTitle: "Connect an agent",
-    approveIntro: (client, site) => `${client} asks for full access to ${site} as you, a superadmin.`,
+    approveIntro: (client, site) => `${client} asks for access to ${site} as you, a superadmin. Choose what it may do.`,
     signedInAs: "Superadmin",
     app: "Service",
     agent: "Agent",
     returnsTo: "Returns to",
     loopback: "The agent runs on this computer. Approve only if you started connecting it yourself just now.",
-    fullAccessTitle: "The agent gets full access",
-    fullAccessText: (days) =>
-      `The agent can read and change all of the service's data and give and revoke roles, as you can in the control panel. Every change is recorded in the audit log in your name. The access lasts at most ${days} days, and you can remove it on your own page in the control panel.`,
-    toolsTitle: "The agent's tools",
+    accessTitle: "The agent acts in your name",
+    accessText: (days) =>
+      `In the areas you allow, the agent does what you can do in the control panel. Every change is recorded in the audit log in your name. The access lasts at most ${days} days, and you can remove it on your own page in the control panel. A new approval replaces the earlier access.`,
+    presetLegend: "Access",
+    presetAll: "Everything",
+    presetAllHint: "The agent can view and change everything below.",
+    presetRead: "View only",
+    presetReadHint: "The agent can view data but changes nothing.",
+    presetCustom: "Choose by area",
+    presetCustomHint: "Access as chosen below.",
+    areasTitle: "Areas",
+    levels: { none: "No access", read: "View", write: "View and change" },
+    levelWords: { none: "no access", read: "view", write: "view and change" },
+    others: "others",
+    also: "also",
+    chooseSomething: "Choose at least one area the agent may access.",
+    neverTitle: "An agent can never",
+    neverText:
+      "manage superadmins, change your own account's security (password, two-step sign-in, sessions, agents), confirm a mail server or download the whole database. These are done in the control panel.",
     approve: "Approve",
     deny: "Cancel",
     badRequestTitle: "This request is not valid",
     badRequestText: "The request to connect has expired or is broken. Start connecting again from the agent.",
     frontPage: "Front page",
     cardTitle: "Agents",
-    cardText: "Agents you gave access to this service. An agent has full access, and its changes are recorded in the audit log in your name.",
+    cardText: "Agents you gave access to this service. An agent's changes are recorded in the audit log in your name.",
     connectTitle: "Connect an agent",
     connectText: "Add this address to your agent. In Claude Code:",
     connectOther: "The agent opens the control panel's sign-in in the browser. Sign in and approve.",
@@ -97,30 +153,48 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colValid: "Valid",
     until: ["until ", ""],
     never: "Not yet",
-    fullAccess: "Full access",
+    fullAccess: "Everything",
+    viewOnly: "View only",
+    limited: "Limited access",
+    colAccess: "Access",
     revoke: "Remove access",
     revokeQuestion: "Remove the agent's access? It can no longer act for you.",
     none: "You have not connected any agents.",
   },
   sv: {
     approveTitle: "Anslut en agent",
-    approveIntro: (client, site) => `${client} ber om full åtkomst till ${site} som du, en superadministratör.`,
+    approveIntro: (client, site) => `${client} ber om åtkomst till ${site} som du, en superadministratör. Välj vad den får göra.`,
     signedInAs: "Superadministratör",
     app: "Tjänst",
     agent: "Agent",
     returnsTo: "Återvänder till",
     loopback: "Agenten körs på den här datorn. Godkänn bara om du själv började ansluta den just nu.",
-    fullAccessTitle: "Agenten får full åtkomst",
-    fullAccessText: (days) =>
-      `Agenten kan läsa och ändra alla tjänstens uppgifter och ge och ta bort roller, så som du kan i kontrollpanelen. Varje ändring förs in i loggen i ditt namn. Åtkomsten gäller högst ${days} dagar, och du kan ta bort den på din egen sida i kontrollpanelen.`,
-    toolsTitle: "Agentens verktyg",
+    accessTitle: "Agenten agerar i ditt namn",
+    accessText: (days) =>
+      `Inom de områden du tillåter gör agenten det du kan göra i kontrollpanelen. Varje ändring förs in i loggen i ditt namn. Åtkomsten gäller högst ${days} dagar, och du kan ta bort den på din egen sida i kontrollpanelen. Ett nytt godkännande ersätter den tidigare åtkomsten.`,
+    presetLegend: "Åtkomst",
+    presetAll: "Allt",
+    presetAllHint: "Agenten kan visa och ändra allt nedan.",
+    presetRead: "Endast visning",
+    presetReadHint: "Agenten kan visa uppgifter men ändrar inget.",
+    presetCustom: "Välj per område",
+    presetCustomHint: "Åtkomst enligt valen nedan.",
+    areasTitle: "Områden",
+    levels: { none: "Ingen åtkomst", read: "Visa", write: "Visa och ändra" },
+    levelWords: { none: "ingen åtkomst", read: "visa", write: "visa och ändra" },
+    others: "övriga",
+    also: "även",
+    chooseSomething: "Välj minst ett område som agenten får åtkomst till.",
+    neverTitle: "En agent kan aldrig",
+    neverText:
+      "hantera superadministratörer, ändra ditt eget kontos säkerhet (lösenord, tvåstegsinloggning, sessioner, agenter), bekräfta en e-postserver eller ladda ner hela databasen. Det görs i kontrollpanelen.",
     approve: "Godkänn",
     deny: "Avbryt",
     badRequestTitle: "Begäran är inte giltig",
     badRequestText: "Begäran om anslutning har gått ut eller är felaktig. Börja ansluta på nytt från agenten.",
     frontPage: "Till startsidan",
     cardTitle: "Agenter",
-    cardText: "Agenter som du gett åtkomst till tjänsten. En agent har full åtkomst, och dess ändringar förs in i loggen i ditt namn.",
+    cardText: "Agenter som du gett åtkomst till tjänsten. Agentens ändringar förs in i loggen i ditt namn.",
     connectTitle: "Anslut en agent",
     connectText: "Lägg till den här adressen i din agent. I Claude Code:",
     connectOther: "Agenten öppnar kontrollpanelens inloggning i webbläsaren. Logga in och godkänn.",
@@ -129,7 +203,10 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colValid: "Giltig",
     until: ["till ", ""],
     never: "Inte ännu",
-    fullAccess: "Full åtkomst",
+    fullAccess: "Allt",
+    viewOnly: "Endast visning",
+    limited: "Begränsad åtkomst",
+    colAccess: "Åtkomst",
     revoke: "Ta bort åtkomsten",
     revokeQuestion: "Ta bort agentens åtkomst? Den kan inte längre agera för dig.",
     none: "Du har inte anslutit några agenter.",

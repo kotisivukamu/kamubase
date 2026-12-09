@@ -35,7 +35,8 @@ no features of its own yet. Everything else is added here, by the rules in
 - **Agents** (`/mcp`): for superadmins only, never for end users. A
   superadmin connects their own agent (`claude mcp add --transport http
   <name> https://<host>/mcp`, then sign in to the control panel and
-  approve); it acts for them with full access: the app's tables
+  approve, choosing per area what it may do: none, read or write); it acts
+  for them within that: the app's tables
   (`db_schema`, `db_query`, `db_insert`, `db_update`, `db_delete`), users and
   roles, the audit log, and any tools the repo adds (`app.tool`). Every
   change is audited as the superadmin, marked "agent: <name>". Connected

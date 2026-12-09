@@ -1,4 +1,4 @@
-// Agents (MCP at /mcp) on the library: superadmins only, full access. The
+// Agents (MCP at /mcp) on the library: superadmins only, with the access per area they approved. The
 // OAuth flow an agent goes through (registration, PKCE, the superadmin's
 // sign-in at the control plane's door and the approval), the protocol in
 // both revisions, the library's tools, and one test per threat: a user-pool
@@ -59,8 +59,10 @@ async function setup(opts: { limits?: Record<string, { max?: number; per?: numbe
     remove(await requireEditor(c), Number(c.req.param("id")));
     return c.json({ ok: true });
   });
+  app.toolArea({ name: "notes", title: { fi: "Muistiinpanot", en: "Notes" } });
   app.tool({
     name: "delete_note",
+    area: "notes",
     title: { fi: "Poista muistiinpano", en: "Delete a note" },
     description: "Deletes a note for good.",
     scope: "write",
@@ -108,6 +110,14 @@ test("discovery: public metadata names the superadmin pool as the authorization 
   assert.deepEqual(meta.kamubase.tools.map((t: any) => t.name), [...LIBRARY_TOOLS, "delete_note"]);
   assert.ok(meta.kamubase.tools.every((t: any) => !("roles" in t)));
   assert.equal(meta.kamubase.tools.at(-1).title.fi, "Poista muistiinpano");
+  // Each tool's area, and the areas with their titles and levels (whoami is in none: every connection has it).
+  assert.equal(meta.kamubase.version, 2);
+  assert.equal(meta.kamubase.tools.at(-1).area, "notes");
+  assert.equal(meta.kamubase.tools[0].area, null);
+  assert.equal(meta.kamubase.tools.find((t: any) => t.name === "db_query").area, "data");
+  assert.deepEqual(meta.kamubase.areas.map((a: any) => a.name), ["notes", "data", "users", "files", "monitoring", "settings"]);
+  assert.deepEqual(meta.kamubase.areas[0], { name: "notes", title: { fi: "Muistiinpanot", en: "Notes" }, levels: ["none", "read", "write"] });
+  assert.deepEqual(meta.kamubase.areas.find((a: any) => a.name === "monitoring").levels, ["none", "read"]);
   assert.doesNotMatch(JSON.stringify(meta), /@/);
   assert.deepEqual(await (await call("/.well-known/oauth-protected-resource", { origin: null })).json(), meta);
   // The authorization server's metadata at both of RFC 8414's places.
@@ -157,9 +167,20 @@ test("a superadmin connects: the control plane's sign-in, the approval with ever
   assert.equal(agent.scope, "read write offline_access");
   assert.match(agent.approvePage, /Claude Code/);
   assert.match(agent.approvePage, new RegExp(OWNER));
-  assert.match(agent.approvePage, /täyden pääsyn/);
+  // The access: two quick choices (everything, the default), a row per area with three levels and its tools.
+  assert.match(agent.approvePage, /name="preset" value="all" checked/);
+  assert.match(agent.approvePage, /Kaikki oikeudet/);
+  assert.match(agent.approvePage, /Vain katselu/);
+  for (const area of ["notes", "data", "users", "files", "settings"]) assert.match(agent.approvePage, new RegExp(`name="area_${area}" value="write" checked`), area);
+  assert.match(agent.approvePage, /name="area_monitoring" value="read" checked/);
+  for (const level of ["none", "read"]) assert.match(agent.approvePage, new RegExp(`name="area_monitoring" value="${level}"`));
+  assert.doesNotMatch(agent.approvePage, /name="area_monitoring" value="write"/, "an area without write tools offers none and read only");
+  assert.doesNotMatch(agent.approvePage, /name="area_cron"/, "no jobs, no area");
+  for (const text of ["Muistiinpanot", "Käyttäjät ja roolit", "Seuranta", "Ei pääsyä", "Katsoo", "Toimii", "Ne tehdään hallintapaneelissa"]) assert.match(agent.approvePage, new RegExp(text));
+  assert.match(agent.approvePage, /\/_kamubase\/agents\.js/);
   assert.doesNotMatch(agent.approvePage, /name="access"/, "no read/write choice");
-  for (const title of ["Kuka olen", "SQL-kysely", "Poista rivi", "Anna rooli", "Poista muistiinpano"]) assert.match(agent.approvePage, new RegExp(title));
+  for (const title of ["SQL-kysely", "Poista rivi", "Anna rooli", "Poista muistiinpano"]) assert.match(agent.approvePage, new RegExp(title));
+  assert.equal(JSON.parse((app.db.prepare("SELECT areas FROM _kamubase_superadmin_agent_grants").get() as { areas: string }).areas).notes, "write");
   assert.match(agent.approvePage, /localhost:43117/);
   assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE pool = 'superadmin' AND action = 'agent.approve' AND actor = ? AND target = 'Claude Code'").get(OWNER));
   // Stored hashed: the token itself is nowhere in the database.
@@ -380,7 +401,7 @@ test("revoke: the superadmin's account page lists the agent; removing it ends th
   const page = await (await call("/_/account", { cookie: agent.cookie })).text();
   assert.match(page, /Agentit/);
   assert.match(page, /Claude Code/);
-  assert.match(page, /Täysi pääsy/);
+  assert.match(page, /Kaikki oikeudet/);
   // Valid for 90 days from the approval.
   const until = new Intl.DateTimeFormat("fi-FI", { day: "numeric", month: "short", year: "numeric" }).format(new Date(Date.now() + 90 * 86400_000));
   assert.match(page, new RegExp(`Voimassa</dt><dd><time[^>]*>${until}</time> asti`));
@@ -568,13 +589,21 @@ test("hidden: the agents' tables never show in the data browser, the SQL box or 
 
 test("tool definitions are checked when made; tools have no role", async () => {
   const { app } = await setup();
-  const base = { title: "x", description: "x", scope: "read" as const, handler: () => ({}) };
+  const base = { title: "x", description: "x", area: "data", scope: "read" as const, handler: () => ({}) };
   assert.throws(() => app.tool({ ...base, name: "Bad-Name" }), /lowercase/);
   assert.throws(() => app.tool({ ...base, name: "whoami" }), /exists/);
   assert.throws(() => app.tool({ ...base, name: "db_query" }), /exists/);
   assert.throws(() => app.tool({ ...base, name: "x", role: "editor" } as never), /no role/);
   assert.throws(() => app.tool({ ...base, name: "y", input: { properties: {}, required: ["id"] } }), /required id/);
   assert.throws(() => app.tool({ ...base, name: "z", scope: "admin" as never }), /scope/);
+  // Every tool is in an area the library has or the app declared before it.
+  assert.throws(() => app.tool({ ...base, name: "w", area: "billing" }), /unknown area billing.*app\.toolArea/);
+  assert.throws(() => app.tool({ ...base, name: "v", area: undefined as never }), /unknown area/);
+  assert.throws(() => app.toolArea({ name: "data", title: "Data" }), /exists/);
+  assert.throws(() => app.toolArea({ name: "notes", title: "Notes" }), /exists/);
+  assert.throws(() => app.toolArea({ name: "Bad Area", title: "x" }), /lowercase/);
+  app.toolArea({ name: "billing", title: { fi: "Laskutus", en: "Billing" } });
+  app.tool({ ...base, name: "w", area: "billing" });
   // app.audit takes a user, or a tool's superadmin: never a lookalike.
   assert.throws(() => app.audit({ pool: "superadmin", email: OWNER, name: "x" } as unknown as ToolSuperadmin, "x"), /ctx.superadmin/);
   app.close();
@@ -623,5 +652,90 @@ test("writes through agents: at most 30 a minute per superadmin (agent write), o
   assert.ok(third.result.retryAfter > 0);
   assert.equal(count(app, "notes"), 1);
   assert.equal((await callTool(call, agent.accessToken, "db_query", { sql: "SELECT count(*) FROM notes" })).isError, false);
+  app.close();
+});
+
+const READ_TOOLS = ["whoami", "overview", "db_schema", "db_query", "users_find", "user_get", "role_invites", "logs_recent", "usage_daily", "files_list", "export_list", "export_rows", "settings_get", "backup_status", "audit_recent"];
+const grantRow = (app: App) => JSON.parse((app.db.prepare("SELECT areas FROM _kamubase_superadmin_agent_grants").get() as { areas: string }).areas);
+
+test("view only: the agent sees and calls only read tools; a write is refused as an unknown tool is; whoami, the instructions and the account page say so", async () => {
+  const { app, call, connect } = await setup();
+  // The "view only" quick choice as a browser without JavaScript posts it: the rows still at write, capped to read.
+  const agent = await connect({ grant: "read" });
+  assert.deepEqual(grantRow(app), { notes: "read", data: "read", users: "read", files: "read", monitoring: "read", settings: "read" });
+  const tools = (await rpc(call, agent.accessToken, "tools/list")).body.result.tools;
+  assert.deepEqual(tools.map((t: any) => t.name), READ_TOOLS);
+  assert.ok(tools.every((t: any) => t.annotations.readOnlyHint === true && t.annotations.destructiveHint === false));
+  for (const [name, args] of [["db_insert", { table: "notes", values: { body: "x" } }], ["delete_note", { id: 1 }]] as const) {
+    for (const modern of [false, true]) {
+      const r = await callTool(call, agent.accessToken, name, args, modern);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.error.code, -32602, name);
+      assert.match(r.body.error.message, /Not allowed for this connection/);
+    }
+  }
+  assert.equal(count(app, "notes"), 1, "nothing written");
+  const who = await callTool(call, agent.accessToken, "whoami");
+  assert.equal(who.result.access, "view");
+  assert.deepEqual(who.result.areas.map((a: any) => [a.area, a.level]), [["notes", "read"], ["data", "read"], ["users", "read"], ["files", "read"], ["monitoring", "read"], ["settings", "read"]]);
+  assert.deepEqual(who.result.tools.map((t: any) => t.name), READ_TOOLS);
+  const init = await rpc(call, agent.accessToken, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } });
+  assert.match(init.body.result.instructions, /access per area: Notes \(notes\): read; Data \(data\): read/);
+  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  assert.match(page, /Vain katselu/);
+  assert.doesNotMatch(page, /Kaikki oikeudet/);
+  app.close();
+});
+
+test("a mixed grant: notes write, users read, the rest none; the list, calls, whoami and the account page follow it; approving again replaces it", async () => {
+  const { app, call, connect } = await setup();
+  const agent = await connect({ grant: { notes: "write", users: "read" } });
+  assert.deepEqual(grantRow(app), { notes: "write", data: "none", users: "read", files: "none", monitoring: "none", settings: "none" });
+  const names = (await rpc(call, agent.accessToken, "tools/list")).body.result.tools.map((t: any) => t.name);
+  assert.deepEqual(names, ["whoami", "users_find", "user_get", "role_invites", "delete_note"]);
+  assert.equal((await callTool(call, agent.accessToken, "delete_note", { id: 1 })).result.deleted, 1);
+  assert.match((await callTool(call, agent.accessToken, "user_delete", { user_id: "x" })).body.error.message, /Not allowed/);
+  assert.match((await callTool(call, agent.accessToken, "db_query", { sql: "SELECT 1" })).body.error.message, /Not allowed/);
+  // A tool that does not exist stays an unknown tool.
+  assert.match((await callTool(call, agent.accessToken, "no_such_tool")).body.error.message, /Unknown tool/);
+  const who = await callTool(call, agent.accessToken, "whoami");
+  assert.equal(who.result.access, "custom");
+  assert.deepEqual(Object.fromEntries(who.result.areas.map((a: any) => [a.area, a.level])), { notes: "write", data: "none", users: "read", files: "none", monitoring: "none", settings: "none" });
+  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  assert.match(page, /Rajatut oikeudet/);
+  assert.match(page, /Muistiinpanot: toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä/);
+  assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE action = 'agent.approve' AND detail LIKE 'Muistiinpanot: toimii%'").get(), "the approval's access is in the audit row");
+
+  // Approving the same agent again (the approval page shown again) replaces the access; the old token goes by the new access too.
+  const again = await connect({ clientId: agent.clientId, cookie: agent.cookie, prompt: "consent", grant: { data: "read" } });
+  assert.deepEqual(grantRow(app), { notes: "none", data: "read", users: "none", files: "none", monitoring: "none", settings: "none" });
+  for (const token of [again.accessToken, agent.accessToken]) {
+    const listed = await rpc(call, token, "tools/list");
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.body.result.tools.map((t: any) => t.name), ["whoami", "db_schema", "db_query", "export_list", "export_rows"]);
+  }
+  assert.equal(count(app, "_kamubase_superadmin_agent_grants"), 1);
+  app.close();
+});
+
+test("an approval that opens nothing is refused: the page again with what to do, no grant, no code", async () => {
+  const { app, call, superadmin } = await setup();
+  const cookie = await superadmin();
+  const { location, query } = await authorize(call, cookie);
+  assert.match(location, /^\/mcp\/approve\?/);
+  for (const form of [{}, { area_notes: "none", area_data: "none", area_users: "none", area_files: "none", area_monitoring: "none", area_settings: "none" }, { area_data: "admin" }]) {
+    const res = await call("/mcp/approve", { cookie, form: { oauth_query: query, decision: "approve", ...form } });
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get("location"), null);
+    const page = await res.text();
+    assert.match(page, /Valitse vähintään yksi alue/);
+    assert.match(page, /name="area_data" value="none" checked/, "the page shows what was chosen");
+  }
+  assert.equal(count(app, "_kamubase_superadmin_agent_grants"), 0);
+  assert.equal(count(app, "_kamubase_superadmin_oauth_consent"), 0);
+  // Denying needs no area.
+  const deny = await call("/mcp/approve", { cookie, form: { oauth_query: query, decision: "deny" } });
+  assert.equal(deny.status, 303);
+  assert.match(deny.headers.get("location")!, /error=access_denied/);
   app.close();
 });

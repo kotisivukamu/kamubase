@@ -384,6 +384,7 @@ select.kb-input {
 .kb-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--sp-2); }
 .kb-fieldset > legend { padding: 0; margin-bottom: var(--sp-1); }
 .kb-choices { display: grid; gap: var(--sp-3); }
+.kb-choices-inline { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); }
 
 .kb-check { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .kb-check-text { display: grid; gap: 0.125rem; min-width: 0; }
@@ -917,6 +918,16 @@ a.kb-page:hover { background: var(--surface-muted); }
 .kb-agent { display: grid; gap: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--line); }
 .kb-agent:first-child { padding-top: 0; border-top: 0; }
 .kb-agent-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* The approval page's access: quick choices, then a row per area with its tools. */
+/* A little wider than the other focus pages: a row of three levels and the tool names under it. */
+.kb-focus-main:has(.kb-grant) { max-width: 34rem; }
+.kb-grant { display: grid; gap: var(--sp-5); }
+.kb-grant-areas .kb-section-title { margin: 0 0 var(--sp-1); }
+.kb-grant-area { display: grid; gap: var(--sp-2); padding: var(--sp-4) 0; border-top: 1px solid var(--line); }
+.kb-grant-area:last-child { padding-bottom: 0; }
+.kb-grant-tools { display: grid; gap: var(--sp-1); }
+.kb-grant-level { color: var(--text); font-weight: 500; }
+.kb-grant-never { margin: 0; }
 .kb-kbd {
   display: inline-block;
   min-width: 1.4em;
