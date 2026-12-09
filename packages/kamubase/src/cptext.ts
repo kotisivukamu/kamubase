@@ -9,7 +9,7 @@ type Mail = { subject: string; text: string };
 const EN = {
   badge: "Control panel",
   doorTitle: "Control panel",
-  doorOther: "Not a superadmin? Sign in on the front page.",
+  doorOther: "Sign in as a user",
   email: "Email address",
   sendLink: "Send sign-in link",
   linkHelp: "The link is valid for 5 minutes.",
@@ -467,7 +467,7 @@ export type CpTexts = typeof EN;
 const FI: CpTexts = {
   badge: "Hallintapaneeli",
   doorTitle: "Hallintapaneeli",
-  doorOther: "Etkö ole pääkäyttäjä? Kirjaudu etusivulla.",
+  doorOther: "Kirjaudu käyttäjänä",
   email: "Sähköpostiosoite",
   sendLink: "Lähetä kirjautumislinkki",
   linkHelp: "Linkki on voimassa 5 minuuttia.",
@@ -956,7 +956,7 @@ const SV: CpTexts = {
   },
   badge: "Kontrollpanel",
   doorTitle: "Kontrollpanel",
-  doorOther: "Inte superadministratör? Logga in på startsidan.",
+  doorOther: "Logga in som användare",
   email: "E-postadress",
   sendLink: "Skicka inloggningslänk",
   linkHelp: "Länken gäller i 5 minuter.",
