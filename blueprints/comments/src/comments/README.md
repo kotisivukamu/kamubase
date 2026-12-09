@@ -91,12 +91,13 @@ addresses are never in a result.
   (`limit`, at most 200), with `next`, the cursor for `&after=`, or null at
   the end. The widget shows a "Show more comments" button while there is
   more.
-- **Look**: `public/site.css`, served at `/site.css` by `src/routes.ts`, is
-  loaded last by the front door and the moderator page. Override the design
-  tokens of `@kamubase/core`'s `ui.css` there (`--accent`, `--accent-text`,
-  `--bg`, `--surface`, `--text`, `--muted`, `--line`, `--radius`,
-  `--font`, ...) or any `.kb-*` rule; `/_kamubase/styleguide` (local, or
-  with `KAMUBASE_STYLEGUIDE=1`) shows them all. The pages allow only
+- **Look**: `src/ui/site.css` (Tailwind and a shadcn/ui theme block), built
+  by `pnpm build` into `public/site.css`, served at `/site.css` by
+  `src/routes.ts` and loaded last by the front door and the moderator page. Set shadcn/ui's tokens in its
+  theme block (`--background`, `--foreground`, `--primary`, `--muted`,
+  `--border`, `--radius`, ...; dark ones in `.dark`) or add rules;
+  `/_kamubase/styleguide` (local, or with `KAMUBASE_STYLEGUIDE=1`) shows
+  every part. The pages allow only
   same-origin styles and scripts: no inline `style=` or `<script>`, no web
   fonts from elsewhere.
 - **Your own front page**: add a route for `/` in `src/routes.ts`; it wins

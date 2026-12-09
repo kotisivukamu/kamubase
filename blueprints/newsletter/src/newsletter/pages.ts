@@ -91,10 +91,10 @@ const time = (iso: string | null, text: string) => (iso ? html`<time datetime="$
 /** The subscribe form as a card: on /subscribe and on the front door. */
 export function subscribeCard(ui: Ui, t: PublicTexts, site: string, opts: { error?: boolean; email?: string; heading?: "h1" | "h2" } = {}): Html {
   const title = opts.heading === "h2" ? html`<h2 class="kb-card-title">${t.subscribeTitle}</h2>` : html`<h1 class="kb-card-title">${t.subscribeTitle}</h1>`;
-  return html`<section class="kb-card news-subscribe">
+  return html`<section class="card kb-card-plain news-subscribe">
 ${title}
-<p class="kb-muted">${t.subscribeIntro(site)}</p>
-<form class="kb-form" method="post" action="/subscribe">
+<p class="text-muted-foreground">${t.subscribeIntro(site)}</p>
+<form class="grid gap-4" method="post" action="/subscribe">
 ${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, value: opts.email ?? "", error: opts.error ? t.invalidEmail : undefined })}
 <input class="news-trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 ${ui.button({ label: t.subscribe, type: "submit", variant: "primary", block: true })}
@@ -108,10 +108,10 @@ export function checkInboxPage(ui: Ui, t: PublicTexts, back: string | null): Htm
 
 /** One question, one button that POSTs back to the same address. A GET never changes anything. */
 export function questionPage(ui: Ui, title: string, text: string, button: string, action: string): Html {
-  return html`<section class="kb-card news-question">
+  return html`<section class="card kb-card-plain news-question">
 <h1 class="kb-card-title">${title}</h1>
 <p>${text}</p>
-<form class="kb-form" method="post">
+<form class="grid gap-4" method="post">
 <input type="hidden" name="action" value="${action}">
 ${ui.button({ label: button, type: "submit", variant: "primary", attrs: { name: "confirm", value: "1" } })}
 </form>
@@ -120,7 +120,7 @@ ${ui.button({ label: button, type: "submit", variant: "primary", attrs: { name: 
 
 export function donePage(ui: Ui, title: string, text: string, again?: { button: string; action: string }): Html {
   const form = again
-    ? html`<form class="kb-form" method="post"><input type="hidden" name="action" value="${again.action}">${ui.button({ label: again.button, type: "submit", variant: "secondary" })}</form>`
+    ? html`<form class="grid gap-4" method="post"><input type="hidden" name="action" value="${again.action}">${ui.button({ label: again.button, type: "submit", variant: "secondary" })}</form>`
     : undefined;
   return ui.result({ tone: "success", title, text, actions: form });
 }
@@ -134,7 +134,7 @@ export function frontPage(ui: Ui, t: PublicTexts, site: Site, staff: { title: st
     .map((p) => html`<p>${p}</p>`);
   return html`<header class="kb-hero"><h1>${site.name}</h1>${intro.length ? html`<div class="kb-intro">${intro}</div>` : ""}</header>
 ${subscribeCard(ui, t, site.name, { heading: "h2" })}
-<section class="kb-card kb-door-staff"><h2 class="kb-card-title">${staff.title}</h2><p class="kb-muted">${staff.text}</p>${ui.button({ label: staff.button, href: "/sign-in?next=%2Fadmin", icon: "lock", block: true })}</section>
+<section class="card kb-card-plain kb-door-staff"><h2 class="kb-card-title">${staff.title}</h2><p class="text-muted-foreground">${staff.text}</p>${ui.button({ label: staff.button, href: "/sign-in?next=%2Fadmin", icon: "lock", block: true })}</section>
 <p class="kb-door-other">${ui.button({ label: staff.panel, href: "/_/", variant: "ghost", size: "sm", icon: "key" })}</p>`;
 }
 
@@ -172,7 +172,7 @@ export function campaignsList(
     rows: v.rows.map((r) => [
       html`<a class="news-row-link" href="/admin/campaigns/${r.id}">${r.subject || t.noSubject}</a>`,
       ui.badge(t.campaignStatus[r.status], TONE[r.status], { dot: r.status === "sending" }),
-      r.status === "draft" ? html`<span class="kb-muted">${t.none}</span>` : t.sentOf(r.sent, r.total),
+      r.status === "draft" ? html`<span class="text-muted-foreground">${t.none}</span>` : t.sentOf(r.sent, r.total),
       time(r.updated_at, fmt.date(r.updated_at)),
     ]),
     empty: ui.empty({
@@ -197,7 +197,7 @@ export function draftMain(
   v: { id: number; subject: string; recipients: number; footerMissing: boolean; sendingReady: boolean; flash: Html | ""; bridge: string },
 ): Html {
   const check = (ok: boolean, label: string, fix?: Html) =>
-    html`<li class="${ok ? "news-check news-check-ok" : "news-check"}">${ui.icon(ok ? "check-circle" : "alert")}<span>${label}</span><span class="kb-sr-only"> (${ok ? t.checkOk : t.checkMissing})</span>${fix ?? ""}</li>`;
+    html`<li class="${ok ? "news-check news-check-ok" : "news-check"}">${ui.icon(ok ? "check-circle" : "alert")}<span>${label}</span><span class="sr-only"> (${ok ? t.checkOk : t.checkMissing})</span>${fix ?? ""}</li>`;
   const canSend = !v.footerMissing && v.sendingReady && v.subject !== "" && v.recipients > 0;
   const send = ui.card({
     title: t.sendTitle,
@@ -213,7 +213,7 @@ ${v.footerMissing ? ui.alert({ tone: "warning", text: t.needsFooter }) : ""}${v.
 ${ui.checkbox({ label: t.sendCheck, name: "checked", value: "1", attrs: { required: true } })}`,
     footer: { actions: ui.button({ label: t.sendButton(v.recipients), type: "submit", variant: "primary", icon: "mail", disabled: !canSend }) },
   });
-  return html`${v.flash}<p class="kb-hint news-editor-help">${t.editorHelp}</p>
+  return html`${v.flash}<p class="text-sm text-muted-foreground news-editor-help">${t.editorHelp}</p>
 <iframe class="news-editor-frame" src="/admin/campaigns/${v.id}/editor#bridge=${v.bridge}" title="${t.editorTitle}" sandbox="allow-scripts" allow="clipboard-write" data-bridge="${v.bridge}" data-api="/admin/api/campaigns/${v.id}" data-test="/admin/api/campaigns/${v.id}/test"></iframe>
 ${send}`;
 }
@@ -257,8 +257,8 @@ ${ui.stats([
   ...(counts.uncertain ? [{ label: st.statUncertain, value: String(counts.uncertain) }] : []),
   ...(counts.failed ? [{ label: st.statFailed, value: String(counts.failed) }] : []),
 ])}
-${counts.skipped + counts.suppressed > 0 ? html`<p class="kb-hint news-not-sent">${t.notSentDetail(counts.skipped, counts.suppressed)} ${counts.suppressed > 0 ? t.deliveryHelp : ""}</p>` : ""}
-${counts.uncertain > 0 ? html`<p class="kb-hint news-not-sent">${st.uncertainHelp}</p>` : ""}${counts.failed > 0 ? html`<p class="kb-hint news-not-sent">${st.failedHelp}</p>` : ""}`,
+${counts.skipped + counts.suppressed > 0 ? html`<p class="text-sm text-muted-foreground news-not-sent">${t.notSentDetail(counts.skipped, counts.suppressed)} ${counts.suppressed > 0 ? t.deliveryHelp : ""}</p>` : ""}
+${counts.uncertain > 0 ? html`<p class="text-sm text-muted-foreground news-not-sent">${st.uncertainHelp}</p>` : ""}${counts.failed > 0 ? html`<p class="text-sm text-muted-foreground news-not-sent">${st.failedHelp}</p>` : ""}`,
 })}
 ${ui.card({ title: t.message, flush: true, body: html`<iframe class="news-preview" src="/admin/campaigns/${c.id}/preview" title="${t.preview}" sandbox></iframe>` })}`;
 }
@@ -351,17 +351,17 @@ export function importDialog(ui: Ui, t: AdminTexts): Html {
   return ui.dialog({
     id: "news-import",
     title: t.importTitle,
-    body: html`<form id="news-import-form" class="kb-form" method="post" action="/admin/subscribers/import" enctype="multipart/form-data">
-<p class="kb-hint">${t.importHelp}</p>
+    body: html`<form id="news-import-form" class="grid gap-4" method="post" action="/admin/subscribers/import" enctype="multipart/form-data">
+<p class="text-sm text-muted-foreground">${t.importHelp}</p>
 ${ui.textarea({ label: t.importAddresses, name: "addresses", rows: 6, attrs: { spellcheck: "false" } })}
-<div class="kb-field"><label class="kb-label" for="news-import-file">${t.importFile}</label><input class="kb-input" id="news-import-file" type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></div>
+<div class="field"><label for="news-import-file">${t.importFile}</label><input class="input" id="news-import-file" type="file" name="file" accept=".csv,.txt,text/csv,text/plain"></div>
 </form>`,
     footer: html`${ui.button({ label: ui.texts.cancel, attrs: { "data-kb-close": "" } })}${ui.button({ label: t.importSubmit, type: "submit", variant: "primary", attrs: { form: "news-import-form" } })}`,
   });
 }
 
 export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDetail, v: { flash: Html | "" }): Html {
-  const none = html`<span class="kb-muted">${t.none}</span>`;
+  const none = html`<span class="text-muted-foreground">${t.none}</span>`;
   const val = (x: string | null) => (x ? x : none);
   const active = s.status === "subscribed" || s.status === "pending";
   const subscription = ui.card({
@@ -373,16 +373,16 @@ export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDet
       [t.status, ui.badge(t.subscriberStatus[s.status], TONE[s.status])],
       [t.source, t.sourceNames[s.source]],
       [t.added, time(s.created_at, fmt.dateTime(s.created_at))],
-      [t.confirmedAt, s.confirmed_at ? time(s.confirmed_at, fmt.dateTime(s.confirmed_at)) : html`<span class="kb-muted">${t.notConfirmed}</span>`],
+      [t.confirmedAt, s.confirmed_at ? time(s.confirmed_at, fmt.dateTime(s.confirmed_at)) : html`<span class="text-muted-foreground">${t.notConfirmed}</span>`],
     ]),
   });
   const consent = ui.card({
     title: t.consentTitle,
     description: t.consentDescription,
     body: ui.dl([
-      [t.signupPage, s.signup_page ? html`<span class="kb-mono news-break">${s.signup_page}</span>` : none],
-      [t.signupIp, s.signup_ip ? html`<span class="kb-mono">${s.signup_ip}</span>` : none],
-      [t.confirmIp, s.confirm_ip ? html`<span class="kb-mono">${s.confirm_ip}</span>` : none],
+      [t.signupPage, s.signup_page ? html`<span class="font-mono news-break">${s.signup_page}</span>` : none],
+      [t.signupIp, s.signup_ip ? html`<span class="font-mono">${s.signup_ip}</span>` : none],
+      [t.confirmIp, s.confirm_ip ? html`<span class="font-mono">${s.confirm_ip}</span>` : none],
       [t.addedBy, val(s.added_by)],
     ]),
   });
@@ -392,7 +392,7 @@ export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDet
       [t.received, String(s.received)],
       [
         t.lastEvent,
-        s.delivery_event ? html`${t.deliveryEvents[s.delivery_event] ?? s.delivery_event} <span class="kb-muted">${time(s.delivery_event_at, fmt.dateTime(s.delivery_event_at))}</span>` : none,
+        s.delivery_event ? html`${t.deliveryEvents[s.delivery_event] ?? s.delivery_event} <span class="text-muted-foreground">${time(s.delivery_event_at, fmt.dateTime(s.delivery_event_at))}</span>` : none,
       ],
     ]),
   });

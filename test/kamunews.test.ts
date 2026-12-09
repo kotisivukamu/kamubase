@@ -263,7 +263,7 @@ test("unsubscribe: GET changes nothing, POST does, one-click works, resubscribe,
   const get = await call(`/u/${anna}`, { origin: null });
   assert.equal(get.status, 200);
   const getHtml = await get.text();
-  assert.match(getHtml, /<form class="kb-form" method="post">/);
+  assert.match(getHtml, /<form class="grid gap-4" method="post">/);
   assert.match(get.headers.get("content-security-policy")!, /script-src 'self'/);
   assert.equal(statusOf("anna@example.com"), "subscribed");
   // The page does not show whose link it is, and an unknown token gets the same page.
@@ -417,7 +417,7 @@ test("the public form: same answer for every address, throttled, a trap for bots
   // The hosted form page.
   const page = await call("/subscribe");
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<form class="kb-form" method="post" action="\/subscribe">/);
+  assert.match(await page.text(), /<form class="grid gap-4" method="post" action="\/subscribe">/);
   s.news.close();
 });
 
@@ -501,9 +501,9 @@ test("admin pages and API are the editors' only; the user pool is invite-only; s
   const door = await (await call("/", { cookie })).text();
   assert.ok(!door.includes("/admin/campaigns"));
   assert.match(door, /Tämä on uutiskirjepalvelu\./);
-  assert.match(door, /<form class="kb-form" method="post" action="\/subscribe">/);
-  assert.match(door, /<a href="\/sign-in\?next=%2Fadmin" class="kb-btn/);
-  assert.match(door, /<a href="\/_\/" class="kb-btn/);
+  assert.match(door, /<form class="grid gap-4" method="post" action="\/subscribe">/);
+  assert.match(door, /<a href="\/sign-in\?next=%2Fadmin" class="btn/);
+  assert.match(door, /<a href="\/_\/" class="btn/);
   // The editors' sign-in: invite-only, a link form, no password.
   const signIn = await (await call("/sign-in?next=%2Fadmin")).text();
   assert.match(signIn, /data-kb="link" data-next="\/admin"/);

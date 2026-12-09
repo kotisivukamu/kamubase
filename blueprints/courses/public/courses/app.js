@@ -1,6 +1,6 @@
 // The course pages for students: header, a small client-side router and the
 // views. Teachers work in the admin shell (/admin/courses), server pages.
-import { api, ApiError, busy, button, el, errorText, field, link, notice } from "./dom.js";
+import { api, ApiError, badge, busy, button, el, errorText, field, infoBox, link, notice } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import { render as renderMarkdown } from "./markdown.js";
 
@@ -16,7 +16,7 @@ main.tabIndex = -1;
 const skip = link("#main", t.skipToContent, "skip");
 // The people who run the courses find their door on every page.
 const footer = el("footer", "site-footer");
-footer.append(link("/admin", t.staffSignIn, "kb-btn kb-btn-ghost kb-btn-sm"));
+footer.append(link("/admin", t.staffSignIn, "ghost sm"));
 root.append(skip, header, main, footer);
 
 // ---------- Navigation ----------
@@ -81,10 +81,10 @@ function renderHeader() {
       } catch {}
       await loadMe();
       route();
-    }, "kb-btn kb-btn-secondary kb-btn-sm");
-    account.append(who, link("/profile", t.account, "kb-btn kb-btn-ghost kb-btn-sm"), out);
+    }, "secondary sm");
+    account.append(who, link("/profile", t.account, "ghost sm"), out);
   } else if (location.pathname !== "/sign-in") {
-    account.append(link(signInHref(), t.signIn, "kb-btn kb-btn-secondary kb-btn-sm"));
+    account.append(link(signInHref(), t.signIn, "secondary sm"));
   }
   inner.append(brand, nav, account);
   header.replaceChildren(inner);
@@ -116,7 +116,7 @@ const notFound = () => {
 const failure = (err) => {
   if (err instanceof ApiError && err.status === 404) return notFound();
   const box = el("div", "stack");
-  box.append(notice(errorText(err), "error"), button(t.retry, () => route(), "kb-btn kb-btn-primary"));
+  box.append(notice(errorText(err), "error"), button(t.retry, () => route(), "primary"));
   return box;
 };
 
@@ -142,8 +142,8 @@ async function viewCourses() {
     const meta = el("p", "meta");
     meta.append(el("span", null, t.lessonCount(course.lesson_count)));
     if (state.me.user && course.lesson_count > 0) meta.append(el("span", null, t.doneOf(course.completed_count, course.lesson_count)));
-    if (!course.published) meta.append(el("span", "kb-badge kb-tone-neutral", t.draft));
-    meta.append(el("span", course.access ? "kb-badge kb-tone-success" : "kb-badge kb-tone-neutral", course.access ? t.available : t.courseReason[course.reason]));
+    if (!course.published) meta.append(badge(t.draft));
+    meta.append(badge(course.access ? t.available : t.courseReason[course.reason], course.access ? "success" : "neutral"));
     card.append(meta);
     if (state.me.user && course.lesson_count > 0) card.append(progressBar(course.completed_count, course.lesson_count));
     list.append(card);
@@ -161,13 +161,13 @@ const lessonHref = (slug, id) => `/courses/${slug}/lessons/${id}`;
  * sign-in with the address they ordered with).
  */
 function buyBox(course) {
-  const box = el("div", "notice notice-info kb-alert kb-tone-accent buy");
+  const box = infoBox("buy");
   const text = course.reason === "sign_in" ? t.buySignedOut : t.buyNotEnrolled(state.me.user?.email ?? "");
   const actions = el("div", "actions");
-  const buy = link(course.buy_url, t.buy, "kb-btn kb-btn-primary");
+  const buy = link(course.buy_url, t.buy, "primary");
   buy.rel = "noopener";
   actions.append(buy);
-  if (course.reason === "sign_in") actions.append(link(signInHref(), t.signIn, "kb-btn kb-btn-secondary"));
+  if (course.reason === "sign_in") actions.append(link(signInHref(), t.signIn, "secondary"));
   box.append(el("p", null, text), actions);
   return box;
 }
@@ -184,8 +184,8 @@ async function viewCourse(slug) {
   if (course.reason && course.buy_url) {
     nodes.push(buyBox(course));
   } else if (course.reason === "sign_in") {
-    const box = el("div", "notice notice-info kb-alert kb-tone-accent");
-    box.append(el("p", null, t.courseSignIn), link(signInHref(), t.signIn, "kb-btn kb-btn-primary"));
+    const box = infoBox();
+    box.append(el("p", null, t.courseSignIn), link(signInHref(), t.signIn, "primary"));
     nodes.push(box);
   } else if (course.reason === "not_enrolled") {
     nodes.push(notice(t.courseNotEnrolled(state.me.user.email)));
@@ -197,10 +197,10 @@ async function viewCourse(slug) {
     summary.append(el("span", null, t.doneOf(done, lessons.length)), progressBar(done, lessons.length));
     nodes.push(summary);
     const nextUp = lessons.find((l) => !l.completed && !l.locked);
-    if (nextUp) nodes.push(link(lessonHref(course.slug, nextUp.id), done === 0 ? t.start : t.continueWith(nextUp.title), "kb-btn kb-btn-primary"));
+    if (nextUp) nodes.push(link(lessonHref(course.slug, nextUp.id), done === 0 ? t.start : t.continueWith(nextUp.title), "primary"));
     else if (done === lessons.length) {
       const box = notice(t.courseDone, "ok");
-      box.append(link(`/courses/${course.slug}/certificate`, t.certificate, "kb-btn kb-btn-primary kb-btn-sm"));
+      box.append(link(`/courses/${course.slug}/certificate`, t.certificate, "primary sm"));
       nodes.push(box);
     }
   }
@@ -218,8 +218,8 @@ async function viewCourse(slug) {
       if (lesson.locked) body.append(el("span", "lesson-title", lesson.title));
       else body.append(link(lessonHref(course.slug, lesson.id), lesson.title, "lesson-title"));
       const meta = el("div", "meta");
-      if (lesson.completed) meta.append(el("span", "kb-badge kb-tone-success", `✓ ${t.done}`));
-      if (lesson.free_preview) meta.append(el("span", "kb-badge kb-tone-neutral", t.freePreview));
+      if (lesson.completed) meta.append(badge(`✓ ${t.done}`, "success"));
+      if (lesson.free_preview) meta.append(badge(t.freePreview));
       if (lesson.has_video) meta.append(el("span", null, t.video));
       // Locked for the whole course: the box above says why, once.
       if (lesson.locked && lesson.reason !== course.reason) meta.append(el("span", "lock", t.lessonReason[lesson.reason]));
@@ -349,13 +349,13 @@ async function viewLesson(slug, id) {
     }
   }
   if (reason) {
-    let box = el("div", "notice notice-info kb-alert kb-tone-accent");
+    let box = infoBox();
     if (reason === course.reason && course.buy_url) {
       box = buyBox(course);
     } else {
       box.append(el("p", null, t.lockedExplain[reason] ?? t.failed));
-      if (reason === "sign_in") box.append(link(signInHref(), t.signIn, "kb-btn kb-btn-primary"));
-      else box.append(link(`/courses/${course.slug}`, t.backToCourse, "kb-btn kb-btn-primary"));
+      if (reason === "sign_in") box.append(link(signInHref(), t.signIn, "primary"));
+      else box.append(link(`/courses/${course.slug}`, t.backToCourse, "primary"));
     }
     const wrap = el("div", "reading");
     wrap.append(page(summary.title, crumbs, position, el("h2", "sr-only", t.lockedTitle), box));
@@ -416,10 +416,10 @@ async function viewLesson(slug, id) {
       doneBox.querySelector("button")?.focus();
     };
     if (lesson.completed) {
-      const b = button(t.undoDone, () => busy(b, doneStatus, () => toggle("DELETE")), "kb-btn kb-btn-secondary");
+      const b = button(t.undoDone, () => busy(b, doneStatus, () => toggle("DELETE")), "secondary");
       doneBox.append(el("p", "done-mark", `✓ ${t.isDone}`), b);
     } else {
-      const b = button(t.markDone, () => busy(b, doneStatus, () => toggle("POST")), "kb-btn kb-btn-primary");
+      const b = button(t.markDone, () => busy(b, doneStatus, () => toggle("POST")), "primary");
       doneBox.append(b);
     }
     doneBox.append(doneStatus);
@@ -446,7 +446,7 @@ function viewSignIn() {
   document.title = `${t.signInTitle} · ${state.site.name}`;
 
   if (state.me.user) {
-    return page(t.signInTitle, el("p", null, t.alreadySignedIn(state.me.user.email)), link(next, t.continue, "kb-btn kb-btn-primary"));
+    return page(t.signInTitle, el("p", null, t.alreadySignedIn(state.me.user.email)), link(next, t.continue, "primary"));
   }
   const box = el("div", "narrow");
   const showForm = (email = "") => {
@@ -459,7 +459,7 @@ function viewSignIn() {
     f.input.maxLength = 254;
     f.input.autocomplete = "email";
     f.input.value = email;
-    const submit = el("button", "kb-btn kb-btn-primary", t.sendLink);
+    const submit = el("button", "primary", t.sendLink);
     submit.type = "submit";
     const status = el("div");
     if (params.get("error")) status.append(notice(t.linkInvalid, "error"));
@@ -481,7 +481,7 @@ function viewSignIn() {
         const sent = el("div", "stack");
         const h2 = el("h2", null, t.checkEmail);
         h2.tabIndex = -1;
-        sent.append(h2, el("p", null, t.linkSent(address)), button(t.useOther, () => showForm(address), "kb-btn kb-btn-secondary"));
+        sent.append(h2, el("p", null, t.linkSent(address)), button(t.useOther, () => showForm(address), "secondary"));
         box.replaceChildren(sent);
         h2.focus();
       });
@@ -493,8 +493,8 @@ function viewSignIn() {
 }
 
 function signInNeeded(text) {
-  const box = el("div", "notice notice-info kb-alert kb-tone-accent");
-  box.append(el("p", null, text), link(signInHref(), t.signIn, "kb-btn kb-btn-primary"));
+  const box = infoBox();
+  box.append(el("p", null, text), link(signInHref(), t.signIn, "primary"));
   return page(t.signInTitle, box);
 }
 

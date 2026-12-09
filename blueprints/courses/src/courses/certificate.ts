@@ -58,7 +58,7 @@ export function addCertificate(app: App, d: CertificateDeps): void {
 <p class="lms-certificate-text">${t.completed}</p>
 <p class="lms-certificate-course">${course.title}</p>
 <p class="lms-certificate-date">${t.on(fmt.format(new Date(last)))}</p>
-<p class="lms-certificate-id">${t.id}: <span class="kb-mono">${id}</span></p>
+<p class="lms-certificate-id">${t.id}: <span class="font-mono">${id}</span></p>
 </article>`;
     const tools = html`<div class="lms-certificate-tools">${backButton}${ui.button({ label: t.print, icon: "download", variant: "primary", attrs: { "data-lms-print": "" } })}</div>`;
     const nameCard = ui.card({

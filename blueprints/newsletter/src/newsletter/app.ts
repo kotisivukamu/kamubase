@@ -192,10 +192,10 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   for (const [assets, name] of [[files, "news.css"], [files, "admin.js"], [bundle, "editor.js"]] as const) {
     if (!assets.names.includes(name)) throw new Error(`kamunews: ${name} is missing (run pnpm build)`);
   }
-  routes.get("/_news/news.css", () => files.response("news.css")!);
-  routes.get("/_news/admin.js", () => files.response("admin.js")!);
-  routes.get("/_news/editor-host.js", () => files.response("editor-host.js")!);
-  routes.get("/_news/editor.js", () => bundle.response("editor.js")!);
+  routes.get("/_news/news.css", (c) => files.response("news.css", {}, c.req.raw)!);
+  routes.get("/_news/admin.js", (c) => files.response("admin.js", {}, c.req.raw)!);
+  routes.get("/_news/editor-host.js", (c) => files.response("editor-host.js", {}, c.req.raw)!);
+  routes.get("/_news/editor.js", (c) => bundle.response("editor.js", {}, c.req.raw)!);
 
   const settings = () =>
     db.prepare("SELECT from_name, reply_to, footer_identity, confirm_subject, confirm_text FROM settings WHERE id = 1").get() as unknown as Settings;

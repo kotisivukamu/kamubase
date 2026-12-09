@@ -225,8 +225,8 @@ export function addModeratorPage(
       caption: t.tabs[status],
       columns: [{ label: t.comment, primary: true }, { label: t.page }, { label: t.date }, { label: "", actions: true }],
       rows: rows.map((r) => [
-        html`<div class="kt-mod-comment">${ui.avatar({ name: r.author, size: "sm" })}<div class="kt-mod-text"><p class="kt-mod-author"><strong>${r.author}</strong> <span class="kb-muted">${r.email}</span>${r.parent_id ? html` ${ui.badge(t.reply, "neutral")}` : ""}${r.status === "pending" && r.held_reason === "link" ? html` ${ui.badge(t.hasLink, "warning")}` : ""}</p><p class="kt-mod-body">${r.body}</p></div></div>`,
-        html`<span class="kb-mono kt-mod-page">${r.page}</span>`,
+        html`<div class="kt-mod-comment">${ui.avatar({ name: r.author, size: "sm" })}<div class="kt-mod-text"><p class="kt-mod-author"><strong>${r.author}</strong> <span class="text-muted-foreground">${r.email}</span>${r.parent_id ? html` ${ui.badge(t.reply, "neutral")}` : ""}${r.status === "pending" && r.held_reason === "link" ? html` ${ui.badge(t.hasLink, "warning")}` : ""}</p><p class="kt-mod-body">${r.body}</p></div></div>`,
+        html`<span class="font-mono kt-mod-page">${r.page}</span>`,
         html`<time datetime="${r.created_at}">${fmt.format(new Date(r.created_at))}</time>`,
         html`${r.status !== "visible" ? action("approve", t.approve, r.id, "secondary") : ""}${r.status !== "hidden" ? action("hide", t.hide, r.id, "ghost") : ""}${action("delete", t.remove, r.id, "ghost")}`,
       ]),

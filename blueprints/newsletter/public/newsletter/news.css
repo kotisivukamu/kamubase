@@ -2,36 +2,36 @@
 
 /* The bot trap on the subscribe form: out of sight and out of the tab order. */
 .news-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
-.news-subscribe .kb-form, .news-question .kb-form { margin-top: var(--sp-4); }
-.news-subscribe > .kb-muted { margin-top: var(--sp-2); }
+.news-subscribe .grid, .news-question .grid { margin-top: calc(var(--spacing) * 4); }
+.news-subscribe > .text-muted-foreground { margin-top: calc(var(--spacing) * 2); }
 .news-inline-form { display: contents; }
 .news-break { overflow-wrap: anywhere; }
-:where(.kb) a.news-row-link { color: var(--text); font-weight: 600; text-decoration: none; }
-:where(.kb) a.news-row-link:hover { color: var(--accent-text); text-decoration: underline; }
+:where(.kb) a.news-row-link { color: var(--foreground); font-weight: 600; text-decoration: none; }
+:where(.kb) a.news-row-link:hover { color: var(--kb-primary-text); text-decoration: underline; }
 
 /* The send card's checklist. */
-.news-checks { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; gap: var(--sp-2); }
-.news-check { display: flex; align-items: center; gap: var(--sp-2); color: var(--warning); flex-wrap: wrap; }
-.news-check > span { color: var(--text); }
+.news-checks { list-style: none; margin: 0 0 calc(var(--spacing) * 4); padding: 0; display: grid; gap: calc(var(--spacing) * 2); }
+.news-check { display: flex; align-items: center; gap: calc(var(--spacing) * 2); color: var(--warning); flex-wrap: wrap; }
+.news-check > span { color: var(--foreground); }
 .news-check-ok { color: var(--success); }
-.news-checks + .kb-alert, .kb-alert + .kb-alert { margin-bottom: var(--sp-3); }
-.news-checks ~ .kb-check { margin-top: var(--sp-3); }
+.news-checks + .alert, .alert + .alert { margin-bottom: calc(var(--spacing) * 3); }
+.news-checks ~ .field[data-orientation=horizontal] { margin-top: calc(var(--spacing) * 3); }
 
 /* The editor's frame, full width of the content. */
-.news-editor-help { margin-bottom: var(--sp-3); }
+.news-editor-help { margin-bottom: calc(var(--spacing) * 3); }
 .news-editor-frame {
   display: block;
   width: 100%;
   height: min(85vh, 56rem);
   min-height: 32rem;
-  margin: 0 0 var(--sp-6);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  margin: 0 0 calc(var(--spacing) * 6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
   background: #fff;
   box-shadow: var(--shadow-xs);
 }
-.news-preview { display: block; width: 100%; height: 70vh; border: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: #fff; }
-.kb-progress + .kb-stats { margin-top: var(--sp-5); }
+.news-preview { display: block; width: 100%; height: 70vh; border: 0; border-radius: 0 0 var(--radius-xl) var(--radius-xl); background: #fff; }
+.kb-progress + .kb-stats { margin-top: calc(var(--spacing) * 5); }
 
 /* Inside the frame (editorDocument): the editor owns the viewport. Its own document, outside the design system. */
 .news-editor-body { margin: 0; }
@@ -43,11 +43,11 @@
 }
 
 /* The sending page. */
-.news-subhead { margin: var(--sp-6) 0 var(--sp-1); font-size: var(--fs-md); font-weight: 600; }
-.news-sending .kb-fieldset + .kb-form-grid, .news-sending .kb-alert + .kb-form-grid { margin-top: var(--sp-5); }
-.news-steps { margin: var(--sp-2) 0 var(--sp-4); padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
-.news-dns { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: grid; gap: var(--sp-3); }
-.news-dns-row { display: grid; grid-template-columns: 5rem auto 1fr; gap: var(--sp-1) var(--sp-3); align-items: center; }
+.news-subhead { margin: calc(var(--spacing) * 6) 0 calc(var(--spacing) * 1); font-size: var(--text-base); font-weight: 600; }
+.news-sending .fieldset + .kb-form-grid, .news-sending .alert + .kb-form-grid { margin-top: calc(var(--spacing) * 5); }
+.news-steps { margin: calc(var(--spacing) * 2) 0 calc(var(--spacing) * 4); padding-left: calc(var(--spacing) * 5); display: grid; gap: calc(var(--spacing) * 1); }
+.news-dns { list-style: none; margin: 0 0 calc(var(--spacing) * 4); padding: 0; display: grid; gap: calc(var(--spacing) * 3); }
+.news-dns-row { display: grid; grid-template-columns: 5rem auto 1fr; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3); align-items: center; }
 .news-dns-name { font-weight: 600; }
 .news-dns-detail { min-width: 0; }
 .news-dns-help { grid-column: 2 / -1; }

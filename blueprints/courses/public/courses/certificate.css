@@ -1,28 +1,28 @@
 /* A completion certificate: a framed sheet on screen, the sheet alone on paper. */
-.lms-certificate-tools { display: flex; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+.lms-certificate-tools { display: flex; justify-content: space-between; gap: calc(var(--spacing) * 3); flex-wrap: wrap; margin-bottom: calc(var(--spacing) * 5); }
 .lms-certificate {
   display: grid;
   justify-items: center;
-  gap: var(--sp-2);
-  padding: clamp(var(--sp-8), 6vw, 4.5rem) clamp(var(--sp-5), 5vw, 4rem);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  outline: 6px double color-mix(in oklab, var(--accent) 45%, transparent);
+  gap: calc(var(--spacing) * 2);
+  padding: clamp(calc(var(--spacing) * 8), 6vw, 4.5rem) clamp(calc(var(--spacing) * 5), 5vw, 4rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  outline: 6px double color-mix(in oklab, var(--primary) 45%, transparent);
   outline-offset: -14px;
-  background: var(--surface);
+  background: var(--card);
   text-align: center;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
 }
-.lms-certificate-site { color: var(--accent-text); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: var(--fs-sm); }
-.lms-certificate-kind { color: var(--muted); font-size: var(--fs-lg); margin-bottom: var(--sp-6); }
+.lms-certificate-site { color: var(--kb-primary-text); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: var(--text-sm); }
+.lms-certificate-kind { color: var(--muted-foreground); font-size: var(--text-lg); margin-bottom: calc(var(--spacing) * 6); }
 .lms-certificate-name { font-size: clamp(1.75rem, 5vw, 2.75rem); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
-.lms-certificate-text { color: var(--muted); margin-top: var(--sp-2); }
-.lms-certificate-course { font-size: var(--fs-xl); font-weight: 600; overflow-wrap: anywhere; }
-.lms-certificate-date { margin-top: var(--sp-6); }
-.lms-certificate-id { color: var(--subtle); font-size: var(--fs-xs); margin-top: var(--sp-4); }
-.lms-certificate-namecard { margin-top: var(--sp-6); }
-.lms-add { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
-.lms-add > .kb-field { flex: 1 1 16rem; margin: 0; }
+.lms-certificate-text { color: var(--muted-foreground); margin-top: calc(var(--spacing) * 2); }
+.lms-certificate-course { font-size: var(--text-xl); font-weight: 600; overflow-wrap: anywhere; }
+.lms-certificate-date { margin-top: calc(var(--spacing) * 6); }
+.lms-certificate-id { color: var(--muted-foreground); font-size: var(--text-xs); margin-top: calc(var(--spacing) * 4); }
+.lms-certificate-namecard { margin-top: calc(var(--spacing) * 6); }
+.lms-add { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 3); align-items: flex-end; }
+.lms-add > .field { flex: 1 1 16rem; margin: 0; }
 
 @media print {
   .kb-topbar, .kb-skip, .kb-toaster, .lms-certificate-tools, .lms-certificate-namecard { display: none !important; }

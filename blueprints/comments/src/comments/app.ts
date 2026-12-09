@@ -90,7 +90,7 @@ export async function installComments(app: App, options: CommentsOptions = {}): 
   // Checked at boot, so a file missing from the package stops the start instead of 500ing later.
   const serve = (name: string, headers?: Record<string, string>) => {
     if (!files.names.includes(name)) throw new Error(`comments: public/comments/${name} is missing`);
-    return () => files.response(name, headers)!;
+    return (c: Context) => files.response(name, headers, c.req.raw)!;
   };
 
   const commentId = (c: Context) => {

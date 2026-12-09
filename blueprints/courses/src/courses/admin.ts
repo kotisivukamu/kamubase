@@ -202,7 +202,7 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
       caption: t.courses,
       columns: [{ label: t.course, primary: true }, { label: t.status }, { label: t.access }, { label: t.lessons, numeric: true }, { label: t.students, numeric: true }],
       rows: rows.map((r) => [
-        html`<a class="lms-row-link" href="/admin/courses/${r.id}">${r.title}</a><span class="kb-mono lms-slug">/courses/${r.slug}</span>`,
+        html`<a class="lms-row-link" href="/admin/courses/${r.id}">${r.title}</a><span class="font-mono lms-slug">/courses/${r.slug}</span>`,
         statusBadge(r),
         accessText(r),
         String(r.lesson_count),
@@ -218,7 +218,7 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
     const restricted = values.restricted === 1 || Boolean(values.sku);
     const formId = "lms-course-form";
     // Saved in the background (region "course", and the page header for a new title or state); a plain post without JavaScript.
-    return html`${error ? ui.alert({ tone: "danger", text: error, role: "alert" }) : ""}<form id="${formId}" class="kb-form lms-form" method="post" action="${existing ? `/admin/courses/${existing.id}` : "/admin/courses"}"${raw(attrs(ui.partial(existing ? ["course", "kb-page-header"] : ["course"])))}>
+    return html`${error ? ui.alert({ tone: "danger", text: error, role: "alert" }) : ""}<form id="${formId}" class="grid gap-4 lms-form" method="post" action="${existing ? `/admin/courses/${existing.id}` : "/admin/courses"}"${raw(attrs(ui.partial(existing ? ["course", "kb-page-header"] : ["course"])))}>
 ${ui.formSection({
   title: t.sectionBasics.title,
   description: t.sectionBasics.text,
@@ -304,7 +304,7 @@ ${ui.saveBar({
   const detailsPage = (c: Context, course: CourseRow, values: Partial<CourseRow>, error: string | null) =>
     app.renderAppPage(c, {
       title: course.title,
-      description: html`${statusBadge(course)} <span class="kb-muted">${accessText(course)}</span>`,
+      description: html`${statusBadge(course)} <span class="text-muted-foreground">${accessText(course)}</span>`,
       breadcrumbs: crumbs(course),
       actions: studentView(course),
       width: "narrow",
@@ -427,12 +427,12 @@ ${ui.saveBar({
 
   const lessonPage = (c: Context, course: CourseRow, lesson: LessonRow, values: LessonRow, error: string | null) => {
     const formId = "lms-lesson-form";
-    const lessonForm = html`${error ? ui.alert({ tone: "danger", text: error, role: "alert" }) : ""}<form id="${formId}" class="kb-form lms-form" method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}">
+    const lessonForm = html`${error ? ui.alert({ tone: "danger", text: error, role: "alert" }) : ""}<form id="${formId}" class="grid gap-4 lms-form" method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}">
 ${ui.formSection({
   title: t.sectionContent.title,
   description: t.sectionContent.text,
   body: html`${ui.input({ label: t.lessonTitle, name: "title", value: values.title, required: true, full: true, attrs: { maxlength: 200 } })}
-${ui.textarea({ label: t.body, name: "body", value: values.body, rows: 16, hint: t.bodyHint, full: true, attrs: { maxlength: 100000, class: "kb-input lms-body" } })}
+${ui.textarea({ label: t.body, name: "body", value: values.body, rows: 16, hint: t.bodyHint, full: true, attrs: { maxlength: 100000, class: "textarea lms-body" } })}
 <div class="kb-field-full">${ui.checkbox({ label: t.freePreviewLabel, name: "free_preview", value: "1", checked: values.free_preview === 1, hint: t.freePreviewHint, switch: true })}</div>`,
 })}
 ${ui.saveBar({ form: formId, actions: html`${ui.button({ label: t.cancel, href: `/admin/courses/${course.id}/lessons`, variant: "ghost" })}${ui.button({ label: t.save, type: "submit", variant: "primary" })}` })}
@@ -442,7 +442,7 @@ ${ui.saveBar({ form: formId, actions: html`${ui.button({ label: t.cancel, href: 
       ? html`${ui.icon("check-circle")} <span>${t.embedSet(embed.provider === "youtube" ? "YouTube" : "Vimeo")} <a href="${embedPageUrl(embed)}" target="_blank" rel="noopener noreferrer">${t.embedOpen}</a></span>`
       : lesson.video_key
         ? html`${ui.icon("check-circle")} ${t.videoSet}`
-        : html`<span class="kb-muted">${t.videoNone}</span>`;
+        : html`<span class="text-muted-foreground">${t.videoNone}</span>`;
     // The preview is the students' own player page (it alone allows the provider's frame).
     const preview = embed
       ? html`<div class="lms-embed"><iframe src="/lessons/${lesson.id}/player" title="${lesson.title}" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe></div>`
@@ -454,9 +454,9 @@ ${ui.saveBar({ form: formId, actions: html`${ui.button({ label: t.cancel, href: 
       body: html`<p class="lms-video-state">${state}</p>${preview}
 <form method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}/embed" class="lms-embed-form">${embedError}<div class="lms-add">${ui.input({ label: t.embedLabel, name: "url", type: "text", hint: t.embedHint, attrs: { maxlength: 2000, inputmode: "url", autocomplete: "off" } })}${ui.button({ label: t.embedSave, type: "submit", variant: "secondary" })}</div></form>
 <div class="lms-upload" data-lms-upload="${lesson.id}" data-uploading="${t.videoUploading}" data-uploaded="${t.videoUploaded}" data-failed="${t.videoFailed}">
-<div class="kb-field"><label class="kb-label" for="lms-video-file">${t.videoFile}</label><input class="kb-input" id="lms-video-file" type="file" accept="video/mp4,video/webm,video/quicktime"></div>
+<div class="field"><label for="lms-video-file">${t.videoFile}</label><input class="input" id="lms-video-file" type="file" accept="video/mp4,video/webm,video/quicktime"></div>
 ${ui.button({ label: lesson.video_key ? t.videoReplace : t.videoUpload, icon: "plus", attrs: { "data-lms-upload-start": "" } })}
-<p class="kb-hint lms-upload-status" role="status" aria-live="polite"></p>
+<p class="text-sm text-muted-foreground lms-upload-status" role="status" aria-live="polite"></p>
 ${ui.progress({ value: 0, max: 100 })}
 </div>`,
       footer: hasVideo(lesson)
@@ -472,13 +472,13 @@ ${ui.progress({ value: 0, max: 100 })}
       description: t.filesText(sizeText(d.limits.fileMaxBytes), d.limits.filesPerLesson),
       body: html`${files.length
         ? html`<ul class="lms-files">${files.map(
-            (f) => html`<li><a href="/api/lessons/${lesson.id}/files/${f.id}" download>${f.name}</a> <span class="kb-muted">${sizeText(f.size)}</span><form method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}/files/${f.id}/delete" class="lms-inline" data-kb-confirm="${t.fileRemoveConfirm(f.name)}" data-kb-confirm-danger="">${ui.button({ label: t.remove, icon: "trash", iconOnly: true, size: "sm", variant: "ghost", type: "submit" })}</form></li>`,
+            (f) => html`<li><a href="/api/lessons/${lesson.id}/files/${f.id}" download>${f.name}</a> <span class="text-muted-foreground">${sizeText(f.size)}</span><form method="post" action="/admin/courses/${course.id}/lessons/${lesson.id}/files/${f.id}/delete" class="lms-inline" data-kb-confirm="${t.fileRemoveConfirm(f.name)}" data-kb-confirm-danger="">${ui.button({ label: t.remove, icon: "trash", iconOnly: true, size: "sm", variant: "ghost", type: "submit" })}</form></li>`,
           )}</ul>`
-        : html`<p class="kb-muted">${t.filesNone}</p>`}
+        : html`<p class="text-muted-foreground">${t.filesNone}</p>`}
 <div class="lms-upload" data-lms-files="${lesson.id}" data-max-bytes="${d.limits.fileMaxBytes}" data-room="${room}" data-uploading="${t.videoUploading}" data-uploaded="${t.filesUploaded}" data-failed="${t.filesFailed}" data-too-big="${t.filesTooBig(sizeText(d.limits.fileMaxBytes))}" data-too-many="${t.filesTooMany(d.limits.filesPerLesson)}">
-<div class="kb-field"><label class="kb-label" for="lms-files-input">${t.filesPick}</label><input class="kb-input" id="lms-files-input" type="file" multiple${room === 0 ? raw(" disabled") : ""}></div>
+<div class="field"><label for="lms-files-input">${t.filesPick}</label><input class="input" id="lms-files-input" type="file" multiple${room === 0 ? raw(" disabled") : ""}></div>
 ${ui.button({ label: t.filesUpload, icon: "plus", disabled: room === 0, attrs: { "data-lms-upload-start": "" } })}
-<p class="kb-hint lms-upload-status" role="status" aria-live="polite"></p>
+<p class="text-sm text-muted-foreground lms-upload-status" role="status" aria-live="polite"></p>
 ${ui.progress({ value: 0, max: 100 })}
 </div>`,
     });
@@ -573,9 +573,9 @@ ${ui.progress({ value: 0, max: 100 })}
       caption: t.students,
       columns: [{ label: t.student, primary: true }, { label: t.source }, { label: t.progress }, { label: t.added }, { label: t.status }, { label: "", actions: true }],
       rows: rows.map((r) => [
-        html`<span class="lms-student"><strong>${r.email}</strong><span class="kb-muted">${r.user_name ?? t.notSignedIn}</span></span>`,
+        html`<span class="lms-student"><strong>${r.email}</strong><span class="text-muted-foreground">${r.user_name ?? t.notSignedIn}</span></span>`,
         r.source === "order" ? ui.badge(t.sourceOrder, "accent") : ui.badge(t.sourceManual, "neutral"),
-        lessonCount > 0 ? ui.progress({ value: r.completed, max: lessonCount, text: `${r.completed} / ${lessonCount}` }) : html`<span class="kb-muted">–</span>`,
+        lessonCount > 0 ? ui.progress({ value: r.completed, max: lessonCount, text: `${r.completed} / ${lessonCount}` }) : html`<span class="text-muted-foreground">–</span>`,
         date(r.created_at),
         r.revoked_at === null ? ui.badge(t.active, "success") : ui.badge(t.revoked, "danger"),
         action(r),

@@ -55,7 +55,7 @@ export function addModeratorViews(app: App, t: TalkTexts, requireModerator: (c: 
         { label: "", actions: true },
       ],
       rows: rows.map((r) => [
-        html`<span class="kb-mono kt-page-path">${r.page}</span>`,
+        html`<span class="font-mono kt-page-path">${r.page}</span>`,
         String(r.visible),
         r.pending > 0 ? ui.badge(String(r.pending), "warning") : "0",
         String(r.hidden),
@@ -79,7 +79,7 @@ export function addModeratorViews(app: App, t: TalkTexts, requireModerator: (c: 
     await requireModerator(c);
     const origins = app.config.trustedOrigins;
     const sites = origins.length
-      ? html`<ul class="kt-sites">${origins.map((o) => html`<li>${ui.icon("globe")}<span class="kb-mono">${o}</span>${ui.badge(t.allowed, "success")}</li>`)}</ul>`
+      ? html`<ul class="kt-sites">${origins.map((o) => html`<li>${ui.icon("globe")}<span class="font-mono">${o}</span>${ui.badge(t.allowed, "success")}</li>`)}</ul>`
       : ui.alert({ tone: "warning", title: t.sitesNone, text: t.sitesHelp });
     const main = html`<div class="kb-settings">
 ${ui.card({ title: t.snippetTitle, description: t.snippetText, body: ui.code(snippet, { label: "HTML" }) })}

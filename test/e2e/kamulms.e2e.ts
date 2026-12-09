@@ -240,7 +240,7 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await shoot(tp, "teacher-courses-empty");
   await tp.goto("/admin");
   await tp.getByText("Luo ensimmäinen kurssi").waitFor();
-  await tp.locator(".kb-account .kb-badge", { hasText: "Opettaja" }).waitFor();
+  await tp.locator(".kb-account .badge", { hasText: "Opettaja" }).waitFor();
   await shoot(tp, "teacher-home");
   // The teacher's account is a user account: the control plane is not theirs.
   await tp.goto("/_/users");
@@ -463,8 +463,8 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await enrolment.getByText("2 / 3").waitFor();
   await shoot(tp, "teacher-students");
   await enrolment.getByRole("button", { name: "Peru pääsy" }).click();
-  await tp.getByRole("dialog").getByText("Perutaanko opiskelijan pääsy kurssille?").waitFor();
-  await tp.getByRole("dialog").getByRole("button", { name: "Vahvista" }).click();
+  await tp.getByRole("alertdialog").getByText("Perutaanko opiskelijan pääsy kurssille?").waitFor();
+  await tp.getByRole("alertdialog").getByRole("button", { name: "Vahvista" }).click();
   await tp.getByText("Pääsy peruttu.").waitFor();
   await sp.reload();
   await sp.getByText("Sinulla ei ole vielä tämän kurssin käyttöoikeutta.").waitFor();
@@ -503,7 +503,7 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await tp.getByRole("button", { name: "Lisää", exact: true }).click();
   await tp.goto(lessonsUrl);
   await tp.getByRole("row", { name: /Poistettava/ }).getByRole("button", { name: "Poista" }).click();
-  await tp.getByRole("dialog").getByRole("button", { name: "Vahvista" }).click();
+  await tp.getByRole("alertdialog").getByRole("button", { name: "Vahvista" }).click();
   await tp.getByText("Oppitunti poistettu.").waitFor();
   await tp.getByRole("row", { name: /Poistettava/ }).waitFor({ state: "detached" });
   await tp.goto("/admin/courses");

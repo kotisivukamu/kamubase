@@ -172,7 +172,7 @@ test("the gate: chosen, secrets set, a test through with this configuration; a w
     // A campaign cannot go out, and the draft page says why.
     const id = await s.newCampaign(cookie);
     const draft = await s.page(`/admin/campaigns/${id}`, cookie);
-    assert.match(draft, /Lähetys on otettu käyttöön ja testattu<\/span><span class="kb-sr-only"> \(puuttuu\)/);
+    assert.match(draft, /Lähetys on otettu käyttöön ja testattu<\/span><span class="sr-only"> \(puuttuu\)/);
     assert.match(draft, /Ota lähetys käyttöön ja lähetä testiviesti ennen ensimmäistä uutiskirjettä/);
     const refused = await s.sendCampaign(cookie, id);
     assert.equal(refused.status, 400);
@@ -181,7 +181,7 @@ test("the gate: chosen, secrets set, a test through with this configuration; a w
     // SMTP with a user name: the password is a secret, named, not set yet.
     await s.useSmtp(cookie, server, { smtp_username: "uutiset" });
     html = await s.page("/admin/sending", cookie);
-    assert.match(html, /<code class="kb-mono">SMTP_PASSWORD<\/code>/);
+    assert.match(html, /<code class="font-mono">SMTP_PASSWORD<\/code>/);
     assert.match(html, /Salaisuus puuttuu: SMTP_PASSWORD\./);
     assert.match(html, /Lähetä testiviesti<\/span><\/button>/);
     assert.match(html, /disabled[^>]*><svg[^>]*>.*?<\/svg><span>Lähetä testiviesti/s);

@@ -1031,8 +1031,8 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
   const theme = await call("/theme.css");
   assert.match(theme.res.headers.get("content-type")!, /^text\/css/);
   const css = await theme.res.text();
-  assert.match(css, /--accent: #F0c020;/);
-  assert.match(css, /--on-accent: #111111;/);
+  assert.match(css, /--primary: #F0c020;/);
+  assert.match(css, /--primary-foreground: #111111;/);
 
   assert.deepEqual((await call("/api/site")).data, { name: "Leipurin <kurssit>", lang: "fi", logo_url: null });
   app.close();
@@ -1063,7 +1063,7 @@ test("pages: branding is validated, and the logo and bucket origins are allowed 
   assert.match(csp, /connect-src 'self' https:\/\/videot\.fly\.storage\.tigris\.dev;/);
   assert.match(await res.text(), /<html lang="en">/);
   assert.deepEqual((await ctx.call("/api/site")).data, { name: "Kurssit", lang: "en", logo_url: "https://cdn.example.fi/logo.svg" });
-  assert.match(await (await ctx.call("/theme.css")).res.text(), /--accent: #1f3a5f;\n  --on-accent: #ffffff;/);
+  assert.match(await (await ctx.call("/theme.css")).res.text(), /--primary: #1f3a5f;\n  --primary-foreground: #ffffff;/);
   ctx.app.close();
 });
 

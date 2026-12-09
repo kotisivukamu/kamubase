@@ -4,50 +4,50 @@
  * comment widget in a focus card, drawn here with the same tokens and
  * components look as the rest of the instance. /site.css loads after this.
  */
-.kt-mod-comment { display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
+.kt-mod-comment { display: flex; align-items: flex-start; gap: calc(var(--spacing) * 3); min-width: 0; }
 .kt-mod-text { min-width: 0; display: grid; gap: 0.125rem; }
-.kt-mod-author { font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.kt-mod-author strong { color: var(--text); font-size: var(--fs-base); }
+.kt-mod-author { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.kt-mod-author strong { color: var(--foreground); font-size: var(--text-sm); }
 .kt-mod-body { max-width: 38rem; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.kt-mod-page { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.kt-mod-page { color: var(--muted-foreground); font-size: var(--text-sm); white-space: nowrap; }
 @media (max-width: 40rem) {
   .kt-mod-page { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* ---------- The widget in the sign-in card ---------- */
-.kb .kamutalk { max-width: none; font-size: var(--fs-base); line-height: var(--lh); }
-.kb .kamutalk .kt-title { font-size: var(--fs-lg); font-weight: 600; margin: 0 0 var(--sp-2); }
+.kb .kamutalk { max-width: none; font-size: var(--text-sm); line-height: 1.55; }
+.kb .kamutalk .kt-title { font-size: var(--text-lg); font-weight: 600; margin: 0 0 calc(var(--spacing) * 2); }
 .kb .kamutalk .kt-list:empty { display: none; }
-.kb .kamutalk .kt-muted { color: var(--muted); opacity: 1; font-size: var(--fs-base); }
-.kb .kamutalk .kt-notice { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--accent-soft); color: var(--text); }
-.kb .kamutalk .kt-form { max-width: none; gap: var(--sp-4); margin-top: var(--sp-4); }
-.kb .kamutalk .kt-field { gap: 0.375rem; font-size: var(--fs-base); font-weight: 500; }
+.kb .kamutalk .kt-muted { color: var(--muted-foreground); opacity: 1; font-size: var(--text-sm); }
+.kb .kamutalk .kt-notice { padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4); border: 1px solid color-mix(in oklab, var(--primary) 30%, var(--card)); border-radius: var(--radius-md); background: color-mix(in oklab, var(--primary) 10%, var(--card)); color: var(--foreground); }
+.kb .kamutalk .kt-form { max-width: none; gap: calc(var(--spacing) * 4); margin-top: calc(var(--spacing) * 4); }
+.kb .kamutalk .kt-field { gap: 0.375rem; font-size: var(--text-sm); font-weight: 500; }
 .kb .kamutalk .kt-input {
-  min-height: var(--control);
+  min-height: calc(var(--spacing) * 9);
   padding: 0.4rem 0.75rem;
-  border: 1px solid var(--line-input);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid var(--input);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--foreground);
   box-shadow: var(--shadow-xs);
-  font-size: var(--fs-base);
+  font-size: var(--text-sm);
 }
-.kb .kamutalk .kt-input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px var(--ring-soft); }
-.kb .kamutalk .kt-row { gap: var(--sp-3); }
+.kb .kamutalk .kt-input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+.kb .kamutalk .kt-row { gap: calc(var(--spacing) * 3); }
 .kb .kamutalk .kt-button {
-  min-height: var(--control);
+  min-height: calc(var(--spacing) * 9);
   padding: 0.3rem 0.875rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: var(--fs-base);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--text-sm);
   font-weight: 500;
   box-shadow: var(--shadow-sm);
 }
-.kb .kamutalk .kt-button:hover { background: color-mix(in oklab, var(--accent) 86%, var(--on-accent)); }
-.kb .kamutalk .kt-link { color: var(--accent-text); font-size: var(--fs-base); }
-.kb .kamutalk a { color: var(--accent-text); }
+.kb .kamutalk .kt-button:hover { background: color-mix(in oklab, var(--primary) 86%, var(--primary-foreground)); }
+.kb .kamutalk .kt-link { color: var(--kb-primary-text); font-size: var(--text-sm); }
+.kb .kamutalk a { color: var(--kb-primary-text); }
 .kb .kamutalk :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (max-width: 40rem) {
   .kb .kamutalk .kt-input { font-size: 1rem; }
@@ -56,7 +56,7 @@
 
 /* ---------- Pages and install views ---------- */
 .kt-page-path { overflow-wrap: anywhere; }
-.kt-sites { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
-.kt-sites li { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.kt-sites .kb-icon { color: var(--muted); }
-.kt-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--sp-2); color: var(--text); }
+.kt-sites { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(var(--spacing) * 2); }
+.kt-sites li { display: flex; align-items: center; gap: calc(var(--spacing) * 2); flex-wrap: wrap; }
+.kt-sites .kb-icon { color: var(--muted-foreground); }
+.kt-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: calc(var(--spacing) * 2); color: var(--foreground); }

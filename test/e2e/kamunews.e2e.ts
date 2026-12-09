@@ -219,7 +219,7 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
   await page.waitForURL(`${base}/admin`);
   await page.getByText("Aloita näistä").waitFor();
   await page.getByText("Täytä lähettäjän tiedot ja postiosoite").waitFor();
-  await page.locator(".kb-account .kb-badge", { hasText: "Toimittaja" }).waitFor();
+  await page.locator(".kb-account .badge", { hasText: "Toimittaja" }).waitFor();
   await shoot(page, "editor-home");
 
   // ---------- Campaigns, empty: the empty state's button ----------
@@ -273,9 +273,9 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
 
   // Erasure asks first, then leaves nothing but a hash.
   await page.getByRole("button", { name: "Poista tiedot pysyvästi" }).click();
-  await page.getByRole("dialog").getByText("Poistetaanko tilaajan tiedot pysyvästi?").waitFor();
+  await page.getByRole("alertdialog").getByText("Poistetaanko tilaajan tiedot pysyvästi?").waitFor();
   await shoot(page, "subscriber-erase-confirm", [VIEWS[0]]);
-  await page.getByRole("dialog").getByRole("button", { name: "Poista tiedot pysyvästi" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Poista tiedot pysyvästi" }).click();
   await page.getByText("Tilaajan tiedot poistettu.").waitFor();
   assert.equal(news.db.prepare("SELECT 1 FROM subscribers WHERE email = 'bertta@example.com'").get(), undefined);
 
@@ -338,7 +338,7 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
   await sp.getByText(`localhost:${smtp.port}`).waitFor();
   await shoot(sp, "news-cp-mail-server", [VIEWS[0]]);
   await sp.getByRole("button", { name: "Vahvista", exact: true }).click();
-  await sp.getByRole("dialog").getByRole("button", { name: "Vahvista", exact: true }).click();
+  await sp.getByRole("alertdialog").getByRole("button", { name: "Vahvista", exact: true }).click();
   await sp.getByText("Palvelin on vahvistettu").waitFor();
   await page.getByRole("button", { name: "Lähetä testiviesti" }).click();
   await page.getByText("Testiviesti ei mennyt läpi.").waitFor();
@@ -363,8 +363,8 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
   // Send: the checklist, the box, and a confirm.
   await page.getByLabel("Olen lähettänyt testiviestin itselleni ja tarkistanut sen.").check();
   await page.getByRole("button", { name: "Lähetä 3 tilaajalle" }).click();
-  await page.getByRole("dialog").getByText("Uutiskirje lähtee nyt 3 tilaajalle.").waitFor();
-  await page.getByRole("dialog").getByRole("button", { name: "Lähetä 3 tilaajalle" }).click();
+  await page.getByRole("alertdialog").getByText("Uutiskirje lähtee nyt 3 tilaajalle.").waitFor();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Lähetä 3 tilaajalle" }).click();
   await page.waitForURL(`${base}/admin/campaigns/${id}`);
   await news.sendQueued();
   await page.reload();

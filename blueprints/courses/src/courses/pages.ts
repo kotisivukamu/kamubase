@@ -42,7 +42,8 @@ export async function addPages(app: App): Promise<void> {
   };
 
   // /site.css is the customer's override (empty unless their repo serves
-  // one), last so it wins, as on the library's own pages.
+  // one), last so it wins, as on the library's own pages. theme-mode.js
+  // sets html.dark from the system's scheme before the page is drawn.
   const shell = `<!doctype html>
 <html lang="${site.lang}">
 <head>
@@ -55,6 +56,7 @@ ${iconLinks(site)}
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="/assets/app.css">
 <link rel="stylesheet" href="/site.css">
+<script src="/_kamubase/theme-mode.js"></script>
 <script type="module" src="/assets/app.js"></script>
 </head>
 <body class="kb">
@@ -73,7 +75,7 @@ ${iconLinks(site)}
   routes.get("/theme.css", (c) =>
     c.body(theme, 200, { ...security, "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }),
   );
-  routes.get("/assets/:file", (c) => assets.response(c.req.param("file"), security) ?? c.json({ error: "Not found" }, 404));
+  routes.get("/assets/:file", (c) => assets.response(c.req.param("file"), security, c.req.raw) ?? c.json({ error: "Not found" }, 404));
   // Default pages: a customer repo's own route for one of these paths wins.
   for (const path of ["/", "/sign-in", "/courses/*"]) pages.get(path, (c) => page(c));
 

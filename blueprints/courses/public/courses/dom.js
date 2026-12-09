@@ -9,31 +9,58 @@ export const el = (tag, className, text) => {
   return node;
 };
 
-export const button = (label, onClick, className = "kb-btn kb-btn-primary") => {
-  const b = el("button", className, label);
+const VARIANTS = { primary: undefined, secondary: "outline", ghost: "ghost" };
+
+/**
+ * Basecoat's button look on a node. style: "primary", "secondary" or
+ * "ghost", optionally followed by " sm" ("ghost sm").
+ */
+export const asButton = (node, style = "primary") => {
+  const [kind, size] = style.split(" ");
+  node.classList.add("btn");
+  const variant = VARIANTS[kind];
+  if (variant) node.dataset.variant = variant;
+  if (size) node.dataset.size = size;
+  return node;
+};
+
+export const button = (label, onClick, style = "primary") => {
+  const b = asButton(el("button", null, label), style);
   b.type = "button";
   b.addEventListener("click", onClick);
   return b;
 };
 
-/** An in-app link; the router in app.js handles the click. */
-export const link = (href, text, className) => {
-  const a = el("a", className, text);
+/**
+ * An in-app link; the router in app.js handles the click. style: a button
+ * look as asButton takes ("primary", "ghost sm"), else class names.
+ */
+export const link = (href, text, style) => {
+  const a = el("a", null, text);
   a.href = href;
+  if (style && style.split(" ")[0] in VARIANTS) asButton(a, style);
+  else if (style) a.className = style;
   return a;
+};
+
+/** Basecoat's badge. tone: "neutral" | "success". */
+export const badge = (text, tone = "neutral") => {
+  const b = el("span", "badge", text);
+  b.dataset.variant = tone === "neutral" ? "secondary" : tone;
+  return b;
 };
 
 let fieldId = 0;
 /** A labelled input, textarea or select. Returns { wrap, input }. */
 export const field = (label, tag = "input", options = {}) => {
-  const wrap = el("div", "field kb-field");
-  const input = el(tag, "input kb-input");
+  const wrap = el("div", "field");
+  const input = el(tag, tag === "select" ? "select" : tag === "textarea" ? "textarea" : "input");
   input.id = `f${++fieldId}`;
-  const lab = el("label", "kb-label", label);
+  const lab = el("label", null, label);
   lab.htmlFor = input.id;
   wrap.append(lab, input);
   if (options.hint) {
-    const hint = el("p", "hint kb-hint", options.hint);
+    const hint = el("p", "hint", options.hint);
     hint.id = `${input.id}-hint`;
     input.setAttribute("aria-describedby", hint.id);
     wrap.append(hint);
@@ -43,12 +70,13 @@ export const field = (label, tag = "input", options = {}) => {
 
 /** A labelled checkbox. Returns { wrap, input }. */
 export const checkbox = (label, checked) => {
-  const wrap = el("div", "check kb-check");
-  const input = el("input", "kb-checkbox");
+  const wrap = el("div", "field check");
+  wrap.dataset.orientation = "horizontal";
+  const input = el("input", "input");
   input.type = "checkbox";
   input.id = `f${++fieldId}`;
   input.checked = checked;
-  const lab = el("label", "kb-label", label);
+  const lab = el("label", null, label);
   lab.htmlFor = input.id;
   wrap.append(input, lab);
   return { wrap, input };
@@ -56,9 +84,17 @@ export const checkbox = (label, checked) => {
 
 /** A message box (the design system's alert). kind: "info" | "ok" | "error". */
 export const notice = (text, kind = "info") => {
-  const tone = { ok: "success", error: "danger", info: "accent" }[kind] ?? "accent";
-  const box = el("p", `notice notice-${kind} kb-alert kb-tone-${tone}`, text);
+  const box = el("div", `notice notice-${kind} alert`);
+  box.dataset.variant = { ok: "success", error: "destructive", info: "accent" }[kind] ?? "accent";
+  box.append(el("section", null, text));
   box.setAttribute("role", kind === "error" ? "alert" : "status");
+  return box;
+};
+
+/** An info box with actions in it (the design system's alert). */
+export const infoBox = (extra) => {
+  const box = el("div", `notice notice-info alert${extra ? ` ${extra}` : ""}`);
+  box.dataset.variant = "accent";
   return box;
 };
 

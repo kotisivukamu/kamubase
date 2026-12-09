@@ -596,11 +596,13 @@ enrolled by hand.
   `KAMUBASE_SITE_ACCENT`, `KAMUBASE_SITE_LOGO_URL`), and
   `KAMULMS_COMMERCE_API_URL`. The commerce token and webhook secret are
   secrets, set by the platform (env `KB_SECRET_<NAME>`), never in a file.
-- **Look**: `public/site.css`, served at `/site.css` by `src/routes.ts`, is
-  loaded last by the course pages. Override the design tokens of
-  `@kamubase/core`'s `ui.css` there (`--accent`, `--accent-text`, `--bg`,
-  `--surface`, `--text`, `--muted`, `--line`, `--radius`, ...); the
-  library's style guide (`/_kamubase/styleguide`) shows them all. The pages allow only same-origin
+- **Look**: `src/ui/site.css` (Tailwind and a shadcn/ui theme block), built
+  by `pnpm build` into `public/site.css`, served at `/site.css` by
+  `src/routes.ts` and loaded last by the course pages. Set shadcn/ui's tokens in its
+  theme block (`--background`, `--foreground`, `--primary`, `--muted`,
+  `--border`, `--radius`, ...; dark ones in `.dark`) or add rules;
+  `/_kamubase/styleguide` (local, or with `KAMUBASE_STYLEGUIDE=1`) shows
+  every part. The pages allow only same-origin
   styles and scripts: no inline `style=` or `<script>`.
 - **Your own front page**: the course list at `/` is the LMS's default page.
   A route for `/` in `src/routes.ts` wins over it;
