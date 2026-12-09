@@ -2218,22 +2218,20 @@ from `build/`:
   runs), `install` (`build/kamu-packages.mjs` checks the bundle's tarballs
   against the lockfile's integrity and puts them in the pnpm store, then
   `pnpm install --frozen-lockfile` takes them from there and everything
-  else from npmjs), `typecheck` (`tsc --noEmit -p tsconfig.json`), `test`
-  (the repo's own `pnpm run --if-present test`, at most 10 minutes; a
-  generated repo's boots the app), `build` (`pnpm run --if-present build`),
-  `package` (a fresh production install, `/app` as one `.tar.gz`).
+  else from npmjs), `typecheck` (`tsc --noEmit -p tsconfig.json`), `build`
+  (`pnpm run --if-present build`; a generated repo's builds `public/site.css`
+  with Tailwind), `test` (the repo's own `pnpm run --if-present test`, at
+  most 10 minutes, after the build so it serves what ships; a generated
+  repo's boots the app), `package` (a fresh production install, `/app` as one `.tar.gz`).
   `result.json` is `{"ok": true}` or names the failed step with the last
   lines of its output, for the platform to show.
 - The same image in **update mode** (`KAMU_MODE=update`) moves a repo to
   another version of `@kamubase/core` without building it (the
   blueprints' code in the repo is the customer's and is never touched):
   `KAMU_SOURCE_URL`, `KAMU_UPDATE_VERSION` (x.y.z, a version of
-  `@kamubase/core`), `KAMU_FILES_URL` (upload slot) and `KAMU_RESULT_URL`;
-  `KAMU_UPDATE_PACKAGE` names the package for a repo of the old app
-  packages that depends on two of them, and is not needed otherwise.
-  Steps `source`, `rules`, `bump` (`build/bump.mjs`: that package in
-  `package.json` to that exact version, other `@kamubase` dependencies
-  untouched), `lock` (`pnpm install --lockfile-only --ignore-scripts`, then
+  `@kamubase/core`), `KAMU_FILES_URL` (upload slot) and `KAMU_RESULT_URL`.
+  Steps `source`, `rules`, `bump` (`build/bump.mjs`: `@kamubase/core` in
+  `package.json` to that exact version; a repo without it fails), `lock` (`pnpm install --lockfile-only --ignore-scripts`, then
   `pnpm update --lockfile-only "@kamubase/*"`, against the registry the
   repo's `.npmrc` names; nothing installed or run), then it puts
   `{"package.json": "...", "pnpm-lock.yaml": "..."}` to `KAMU_FILES_URL`.

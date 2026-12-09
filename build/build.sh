@@ -18,29 +18,27 @@
 #   KAMU_RESULT_URL    presigned PUT: result.json, read by the platform
 #
 # Steps (the platform shows the failed one and its output): source, rules,
-# install, typecheck, test, build, package. result.json is
+# install, typecheck, build, test, package. result.json is
 #   {"ok": true}  or  {"ok": false, "step": "<step>", "output": "<last lines>"}
-# `test` runs the repo's own `pnpm test` (a generated repo has one that boots
-# the app), at most 10 minutes; a repo without a test script skips it. The
+# `build` runs the repo's `pnpm build` (a generated repo's builds its CSS,
+# public/site.css, with Tailwind) before `test`, so the test serves what
+# ships. `test` runs the repo's own `pnpm test` (a generated repo has one
+# that boots the app), at most 10 minutes; a repo without a test script
+# skips it. The
 # platform builds the image itself from the layer (its own runtime base plus
 # this one layer); a Dockerfile in the repo is not used.
 #
-# Update mode (KAMU_MODE=update): moves the repo to another version of its
-# @kamubase package without building it. Gets KAMU_SOURCE_URL and
+# Update mode (KAMU_MODE=update): moves the repo to another version of
+# @kamubase/core (a customer repo's one @kamubase dependency; its blueprints
+# are its own code) without building it. Gets KAMU_SOURCE_URL and
 # KAMU_RESULT_URL as above, plus
-#   KAMU_UPDATE_VERSION  x.y.z, the version of the repo's own @kamubase
-#                        package (an app repo's app package, a base repo's
-#                        @kamubase/core; bump.mjs)
-#   KAMU_UPDATE_PACKAGE  optional: the package the version is of, for a repo
-#                        that depends on more than one app package
+#   KAMU_UPDATE_VERSION  x.y.z, the @kamubase/core version (bump.mjs)
 #   KAMU_FILES_URL       presigned PUT: {"package.json": "...",
 #                        "pnpm-lock.yaml": "..."}, the two changed files
 # Steps: source, rules, bump, lock. `lock` resolves the new lockfile from the
 # registry the repo's .npmrc names (`pnpm install --lockfile-only
-# --ignore-scripts`, then `pnpm update --lockfile-only "@kamubase/*"` so
-# @kamubase/core under an app package is the newest its range allows, not
-# the one the old lockfile had; nothing is installed or run). The same
-# version as now only refreshes core within the range. The platform commits the
+# --ignore-scripts`, then `pnpm update --lockfile-only "@kamubase/*"`;
+# nothing is installed or run). The platform commits the
 # two files to a version branch, and an ordinary publish of that branch then
 # builds, tests and checks the new version.
 #
@@ -106,7 +104,7 @@ step source fetch_source
 step rules node "$HOME_DIR/platform-rule.mjs" src
 
 if [ "$MODE" = update ]; then
-  step bump node "$HOME_DIR/bump.mjs" package.json "$KAMU_UPDATE_VERSION" "${KAMU_UPDATE_PACKAGE:-}"
+  step bump node "$HOME_DIR/bump.mjs" package.json "$KAMU_UPDATE_VERSION"
   lock() {
     pnpm install --lockfile-only --ignore-scripts --store-dir "$STORE" &&
       pnpm update --lockfile-only --ignore-scripts --store-dir "$STORE" "@kamubase/*" &&
@@ -132,8 +130,8 @@ install_deps() {
 step install install_deps
 
 step typecheck pnpm exec tsc --noEmit -p tsconfig.json
-step test timeout 600 pnpm run --if-present test
 step build pnpm run --if-present build
+step test timeout 600 pnpm run --if-present test
 
 # A fresh production install from the store: pruning in place leaves the dev
 # packages in node_modules/.pnpm.
