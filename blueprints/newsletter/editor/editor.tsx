@@ -9,9 +9,9 @@
 // carries what the script needs as data attributes, so it has no inline script:
 //   data-campaign the campaign's id
 //   data-parent   the campaign page's origin (where the messages go)
-//   data-locale   the editor's UI language (fi, en, sv)
+//   data-locale   the editor's UI language: the page's (app.lang), fi or en
 //   data-nonce    the CSP nonce emotion (MUI's CSS-in-JS) puts on its <style> tags
-//   data-saved / data-failed / data-test-sent   status texts in the site's language
+//   data-saved / data-failed / data-test-sent   status texts in the page's language
 // The server never trusts the HTML the editor renders: it stores the document
 // and renders it again itself (src/render.ts).
 import createCache from "@emotion/cache";

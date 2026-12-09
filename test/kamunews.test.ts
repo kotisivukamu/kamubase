@@ -370,7 +370,7 @@ test("unsubscribed, bounced and complained addresses are never mailed again, and
   // The export has every address with its status.
   // (in the control plane: exports are the superadmins')
   const csv = await (await call("/_/export/subscribers.csv", { cookie: await s.superadmin() })).text();
-  assert.match(csv, /^email,status,source,created_at,confirmed_at,signup_page,signup_ip,confirm_ip,added_by,delivery_event,delivery_event_at\r\n/);
+  assert.match(csv, /^email,status,source,lang,created_at,confirmed_at,signup_page,signup_ip,confirm_ip,added_by,delivery_event,delivery_event_at\r\n/);
   assert.match(csv, /hard@example\.com,bounced,import,/);
   assert.match(csv, /gone@example\.com,unsubscribed,import,/);
   assert.match(csv, /soft@example\.com,subscribed,import,.*,omistaja@example\.fi,bounce:transient,/);
@@ -829,4 +829,126 @@ test("R7 /hooks/ses: failed deliveries per client, then 429 before any work; web
   assert.equal(imp.status, 303);
   assert.match(imp.headers.get("location")!, /imported=60000\./);
   s.news.close();
+});
+
+test("languages: a subscriber keeps the page's language for the confirmation mail and the footer; a campaign with a language goes only to its subscribers", async () => {
+  const s = await setup();
+  const { call, service, news } = s;
+  const EN = { "accept-language": "en-GB,en;q=0.9" };
+  const FI = { "accept-language": "fi-FI,fi;q=0.9" };
+  const page = async (path: string, headers: Record<string, string>, cookie?: string) => {
+    const res = await call(path, { headers, cookie });
+    assert.equal(res.status, 200, path);
+    return res.text();
+  };
+
+  // Public pages in the request's language.
+  const frontEn = await page("/", EN);
+  assert.match(frontEn, /<html lang="en"/);
+  assert.match(frontEn, /Subscribe to the newsletter/);
+  assert.match(frontEn, /For editors/);
+  const frontFi = await page("/", FI);
+  assert.match(frontFi, /<html lang="fi"/);
+  assert.match(frontFi, /Tilaa uutiskirje/);
+  assert.match(frontFi, /Toimittajille/);
+  assert.match(await page("/subscribe", EN), /Get the Esimerkki newsletter by email/);
+  assert.match(await page("/confirm/AAAAAAAAAAAAAAAAAAAAAAAA", EN), /Confirm your subscription/);
+  assert.match(await page("/u/AAAAAAAAAAAAAAAAAAAAAAAA", FI), /Peru uutiskirjeen tilaus/);
+  const checkEn = await call("/subscribe", { form: { email: "form@example.com" }, headers: EN });
+  assert.match(await checkEn.text(), /Check your inbox/);
+
+  /** Subscribes on a page in a language and confirms; answers the confirmation mail. */
+  const subscribe = async (email: string, headers: Record<string, string>) => {
+    const before = service.accepted.length;
+    assert.equal((await call("/subscribe", { json: { email }, origin: SITE, headers })).status, 200);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(service.accepted.length, before + 1, `a confirmation mail for ${email}`);
+    const mail = service.accepted.at(-1)!;
+    const link = new URL(/(https:\/\/\S+\/confirm\/\S+)/.exec(mail.text)![1]!);
+    const done = await call(link.pathname, { form: { action: "confirm" }, headers });
+    assert.equal(done.status, 200);
+    return { mail, done: await done.text() };
+  };
+  const langOf = (email: string) => (news.db.prepare("SELECT lang FROM subscribers WHERE email = ?").get(email) as { lang: string | null }).lang;
+
+  const emma = await subscribe("emma@example.com", EN);
+  assert.equal(langOf("emma@example.com"), "en");
+  assert.equal(emma.mail.subject, "Confirm your subscription: Esimerkki");
+  assert.match(emma.mail.text, /Someone, hopefully you, subscribed/);
+  assert.match(emma.mail.html, /Confirm subscription/);
+  assert.match(emma.done, /Thank you!/);
+  const aino = await subscribe("aino@example.com", FI);
+  assert.equal(langOf("aino@example.com"), "fi");
+  assert.equal(aino.mail.subject, "Vahvista uutiskirjeen tilaus: Esimerkki");
+  assert.match(aino.mail.text, /Joku, toivottavasti sinä, tilasi/);
+  // A subscriber from before languages (or an import): NULL, the default (fi).
+  news.db.prepare("INSERT INTO subscribers (email, status, token, source) VALUES ('old@example.com', 'subscribed', 'tok-old-abcdefghijklmnop', 'import')").run();
+
+  // Subscribing again takes the new page's language: unsubscribed, then back from the unsubscribe page in English.
+  await subscribe("vaihto@example.com", FI);
+  const vaihto = s.tokenOf("vaihto@example.com");
+  assert.equal((await call(`/u/${vaihto}`, { form: { action: "unsubscribe" }, headers: FI })).status, 200);
+  news.db.exec("UPDATE subscribers SET confirm_sent_at = '2020-01-01T00:00:00Z'");
+  const resub = await call(`/u/${vaihto}`, { form: { action: "resubscribe" }, headers: EN });
+  assert.match(await resub.text(), /Check your inbox/);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(langOf("vaihto@example.com"), "en");
+  assert.equal(service.accepted.at(-1)!.subject, "Confirm your subscription: Esimerkki");
+
+  // The editors' pages in the request's language. Signed in, the account's
+  // saved language (fi, the page's when it was made) outranks the browser's,
+  // so the editor's choice is the switch's cookie (on https, __Host-kb_lang).
+  const cookie = await s.owner();
+  const as = (lang: string) => `${cookie}; __Host-kb_lang=${lang}`;
+  const id = await s.newCampaign(cookie);
+  const listEn = await page("/admin/campaigns", {}, as("en"));
+  assert.match(listEn, /<html lang="en"/);
+  assert.match(listEn, /Newsletters/);
+  assert.match(await page("/admin/campaigns", {}, as("fi")), /Uutiskirjeet/);
+  assert.match(await page("/admin/subscribers", {}, as("en")), /Subscribers/);
+  const editorEn = await page(`/admin/campaigns/${id}/editor`, {}, as("en"));
+  assert.match(editorEn, /<html lang="en">/);
+  assert.match(editorEn, /data-locale="en"/);
+  assert.match(await page(`/admin/campaigns/${id}/editor`, {}, as("fi")), /data-locale="fi"/);
+  // The audience choice: everyone (default) or each language by name, and the count follows it.
+  const draftEn = await page(`/admin/campaigns/${id}`, {}, as("en"));
+  assert.match(draftEn, /<option value="" selected>Everyone<\/option>/);
+  assert.match(draftEn, /<option value="fi">Suomi<\/option>/);
+  assert.match(draftEn, /<option value="en">English<\/option>/);
+  assert.match(draftEn, /Send to 3 subscribers/);
+  assert.match(await page(`/admin/campaigns/${id}`, {}, as("fi")), /Kaikille tilaajille/);
+  assert.equal((await call(`/admin/campaigns/${id}/lang`, { cookie, form: { lang: "sv" } })).status, 400);
+  const chosen = await call(`/admin/campaigns/${id}/lang`, { cookie, form: { lang: "en" } });
+  assert.equal(chosen.headers.get("location"), `/admin/campaigns/${id}?done=lang`);
+  assert.equal((news.db.prepare("SELECT lang FROM campaigns WHERE id = ?").get(id) as { lang: string }).lang, "en");
+  assert.match(await page(`/admin/campaigns/${id}`, {}, as("en")), /Send to 1 subscribers/);
+
+  const sent = async (campaign: number) => {
+    const before = service.bulk().length;
+    await s.send(cookie, campaign);
+    return service.bulk().slice(before);
+  };
+  // English only: Emma, with the English footer (the content stays as written).
+  const english = await sent(id);
+  assert.deepEqual(english.map((m) => m.to), ["emma@example.com"]);
+  assert.match(english[0]!.text, /You get this message because you subscribed to the Esimerkki newsletter/);
+  assert.match(english[0]!.text, /joulumyyntiin/);
+  assert.match(await page(`/admin/campaigns/${id}`, {}, as("en")), /Only to subscribers whose language is English/);
+
+  // Everyone: all three, each footer in the subscriber's own language (NULL: the default, Finnish).
+  const all = await sent(await s.newCampaign(cookie));
+  assert.deepEqual(all.map((m) => m.to).sort(), ["aino@example.com", "emma@example.com", "old@example.com"]);
+  const footer = (to: string) => all.find((m) => m.to === to)!;
+  assert.match(footer("emma@example.com").text, /Unsubscribe: https:\/\//);
+  assert.match(footer("emma@example.com").html, /You get this message because/);
+  assert.match(footer("aino@example.com").text, /Saat tämän viestin, koska tilasit uutiskirjeen Esimerkki/);
+  assert.match(footer("old@example.com").text, /Peru tilaus: https:\/\//);
+
+  // Finnish: Aino and the old subscriber whose language is the default.
+  const fiId = await s.newCampaign(cookie);
+  assert.equal((await call(`/admin/campaigns/${fiId}/lang`, { cookie, form: { lang: "fi" } })).status, 303);
+  assert.deepEqual((await sent(fiId)).map((m) => m.to).sort(), ["aino@example.com", "old@example.com"]);
+  // Campaigns from before languages stay NULL: everyone.
+  assert.deepEqual(news.db.prepare("SELECT lang FROM campaigns ORDER BY id").all().map((r) => r.lang), ["en", null, "fi"]);
+  news.close();
 });

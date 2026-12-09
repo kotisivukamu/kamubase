@@ -32,7 +32,7 @@ change as needed. It is mounted in `src/server.ts` with
 
 ## Pages
 
-Public, in the site's language: `/` (what this is, the subscribe form, the
+Public, in the visitor's language (see [Languages](#languages)): `/` (what this is, the subscribe form, the
 editors' sign-in, a quiet link to the control panel), `/subscribe`, `/confirm/:token`, `/u/:token` (GET asks,
 POST acts; one-click POST for mailbox providers). Editors, in the admin shell
 on the design system's blueprints: `/admin/campaigns` (status tabs, the
@@ -94,7 +94,10 @@ until done; the control plane's `/_/backup` has `subscribers.csv` and
   confirming that removes the hash. The audit row names the id, not the
   address.
 - `campaigns`: the editor's document (JSON) while a draft; at send the HTML
-  and text are rendered once and frozen with a random `send_key`.
+  and text are rendered once and frozen with a random `send_key`. `lang`:
+  who it goes to (NULL every subscriber; see [Languages](#languages)).
+- `subscribers.lang` (migration 003): the language of the page they
+  subscribed on; NULL (imports, rows from before) is the default language.
 - `campaign_sends`: one row per recipient, written in the same transaction
   that starts the send: `queued`, `sending`, `sent`, `skipped`,
   `uncertain`, `failed`, with the server's `reply` (see Sending).
@@ -104,6 +107,50 @@ until done; the control plane's `/_/backup` has `subscribers.csv` and
   fingerprint it proved, or the provider's error).
 - `settings`: one row (sender name, reply-to, footer identity, the
   confirmation mail's text, the mail-event cursor).
+
+## Languages
+
+Finnish and English (`langs: ["fi", "en"]` in `index.ts`). The
+subscribers' texts (`text.ts`) have Swedish too, the editors' pages
+(`admintext.ts`, `sendingtext.ts`) not yet, so an instance whose
+`KAMUBASE_SITE_LANGS` lists `sv` stops at start with an error.
+
+- **Pages** are in the request's language (`app.lang(c)`: the language
+  switch's cookie, the signed-in editor's saved language, the browser's
+  Accept-Language, else the default `KAMUBASE_SITE_LANG`). That covers the
+  front door, `/subscribe`, the confirm and unsubscribe pages, the editors'
+  pages and the campaign editor's own UI (`editorDocument(..., lang)` sets
+  its locale).
+- **A subscriber's language** is the page's when they subscribe on the form
+  (or subscribe again from the unsubscribe page), kept in
+  `subscribers.lang`. Imports leave it NULL: the default language.
+- **Mail.** The confirmation mail goes in the language of the page it was
+  asked on. Each campaign mail's library-written parts (the footer's "why
+  you get this", the unsubscribe line, the List-Unsubscribe page) are in the
+  recipient's own language (NULL: the default). An editor's test mail (of a
+  campaign or of the sending setup) is in the language of the page they
+  pressed it on; a campaign test's footer is the campaign's language when it
+  has one. The confirmation mail's own subject and text, when the editors
+  wrote them in the settings, are used as written for everyone.
+- **The newsletter rule: a campaign has a language and goes to subscribers
+  of that language, or to everyone.** `campaigns.lang` NULL (the default,
+  and every campaign made before languages) sends to every subscriber; a
+  language sends only to subscribers whose `coalesce(lang, default)` is that
+  language. Editors choose it on the draft page ("Kaikille tilaajille /
+  Everyone" or each language by name; shown only with more than one
+  language); the recipient count before sending, the send itself and the
+  agents' tools (`lang`, `all` for everyone) all use the same rule
+  (`AUDIENCE` in `app.ts`).
+- **Content is not translated.** A campaign's subject and body, the site's
+  name and intro, the sender's footer identity are written once, in
+  whatever language the editors use. A campaign for English subscribers is
+  written in English by the editors.
+- **Agents' tools** answer in English (`/mcp` is always `en`), including the
+  sending status's reasons.
+- **Adding a language:** copy the `en` dictionary in `admintext.ts` and
+  `sendingtext.ts` (and in `text.ts` if it has no such language yet),
+  translate it, add the language to `NewsLang` and `NEWS_LANGS` in
+  `text.ts`; the editor component supports fi, en and sv.
 
 ## Sending
 
@@ -278,7 +325,7 @@ no sign-up anywhere, and an editor signs in at `/sign-in` (the front door's
 first steps on `/admin` until done, and:
 
 - **Newsletters** (`/admin/campaigns`): new draft, the email editor (saves as
-  you type), a test to yourself, preview, send to every subscriber, progress
+  you type), a test to yourself, preview, the recipients (everyone or one language), send, progress
   and counts. A stopped send (the provider refused: wrong password, rate
   limit, settings changed since the test) shows the reason and a button to
   go on. A recipient whose message may have arrived when the connection
@@ -338,8 +385,9 @@ The tools: the library's, and `subscriber_*` (list, get with consent
 details, import with the owners' consent confirmed, unsubscribe, erase),
 `campaign_*` (list, get, create, update the draft, a test to your own
 address only, delete a draft, resume a stopped send) and `sending_status`
-(read only: how mail goes out is changed on the Sending page). Sending to
-every subscriber takes two calls: `campaign_send_prepare` shows the subject,
+(read only: how mail goes out is changed on the Sending page). Campaign
+tools show and take `lang` (`all`: everyone; answers show null). Sending to
+the campaign's subscribers takes two calls: `campaign_send_prepare` shows the subject,
 the recipient count and a preview and gives a token for ten minutes;
 `campaign_send` with that token sends, once, and refuses if the campaign or
 the subscribers changed in between. Connected agents are listed on

@@ -1,6 +1,8 @@
-import type { SiteLang } from "@kamubase/core";
+import type { Dictionary, SiteLang } from "@kamubase/core";
+import type { NewsLang } from "./text.ts";
 
-// The sending settings page and the send gate, in Finnish or English.
+// The sending settings page and the send gate, in Finnish or English, by
+// the request's language.
 // Plain and dry, like the rest of the editors' pages.
 
 export type Transport = "" | "smtp" | "ses" | "platform";
@@ -407,4 +409,7 @@ const EN: SendingTexts = {
   },
 };
 
-export const sendingTexts = (lang: SiteLang): SendingTexts => (lang === "fi" ? FI : EN);
+const SENDING = { fi: FI, en: EN } satisfies Dictionary<SendingTexts, NewsLang>;
+
+/** Never sv: the blueprint's langs keep an instance from listing it. */
+export const sendingTexts = (lang: SiteLang): SendingTexts => SENDING[lang === "fi" ? "fi" : "en"];

@@ -7,6 +7,8 @@ import {
   HTTPException,
   type Html,
   html,
+  isLang,
+  LANG_NAMES,
   isMailAddress,
   loadAssets,
   type MailEvent,
@@ -19,6 +21,7 @@ import {
   type SendResult,
   sesFeedbackEvents,
   sha256Hex,
+  type SiteLang,
   type RoleDefinition,
   type ToolSuperadmin,
   type User,
@@ -156,16 +159,18 @@ export const NEWSLETTER_ROLES: RoleDefinition[] = [
 ];
 
 export const NEWSLETTER_AGENT_INSTRUCTIONS =
-  "Newsletter: subscribers and campaigns. You act as the superadmin: find and manage subscribers, write campaign drafts, send a test to the superadmin's own address. Sending a campaign to every subscriber is two steps: campaign_send_prepare shows the recipient count and a preview and gives a token; show them to the superadmin and call campaign_send only when they say to send. How mail goes out (the sending account and its credentials) is changed only in the admin pages.";
+  "Newsletter: subscribers and campaigns. You act as the superadmin: find and manage subscribers, write campaign drafts, send a test to the superadmin's own address. Each subscriber has a language (lang); a campaign's lang null goes to every subscriber, a language only to subscribers of that language (the content is not translated: write it in that language). Sending a campaign to every subscriber is two steps: campaign_send_prepare shows the recipient count and a preview and gives a token; show them to the superadmin and call campaign_send only when they say to send. How mail goes out (the sending account and its credentials) is changed only in the admin pages.";
 
 /** Registers the newsletter on the app: the public subscribe pages, the editors' pages, the send loop, tools and jobs. */
 export async function installNewsletter(app: App, options: NewsletterOptions = {}): Promise<Newsletter> {
   const { db, routes, pages, site, ui } = app;
   const base = app.config.baseUrl.replace(/\/+$/, "");
-  const pt = publicTexts(site.lang);
-  const at = adminTexts(site.lang);
-  const fmt = formatter(site.lang);
-  const st = sendingTexts(site.lang);
+  // Texts per request (README, "Languages"): pages in app.lang(c), a
+  // subscriber's mail in their own language, editors' pages in theirs.
+  const textsOf = (lang: SiteLang) => ({ pt: publicTexts(lang), at: adminTexts(lang), st: sendingTexts(lang), fmt: formatter(lang) });
+  const textsFor = (c: Context) => textsOf(app.lang(c));
+  /** A stored language as one the site speaks; null and anything else count as the default. */
+  const langOf = (stored: string | null | undefined): SiteLang => (isLang(stored, site.langs) ? stored : site.lang);
   const fetchImpl = options.fetch ?? fetch;
   db.prepare("INSERT OR IGNORE INTO settings (id) VALUES (1)").run();
   db.prepare("INSERT OR IGNORE INTO sending (id) VALUES (1)").run();
@@ -230,7 +235,9 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
         : null;
   const fingerprintOf = async (s: SendingRow): Promise<string | null> =>
     s.transport === "platform" ? "platform" : s.transport === "" ? null : await mailerOf(s)!.fingerprint();
-  const readiness = async (s: SendingRow = sendingRow()): Promise<Readiness> => {
+  /** Whether campaigns may go out, with the reasons in `lang` (the page's; the send loop's stop reason in the default). */
+  const readiness = async (s: SendingRow = sendingRow(), lang: SiteLang = site.lang): Promise<Readiness> => {
+    const st = sendingTexts(lang);
     const reasons: string[] = [];
     if (s.transport === "") reasons.push(st.reasons.notChosen);
     if (s.transport === "smtp" || s.transport === "ses") {
@@ -277,18 +284,24 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
 
   // ------------------------------------------------------------ the admin home and the library's extras
 
-  app.addPlace({ label: at.campaigns, href: "/admin/campaigns", text: at.campaignsText, icon: "mail", roles: ["editor"] });
-  app.addPlace({ label: at.subscribers, href: "/admin/subscribers", text: at.subscribersText, icon: "users", roles: ["editor"] });
-  app.addPlace({ label: st.place, href: "/admin/sending", text: st.placeText, icon: "inbox", roles: ["editor"] });
-  app.addPlace({ label: at.settings, href: "/admin/settings", text: at.settingsText, icon: "settings", roles: ["editor"] });
-  app.addSetupStep({ label: at.steps.sender.title, text: at.steps.sender.text, href: "/admin/settings", done: () => settings().footer_identity.trim() !== "" });
-  app.addSetupStep({ label: st.step.title, text: st.step.text, href: "/admin/sending", done: async () => (await readiness()).ready });
-  app.addSetupStep({ label: at.steps.form.title, text: at.steps.form.text, href: "/admin/settings#form", done: () => count("SELECT count(*) AS n FROM subscribers WHERE source = 'form'") > 0 });
-  app.addSetupStep({ label: at.steps.subscribers.title, text: at.steps.subscribers.text, href: "/admin/subscribers", done: () => count("SELECT count(*) AS n FROM subscribers WHERE status = 'subscribed'") > 0 });
-  app.addSetupStep({ label: at.steps.send.title, text: at.steps.send.text, href: "/admin/campaigns", done: () => count("SELECT count(*) AS n FROM campaigns WHERE status <> 'draft'") > 0 });
-  app.addAuditLabels({ ...at.audit, ...st.audit });
+  // Text handed to the library in each language; it shows the request's.
+  const both = <T>(texts: (lang: SiteLang) => T, pick: (t: T) => string) => ({ fi: pick(texts("fi")), en: pick(texts("en")) });
+  const inAdmin = (pick: (t: ReturnType<typeof adminTexts>) => string) => both(adminTexts, pick);
+  const inSending = (pick: (t: ReturnType<typeof sendingTexts>) => string) => both(sendingTexts, pick);
+  app.addPlace({ label: inAdmin((t) => t.campaigns), href: "/admin/campaigns", text: inAdmin((t) => t.campaignsText), icon: "mail", roles: ["editor"] });
+  app.addPlace({ label: inAdmin((t) => t.subscribers), href: "/admin/subscribers", text: inAdmin((t) => t.subscribersText), icon: "users", roles: ["editor"] });
+  app.addPlace({ label: inSending((t) => t.place), href: "/admin/sending", text: inSending((t) => t.placeText), icon: "inbox", roles: ["editor"] });
+  app.addPlace({ label: inAdmin((t) => t.settings), href: "/admin/settings", text: inAdmin((t) => t.settingsText), icon: "settings", roles: ["editor"] });
+  app.addSetupStep({ label: inAdmin((t) => t.steps.sender.title), text: inAdmin((t) => t.steps.sender.text), href: "/admin/settings", done: () => settings().footer_identity.trim() !== "" });
+  app.addSetupStep({ label: inSending((t) => t.step.title), text: inSending((t) => t.step.text), href: "/admin/sending", done: async () => (await readiness()).ready });
+  app.addSetupStep({ label: inAdmin((t) => t.steps.form.title), text: inAdmin((t) => t.steps.form.text), href: "/admin/settings#form", done: () => count("SELECT count(*) AS n FROM subscribers WHERE source = 'form'") > 0 });
+  app.addSetupStep({ label: inAdmin((t) => t.steps.subscribers.title), text: inAdmin((t) => t.steps.subscribers.text), href: "/admin/subscribers", done: () => count("SELECT count(*) AS n FROM subscribers WHERE status = 'subscribed'") > 0 });
+  app.addSetupStep({ label: inAdmin((t) => t.steps.send.title), text: inAdmin((t) => t.steps.send.text), href: "/admin/campaigns", done: () => count("SELECT count(*) AS n FROM campaigns WHERE status <> 'draft'") > 0 });
+  const auditOf = (lang: SiteLang) => ({ ...adminTexts(lang).audit, ...sendingTexts(lang).audit });
+  const [auditFi, auditEn] = [auditOf("fi"), auditOf("en")];
+  app.addAuditLabels(Object.fromEntries(Object.keys(auditFi).map((k) => [k, { fi: auditFi[k]!, en: auditEn[k]! }])));
   app.addUsage({
-    label: at.usageSends,
+    label: inAdmin((t) => t.usageSends),
     perDay: (from) => db.prepare("SELECT substr(sent_at, 1, 10) AS day, count(*) AS n FROM campaign_sends WHERE sent_at >= ? GROUP BY day").all(from) as { day: string; n: number }[],
   });
   // Exports read row by row (the control plane writes the CSV in pieces), never a whole table at once.
@@ -297,22 +310,22 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   };
   app.addExport({
     id: "subscribers",
-    label: at.exportSubscribers.title,
-    description: at.exportSubscribers.text,
-    columns: ["email", "status", "source", "created_at", "confirmed_at", "signup_page", "signup_ip", "confirm_ip", "added_by", "delivery_event", "delivery_event_at"],
+    label: inAdmin((t) => t.exportSubscribers.title),
+    description: inAdmin((t) => t.exportSubscribers.text),
+    columns: ["email", "status", "source", "lang", "created_at", "confirmed_at", "signup_page", "signup_ip", "confirm_ip", "added_by", "delivery_event", "delivery_event_at"],
     rows: () =>
       rowsOf(
-        "SELECT email, status, source, created_at, confirmed_at, signup_page, signup_ip, confirm_ip, added_by, delivery_event, delivery_event_at FROM subscribers ORDER BY id",
+        "SELECT email, status, source, lang, created_at, confirmed_at, signup_page, signup_ip, confirm_ip, added_by, delivery_event, delivery_event_at FROM subscribers ORDER BY id",
       ),
   });
   app.addExport({
     id: "campaigns",
-    label: at.exportCampaigns.title,
-    description: at.exportCampaigns.text,
-    columns: ["id", "subject", "status", "created_at", "started_at", "sent_at", "recipients", "sent", "suppressed"],
+    label: inAdmin((t) => t.exportCampaigns.title),
+    description: inAdmin((t) => t.exportCampaigns.text),
+    columns: ["id", "subject", "status", "lang", "created_at", "started_at", "sent_at", "recipients", "sent", "suppressed"],
     rows: () =>
       rowsOf(
-        `SELECT c.id, c.subject, c.status, c.created_at, c.started_at, c.sent_at,
+        `SELECT c.id, c.subject, c.status, c.lang, c.created_at, c.started_at, c.sent_at,
                 (SELECT count(*) FROM campaign_sends s WHERE s.campaign_id = c.id) AS recipients,
                 (SELECT count(*) FROM campaign_sends s WHERE s.campaign_id = c.id AND s.status = 'sent') AS sent,
                 (SELECT count(*) FROM campaign_sends s WHERE s.campaign_id = c.id AND s.result = 'suppressed') AS suppressed
@@ -336,15 +349,15 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   // The newsletter's own front door: the site, the subscribe form, the
   // editors' sign-in. A customer route for / replaces it.
   pages.get("/", (c) =>
-    app.renderPage(c, { layout: "focus", styles: ["/_news/news.css"], main: frontPage(ui, pt, site, FRONT_STAFF[site.lang]) }),
+    app.renderPage(c, { layout: "focus", styles: ["/_news/news.css"], main: frontPage(ui, textsFor(c).pt, site, FRONT_STAFF[app.lang(c)]) }),
   );
 
-  /** A confirmation mail with a fresh confirm token; the one before it stops working. */
-  const sendConfirmation = async (id: number, email: string) => {
+  /** A confirmation mail with a fresh confirm token, in `lang`; the one before it stops working. */
+  const sendConfirmation = async (id: number, email: string, lang: SiteLang) => {
     const own = settings();
     const token = randomToken(24);
     db.prepare(`UPDATE subscribers SET confirm_token = ?, confirm_sent_at = ${NOW} WHERE id = ?`).run(token, id);
-    const mail = confirmationMail(site, pt, `${base}/confirm/${token}`, { subject: own.confirm_subject, text: own.confirm_text });
+    const mail = confirmationMail(site, publicTexts(lang), `${base}/confirm/${token}`, { subject: own.confirm_subject, text: own.confirm_text });
     await deliverOne({ to: email, ...mail, fromName: own.from_name || undefined, replyTo: own.reply_to || undefined });
   };
 
@@ -389,11 +402,13 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
    * whether an address is on the list, or whether a mail went out.
    */
   const requestSubscription = async (c: Context, email: string, evidence: { page: string | null; ip: string | null }) => {
+    // The page's language becomes the subscriber's (README, "Languages").
+    const lang = app.lang(c);
     if (!db.prepare("SELECT 1 FROM subscribers WHERE email = ?").get(email)) {
       if (count("SELECT count(*) AS n FROM subscribers WHERE status = 'pending'") >= MAX_PENDING) {
         return refusedByBackstop(`${MAX_PENDING} sign-ups wait for confirmation`);
       }
-      db.prepare("INSERT OR IGNORE INTO subscribers (email, status, token, source) VALUES (?, 'pending', ?, 'form')").run(email, randomToken(24));
+      db.prepare("INSERT OR IGNORE INTO subscribers (email, status, token, source, lang) VALUES (?, 'pending', ?, 'form', ?)").run(email, randomToken(24), lang);
     }
     const row = db.prepare("SELECT id, status FROM subscribers WHERE email = ?").get(email) as { id: number; status: string };
     // Subscribed: nothing to do. Bounced or complained: the mail service
@@ -401,7 +416,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     // Unsubscribed people may come back, by confirming again.
     if (row.status !== "pending" && row.status !== "unsubscribed") return;
     // The evidence of the request the confirmation will answer.
-    db.prepare("UPDATE subscribers SET signup_page = ?, signup_ip = ? WHERE id = ?").run(evidence.page, evidence.ip, row.id);
+    db.prepare("UPDATE subscribers SET signup_page = ?, signup_ip = ?, lang = ? WHERE id = ?").run(evidence.page, evidence.ip, lang, row.id);
     const recent = db
       .prepare(`SELECT 1 FROM subscribers WHERE id = ? AND confirm_sent_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-${CONFIRM_EVERY_MINUTES} minutes')`)
       .get(row.id);
@@ -409,15 +424,16 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     if (!limits.confirmMail.check(c, email).ok) return;
     const n = count("SELECT count(*) AS n FROM subscribers WHERE confirm_sent_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')");
     if (n >= CONFIRMS_PER_HOUR) return refusedByBackstop(`${n} confirmation mails in the last hour`);
-    await sendConfirmation(row.id, email);
+    await sendConfirmation(row.id, email, lang);
   };
 
-  routes.get("/subscribe", (c) => publicPage(c, subscribeCard(ui, pt, site.name)));
+  routes.get("/subscribe", (c) => publicPage(c, subscribeCard(ui, textsFor(c).pt, site.name)));
 
   // Two callers: the plain form on the customer's site or on /subscribe
   // (form-encoded, answered with a page), and fetch from a trusted origin
   // (JSON, answered with JSON; CORS is the library's, trusted origins only).
   routes.post("/subscribe", async (c) => {
+    const { pt } = textsFor(c);
     limits.subscribe.enforce(c);
     limits.subscribeNetwork.enforce(c);
     const json = (c.req.header("content-type") ?? "").includes("application/json");
@@ -457,8 +473,12 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     return TOKEN.test(token) ? token : "";
   };
 
-  routes.get("/confirm/:token", (c) => publicPage(c, questionPage(ui, pt.confirmTitle, pt.confirmText(site.name), pt.confirmButton, "confirm")));
+  routes.get("/confirm/:token", (c) => {
+    const { pt } = textsFor(c);
+    return publicPage(c, questionPage(ui, pt.confirmTitle, pt.confirmText(site.name), pt.confirmButton, "confirm"));
+  });
   routes.post("/confirm/:token", async (c) => {
+    const { pt } = textsFor(c);
     limits.tokenLink.enforce(c);
     const token = tokenOf(c);
     const row = (token
@@ -486,8 +506,12 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     suppress(row.email);
   };
 
-  routes.get("/u/:token", (c) => publicPage(c, questionPage(ui, pt.unsubTitle, pt.unsubText(site.name), pt.unsubButton, "unsubscribe")));
+  routes.get("/u/:token", (c) => {
+    const { pt } = textsFor(c);
+    return publicPage(c, questionPage(ui, pt.unsubTitle, pt.unsubText(site.name), pt.unsubButton, "unsubscribe"));
+  });
   routes.post("/u/:token", async (c) => {
+    const { pt } = textsFor(c);
     const token = tokenOf(c);
     const body = await c.req.parseBody().catch(() => ({}) as Record<string, unknown>);
     // RFC 8058 one-click: the mailbox provider POSTs List-Unsubscribe=One-Click
@@ -633,26 +657,25 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     console.error(`kamunews: campaign ${campaignId} stopped:`, reason);
     db.prepare(`UPDATE campaigns SET error = ?, updated_at = ${NOW} WHERE id = ?`).run(reason.slice(0, 500), campaignId);
   };
-  type Recipient = { id: number; email: string; token: string; status: string };
+  type Recipient = { id: number; email: string; token: string; status: string; lang: string | null };
   const queuedOf = (campaignId: number, limit: number) =>
     db
       .prepare(
-        `SELECT s.subscriber_id AS id, sub.email, sub.token, sub.status
+        `SELECT s.subscriber_id AS id, sub.email, sub.token, sub.status, sub.lang
            FROM campaign_sends s JOIN subscribers sub ON sub.id = s.subscriber_id
           WHERE s.campaign_id = ? AND s.status = 'queued' ORDER BY s.subscriber_id LIMIT ${limit}`,
       )
       .all(campaignId) as Recipient[];
+  /** The footer (who sends, why, the unsubscribe link) in `lang`: the campaign's text is the editors' own and is not translated. */
+  const footerOf = (lang: SiteLang, url: string) => {
+    const pt = publicTexts(lang);
+    return { identity: settings().footer_identity, reason: pt.footerReason(site.name), unsubscribe: pt.footerUnsubscribe, url };
+  };
   const bodyFor = (campaign: { html: string; text: string }, r: Recipient) => {
     const url = `${base}/u/${r.token}`;
     const own = settings();
-    return {
-      url,
-      own,
-      body: withFooter(
-        { html: campaign.html, text: campaign.text },
-        { identity: own.footer_identity, reason: pt.footerReason(site.name), unsubscribe: pt.footerUnsubscribe, url },
-      ),
-    };
+    // Each recipient's footer in their own language (NULL: the default).
+    return { url, own, body: withFooter({ html: campaign.html, text: campaign.text }, footerOf(langOf(r.lang), url)) };
   };
 
   /** One batch through the platform's mail service (idempotent there). */
@@ -770,7 +793,8 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       if (closed) return;
       let outcome: "done" | "more" | "stopped" | "closed";
       if (!ready.ready) {
-        stop(campaign.id, st.stoppedNotReady(ready.reasons.join(" ")));
+        // Stored, so in the default language: no one request asked.
+        stop(campaign.id, sendingTexts(site.lang).stoppedNotReady(ready.reasons.join(" ")));
         continue;
       }
       if (s.transport === "platform") outcome = await platformBatch(campaign);
@@ -793,6 +817,18 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
 
   // ------------------------------------------------------------ editors: shared
 
+  /**
+   * The newsletter rule (README, "Languages"): a campaign with no language
+   * goes to every subscriber; one with a language only to the subscribers of
+   * that language, a subscriber with none counting as the default. The
+   * send, the counts before it and the agents' tools all use this.
+   */
+  const AUDIENCE = "status = 'subscribed' AND (? IS NULL OR coalesce(lang, ?) = ?)";
+  const audienceArgs = (lang: string | null) => [lang, site.lang, lang] as const;
+  const recipientIds = (lang: string | null) =>
+    (db.prepare(`SELECT id FROM subscribers WHERE ${AUDIENCE} ORDER BY id`).all(...audienceArgs(lang)) as { id: number }[]).map((r) => r.id);
+  const recipientCount = (lang: string | null) => (db.prepare(`SELECT count(*) AS n FROM subscribers WHERE ${AUDIENCE}`).get(...audienceArgs(lang)) as { n: number }).n;
+
   /** A ?done= key as a success alert. */
   const flash = (c: Context, messages: Record<string, string>): Html | "" => {
     const done = c.req.query("done");
@@ -804,7 +840,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   const campaignOf = (c: Context) => campaignById(Number(c.req.param("id")));
   const campaignById = (id: number) => {
     const row = Number.isSafeInteger(id)
-      ? (db.prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at, document FROM campaigns WHERE id = ?").get(id) as
+      ? (db.prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at, lang, document FROM campaigns WHERE id = ?").get(id) as
           | (CampaignRow & { document: string })
           | undefined)
       : undefined;
@@ -824,15 +860,15 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     }
     return counts;
   };
-  const subscribedCount = () => count("SELECT count(*) AS n FROM subscribers WHERE status = 'subscribed'");
 
   routes.get("/admin/campaigns", async (c) => {
     await requireEditor(c);
+    const { at, fmt } = textsFor(c);
     const requested = c.req.query("status") as CampaignStatus | undefined;
     const status = requested && ["draft", "sending", "sent"].includes(requested) ? requested : "all";
     const rows = (
       db
-        .prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at FROM campaigns WHERE (? = 'all' OR status = ?) ORDER BY id DESC")
+        .prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at, lang FROM campaigns WHERE (? = 'all' OR status = ?) ORDER BY id DESC")
         .all(status, status) as unknown as CampaignRow[]
     ).map((r) => ({ ...r, ...countsOf(r.id) }));
     const counts = { all: 0, draft: 0, sending: 0, sent: 0 };
@@ -849,24 +885,50 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     });
   });
 
-  /** A new draft from the starter document (Heading, Text, Button, Signature). */
-  const createCampaign = (by: Actor): number => {
-    const doc = starterDocument(site, pt, app.config.trustedOrigins[0] ?? base);
-    const { lastInsertRowid } = db.prepare("INSERT INTO campaigns (subject, document) VALUES (?, ?)").run(subjectOf(doc), JSON.stringify(doc));
+  /** A language for a campaign's audience: "", "all" or null is everyone, else one of the site's languages. */
+  const audienceOf = (raw: unknown): string | null => {
+    if (raw === null || raw === undefined || raw === "" || raw === "all") return null;
+    if (!isLang(raw, site.langs)) throw new HTTPException(400, { message: `lang must be all (everyone) or one of ${site.langs.join(", ")}` });
+    return raw;
+  };
+
+  /**
+   * A new draft from the starter document (Heading, Text, Button,
+   * Signature), its sample text in the audience's language, else `starter`
+   * (the editor's page language). `lang`: the audience, null everyone.
+   */
+  const createCampaign = (by: Actor, starter: SiteLang, lang: string | null = null): number => {
+    const doc = starterDocument(site, publicTexts(langOf(lang ?? starter)), app.config.trustedOrigins[0] ?? base);
+    const { lastInsertRowid } = db.prepare("INSERT INTO campaigns (subject, document, lang) VALUES (?, ?, ?)").run(subjectOf(doc), JSON.stringify(doc), lang);
     app.audit(by, "campaign.create", `#${lastInsertRowid}`);
     return Number(lastInsertRowid);
   };
 
   routes.post("/admin/campaigns", async (c) => {
     const editor = await requireEditor(c);
-    return c.redirect(`/admin/campaigns/${createCampaign(editor)}`, 303);
+    return c.redirect(`/admin/campaigns/${createCampaign(editor, app.lang(c))}`, 303);
+  });
+
+  /** Sets a draft's audience (not audited: saved like the editor's other changes). */
+  const setCampaignLang = (campaign: CampaignRow, lang: string | null) => {
+    if (campaign.status !== "draft") throw new HTTPException(409, { message: "Only a draft can be edited" });
+    db.prepare(`UPDATE campaigns SET lang = ?, updated_at = ${NOW} WHERE id = ?`).run(lang, campaign.id);
+  };
+
+  routes.post("/admin/campaigns/:id{[0-9]+}/lang", async (c) => {
+    await requireEditor(c);
+    const campaign = campaignOf(c);
+    const body = await c.req.parseBody();
+    setCampaignLang(campaign, audienceOf(body.lang));
+    return c.redirect(`/admin/campaigns/${campaign.id}?done=lang`, 303);
   });
 
   routes.get("/admin/campaigns/:id{[0-9]+}", async (c) => {
     const editor = await requireEditor(c);
+    const { at, st, fmt } = textsFor(c);
     const campaign = campaignOf(c);
     const crumbs = [{ label: at.campaigns, href: "/admin/campaigns" }, { label: campaign.subject || at.noSubject }];
-    const messages = { test: at.testSent(editor.email) };
+    const messages = { test: at.testSent(editor.email), lang: at.audienceSaved };
     if (campaign.status !== "draft") {
       return app.renderAppPage(c, {
         title: campaign.subject || at.noSubject,
@@ -887,11 +949,13 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       main: draftMain(ui, at, st, {
         id: campaign.id,
         subject: campaign.subject,
-        recipients: subscribedCount(),
+        recipients: recipientCount(campaign.lang),
         footerMissing: settings().footer_identity.trim() === "",
         sendingReady: (await readiness()).ready,
         flash: flash(c, messages),
         bridge: randomToken(18),
+        lang: campaign.lang,
+        langs: site.langs,
       }),
       styles: ["/_news/news.css"],
       scripts: ["/_news/editor-host.js"],
@@ -913,7 +977,9 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     const campaign = campaignOf(c);
     if (campaign.status !== "draft") return c.redirect(`/admin/campaigns/${campaign.id}`, 303);
     const nonce = randomToken(18);
-    return c.html(editorDocument(at, { id: campaign.id, lang: site.lang, nonce, editorEmail: editor.email, parent: new URL(base).origin }), 200, {
+    // The editor's own UI (data-locale) and status texts in the page's language.
+    const lang = app.lang(c);
+    return c.html(editorDocument(adminTexts(lang), { id: campaign.id, lang, nonce, editorEmail: editor.email, parent: new URL(base).origin }), 200, {
       "content-security-policy": editorCsp(nonce),
       "x-content-type-options": "nosniff",
       "referrer-policy": "same-origin",
@@ -925,17 +991,14 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   // that unsubscribes nobody). Its own CSP: a sandboxed document with no
   // script at all, inline styles (mail HTML is all inline styles) and
   // images from anywhere, framed by this origin only.
+  // The footer in the campaign's language, or for everyone the page's
+  // (each subscriber gets theirs).
   routes.get("/admin/campaigns/:id{[0-9]+}/preview", async (c) => {
     await requireEditor(c);
     const campaign = campaignOf(c);
     const frozen = db.prepare("SELECT html, text FROM campaigns WHERE id = ?").get(campaign.id) as { html: string | null; text: string | null };
     const body = frozen.html !== null ? { html: frozen.html, text: frozen.text ?? "" } : renderDocument(checkDocument(JSON.parse(campaign.document)));
-    const { html: page } = withFooter(body, {
-      identity: settings().footer_identity,
-      reason: pt.footerReason(site.name),
-      unsubscribe: pt.footerUnsubscribe,
-      url: `${base}/u/preview-not-a-subscriber`,
-    });
+    const { html: page } = withFooter(body, footerOf(langOf(campaign.lang ?? app.lang(c)), `${base}/u/preview-not-a-subscriber`));
     return c.html(page, 200, {
       "content-security-policy": "sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; frame-ancestors 'self'",
       "x-content-type-options": "nosniff",
@@ -946,7 +1009,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   routes.get("/admin/api/campaigns/:id{[0-9]+}", async (c) => {
     await requireEditor(c);
     const campaign = campaignOf(c);
-    return c.json({ id: campaign.id, subject: campaign.subject, status: campaign.status, document: JSON.parse(campaign.document), ...countsOf(campaign.id) });
+    return c.json({ id: campaign.id, subject: campaign.subject, status: campaign.status, lang: campaign.lang, document: JSON.parse(campaign.document), ...countsOf(campaign.id) });
   });
 
   /**
@@ -976,16 +1039,15 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     return c.json({ ok: true });
   });
 
-  /** A test goes to the signed-in editor only, exactly as a recipient would get it. */
-  const sendTest = async (editor: { email: string }, campaign: CampaignRow & { document: string }) => {
-    if (!campaign.subject) throw new HTTPException(400, { message: at.needsSubject });
+  /**
+   * A test goes to the signed-in editor only, exactly as a recipient would
+   * get it: the footer in the campaign's language, for everyone in `lang`
+   * (the editor's page; a tool's, the default).
+   */
+  const sendTest = async (editor: { email: string }, campaign: CampaignRow & { document: string }, lang: SiteLang) => {
+    if (!campaign.subject) throw new HTTPException(400, { message: adminTexts(lang).needsSubject });
     const own = settings();
-    const body = withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), {
-      identity: own.footer_identity,
-      reason: pt.footerReason(site.name),
-      unsubscribe: pt.footerUnsubscribe,
-      url: `${base}/u/preview-not-a-subscriber`,
-    });
+    const body = withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), footerOf(langOf(campaign.lang ?? lang), `${base}/u/preview-not-a-subscriber`));
     try {
       await deliverOne({ to: editor.email, subject: `[Test] ${campaign.subject}`, ...body, fromName: own.from_name || undefined, replyTo: own.reply_to || undefined });
     } catch (err) {
@@ -995,34 +1057,35 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   routes.post("/admin/api/campaigns/:id{[0-9]+}/test", async (c) => {
     const editor = await requireEditor(c);
     limits.testMail.enforce(c, editor.id);
-    await sendTest(editor, campaignOf(c));
+    await sendTest(editor, campaignOf(c), app.lang(c));
     return c.json({ ok: true, to: editor.email });
   });
   routes.post("/admin/campaigns/:id{[0-9]+}/test", async (c) => {
     const editor = await requireEditor(c);
     limits.testMail.enforce(c, editor.id);
     const campaign = campaignOf(c);
-    await sendTest(editor, campaign);
+    await sendTest(editor, campaign, app.lang(c));
     return c.redirect(`/admin/campaigns/${campaign.id}?done=test`, 303);
   });
 
-  /** What a draft must have before it goes to subscribers: the sender's footer, sending set up and tested, a subject. */
-  const sendChecks = async (campaign: CampaignRow) => {
+  /** What a draft must have before it goes to subscribers: the sender's footer, sending set up and tested, a subject. Refusals in `lang`. */
+  const sendChecks = async (campaign: CampaignRow, lang: SiteLang) => {
+    const { at, st } = textsOf(lang);
     if (settings().footer_identity.trim() === "") throw new HTTPException(400, { message: at.needsFooter });
     if (!(await readiness()).ready) throw new HTTPException(400, { message: st.needsSending });
     if (!campaign.subject) throw new HTTPException(400, { message: at.needsSubject });
   };
 
   /**
-   * Sends a draft to every subscribed address: the recipients are fixed and
+   * Sends a draft to its audience (AUDIENCE): the recipients are fixed and
    * the mail rendered in one transaction with the status change, then the
    * send loop works through them. `guard` runs inside that transaction
    * before anything changes (the agents' confirmation check); it throws to
    * refuse. False when the campaign was no longer a draft.
    */
-  const startCampaign = async (campaign: CampaignRow & { document: string }, by: Actor, guard?: () => void): Promise<boolean> => {
+  const startCampaign = async (campaign: CampaignRow & { document: string }, by: Actor, lang: SiteLang, guard?: () => void): Promise<boolean> => {
     if (campaign.status !== "draft") return false;
-    await sendChecks(campaign);
+    await sendChecks(campaign, lang);
     const { html: body, text } = renderDocument(checkDocument(JSON.parse(campaign.document)));
     let started = false;
     db.exec("BEGIN IMMEDIATE");
@@ -1035,7 +1098,9 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
         )
         .run(body, text, randomToken(12), campaign.id);
       if (result.changes === 1) {
-        db.prepare("INSERT INTO campaign_sends (campaign_id, subscriber_id) SELECT ?, id FROM subscribers WHERE status = 'subscribed'").run(campaign.id);
+        // The audience as the campaign row has it now (in this transaction), not as the caller read it.
+        const { lang: audience } = db.prepare("SELECT lang FROM campaigns WHERE id = ?").get(campaign.id) as { lang: string | null };
+        db.prepare(`INSERT INTO campaign_sends (campaign_id, subscriber_id) SELECT ?, id FROM subscribers WHERE ${AUDIENCE}`).run(campaign.id, ...audienceArgs(audience));
         started = true;
       }
       db.exec("COMMIT");
@@ -1052,7 +1117,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   routes.post("/admin/campaigns/:id{[0-9]+}/send", async (c) => {
     const editor = await requireEditor(c);
     const campaign = campaignOf(c);
-    await startCampaign(campaign, editor);
+    await startCampaign(campaign, editor, app.lang(c));
     return c.redirect(`/admin/campaigns/${campaign.id}`, 303);
   });
 
@@ -1096,7 +1161,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     const total = (db.prepare(`SELECT count(*) AS n FROM subscribers WHERE ${where}`).get(status, status, q, like) as { n: number }).n;
     const rows = limit
       ? (db
-          .prepare(`SELECT id, email, status, source, created_at, confirmed_at, delivery_event FROM subscribers WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+          .prepare(`SELECT id, email, status, source, created_at, confirmed_at, delivery_event, lang FROM subscribers WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
           .all(status, status, q, like, limit, offset) as unknown as SubscriberRow[])
       : [];
     const counts = { all: 0, pending: 0, subscribed: 0, unsubscribed: 0, bounced: 0, complained: 0 };
@@ -1111,7 +1176,8 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   };
 
   routes.get("/admin/subscribers", async (c) => {
-    const editor = await requireEditor(c);
+    await requireEditor(c);
+    const { at, fmt } = textsFor(c);
     await syncQuietly();
     const requested = c.req.query("status") as SubscriberStatus | undefined;
     const status = requested && SUBSCRIBER_STATUSES.includes(requested) ? requested : "all";
@@ -1237,13 +1303,16 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   };
 
   routes.get("/admin/subscribers/:id{[0-9]+}", async (c) => {
-    const editor = await requireEditor(c);
+    await requireEditor(c);
+    const { at, fmt } = textsFor(c);
     const s = subscriberOf(c);
+    // Their language, shown only where the site has more than one.
+    const language = site.langs.length > 1 ? LANG_NAMES[langOf(s.lang)] : null;
     return app.renderAppPage(c, {
       title: s.email,
       breadcrumbs: [{ label: at.subscribers, href: "/admin/subscribers" }, { label: s.email }],
       width: "narrow",
-      main: subscriberMain(ui, at, fmt, s, { flash: flash(c, { unsubscribed: at.unsubscribedDone }) }),
+      main: subscriberMain(ui, at, fmt, s, { flash: flash(c, { unsubscribed: at.unsubscribedDone }), language }),
       styles: ["/_news/news.css"],
     });
   });
@@ -1294,8 +1363,9 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
 
   // ------------------------------------------------------------ editors: settings
 
-  const settingsPage = (c: Context, editor: User, error?: string, values?: Settings) =>
-    app.renderAppPage(c, {
+  const settingsPage = (c: Context, error?: string, values?: Settings) => {
+    const { at, pt } = textsFor(c);
+    return app.renderAppPage(c, {
       title: at.settings,
       description: at.settingsDescription,
       width: "narrow",
@@ -1309,8 +1379,12 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       }),
       styles: ["/_news/news.css"],
     });
+  };
 
-  routes.get("/admin/settings", async (c) => settingsPage(c, await requireEditor(c)));
+  routes.get("/admin/settings", async (c) => {
+    await requireEditor(c);
+    return settingsPage(c);
+  });
 
   // The sender's identity, saved by an editor (audited).
   // Each card posts its own fields; a field not in the form keeps its value.
@@ -1326,7 +1400,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       confirm_subject: str("confirm_subject", 200).replace(/[\r\n]+/g, " "),
       confirm_text: str("confirm_text", 2000).replace(/\r\n/g, "\n"),
     };
-    if (next.reply_to && !normalizeEmail(next.reply_to)) return settingsPage(c, editor, at.invalidReplyTo, next);
+    if (next.reply_to && !normalizeEmail(next.reply_to)) return settingsPage(c, textsFor(c).at.invalidReplyTo, next);
     db.prepare("UPDATE settings SET from_name = ?, reply_to = ?, footer_identity = ?, confirm_subject = ?, confirm_text = ? WHERE id = 1").run(
       next.from_name,
       next.reply_to && normalizeEmail(next.reply_to)!,
@@ -1340,7 +1414,9 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
 
   // ------------------------------------------------------------ editors: sending
 
-  const sendingPage = async (c: Context, editor: User, extra: { invalid?: { field: keyof typeof st.invalid; values: SendingRow }; dns?: { check?: SenderDomainCheck; error?: string; selector: string } } = {}) => {
+  type InvalidField = keyof ReturnType<typeof sendingTexts>["invalid"];
+  const sendingPage = async (c: Context, editor: User, extra: { invalid?: { field: InvalidField; values: SendingRow }; dns?: { check?: SenderDomainCheck; error?: string; selector: string } } = {}) => {
+    const { st, fmt } = textsFor(c);
     const row = sendingRow();
     const mailer = mailerOf(row);
     const failed = c.req.query("done") === "test-failed";
@@ -1351,7 +1427,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       status: extra.invalid ? 400 : 200,
       main: sendingMain(ui, st, fmt, {
         row,
-        readiness: await readiness(row),
+        readiness: await readiness(row, app.lang(c)),
         secrets: mailer?.secrets() ?? [],
         editorEmail: editor.email,
         hookUrl: `${base}/hooks/ses`,
@@ -1399,7 +1475,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
       ses_region: str("ses_region", 30).toLowerCase(),
       ses_topic_arn: str("ses_topic_arn", 400),
     };
-    const invalid = (field: keyof typeof st.invalid) => sendingPage(c, editor, { invalid: { field, values: next } });
+    const invalid = (field: InvalidField) => sendingPage(c, editor, { invalid: { field, values: next } });
     if (!["smtp", "ses", "platform"].includes(transport)) return invalid("transport");
     if (next.transport !== "platform" && !isMailAddress(next.from_address)) return invalid("from");
     if (next.from_address && !isMailAddress(next.from_address)) return invalid("from");
@@ -1423,7 +1499,7 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     const perSecond = Number(String(body.per_second ?? "").replace(",", "."));
     const perBatch = Number(body.per_batch);
     if (!(perSecond >= 0.1 && perSecond <= 100) || !Number.isInteger(perBatch) || perBatch < 1 || perBatch > 1000) {
-      throw new HTTPException(400, { message: st.throttleInvalid });
+      throw new HTTPException(400, { message: textsFor(c).st.throttleInvalid });
     }
     db.prepare("UPDATE sending SET per_second = ?, per_batch = ? WHERE id = 1").run(perSecond, perBatch);
     app.audit(editor, "sending.throttle", undefined, `${perSecond}/s ${perBatch}`);
@@ -1434,8 +1510,10 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   // the saved configuration. Its success stores the configuration's
   // fingerprint; a failure stores the provider's words (the library has
   // taken any secret out of them). Audited ok/failed, never the text.
+  // In the page's language: the editor asked for it there.
   routes.post("/admin/sending/test", async (c) => {
     const editor = await requireEditor(c);
+    const { st } = textsFor(c);
     const s = sendingRow();
     if (s.transport === "") return c.redirect("/admin/sending", 303);
     limits.testMail.enforce(c, editor.id);
@@ -1471,7 +1549,6 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
   // ------------------------------------------------------------ agents (/mcp, superadmins only)
 
   addNewsTools(app, {
-    texts: { at, st },
     settings,
     sendingRow,
     readiness,
@@ -1479,6 +1556,10 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     sync: syncQuietly,
     campaignById,
     countsOf,
+    recipientIds,
+    recipientCount,
+    audienceOf,
+    setCampaignLang,
     createCampaign,
     saveCampaign,
     sendChecks,
@@ -1487,15 +1568,8 @@ export async function installNewsletter(app: App, options: NewsletterOptions = {
     deleteDraft,
     sendTest,
     testMailLimit: (c, by) => limits.testMail.enforce(c, actorKey(by)),
-    previewOf: (campaign) => {
-      const own = settings();
-      return withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), {
-        identity: own.footer_identity,
-        reason: pt.footerReason(site.name),
-        unsubscribe: pt.footerUnsubscribe,
-        url: `${base}/u/preview-not-a-subscriber`,
-      });
-    },
+    // The footer in the campaign's language, for everyone the default's.
+    previewOf: (campaign) => withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), footerOf(langOf(campaign.lang), `${base}/u/preview-not-a-subscriber`)),
     searchSubscribers,
     subscriberById,
     importSubscribers,

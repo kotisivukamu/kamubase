@@ -1,8 +1,14 @@
-import type { SiteLang } from "@kamubase/core";
+import type { Dictionary, SiteLang } from "@kamubase/core";
 
-// What subscribers see (pages, the confirmation mail, the footer of every
-// campaign) is in the site's language. The owner's pages are in Finnish or
-// English; a Swedish site gets them in English.
+// Each page in the request's language (app.lang(c)); a subscriber's mail
+// (the confirmation, the footer of every campaign) in their own. The
+// blueprint speaks Finnish and English (index.ts, langs): the subscribers'
+// texts below have Swedish too, the editors' pages (admintext.ts,
+// sendingtext.ts) not yet, so an instance cannot list sv.
+
+/** The languages the blueprint has every text in (`defineBlueprint({ langs })`). */
+export type NewsLang = "fi" | "en";
+export const NEWS_LANGS: readonly NewsLang[] = ["fi", "en"];
 
 export interface PublicTexts {
   subscribeTitle: string;
@@ -37,7 +43,7 @@ export interface PublicTexts {
   starter: { subject: string; heading: string; text: string; button: string };
 }
 
-const PUBLIC: Record<SiteLang, PublicTexts> = {
+const PUBLIC = {
   fi: {
     subscribeTitle: "Tilaa uutiskirje",
     subscribeIntro: (s) => `Saat palvelun ${s} uutiskirjeen sähköpostiisi. Voit perua tilauksen milloin tahansa jokaisen viestin lopussa olevasta linkistä.`,
@@ -140,21 +146,21 @@ const PUBLIC: Record<SiteLang, PublicTexts> = {
       button: "Läs mer",
     },
   },
-};
+} satisfies Dictionary<PublicTexts>;
 
 
 export const publicTexts = (lang: SiteLang): PublicTexts => PUBLIC[lang];
 export { type AdminTexts, adminTexts } from "./admintext.ts";
 
 /** The front door's sentence when KAMUBASE_SITE_INTRO is unset. */
-export const DEFAULT_INTRO: Record<SiteLang, string> = {
+export const DEFAULT_INTRO: Dictionary<string> = {
   fi: "Tämä on uutiskirjepalvelu. Tilaa uutiskirje sähköpostiisi alla olevalla lomakkeella.",
   en: "This is a newsletter service. Subscribe below to get the newsletter by email.",
   sv: "Det här är en nyhetsbrevstjänst. Prenumerera nedan för att få nyhetsbrevet per e-post.",
 };
 
-/** The editors' card on the front door, in the site's language. */
-export const FRONT_STAFF: Record<SiteLang, { title: string; text: string; button: string; panel: string }> = {
+/** The editors' card on the front door, in the page's language. */
+export const FRONT_STAFF: Dictionary<{ title: string; text: string; button: string; panel: string }> = {
   fi: { title: "Toimittajille", text: "Uutiskirjeen toimittajat kirjautuvat sähköpostilinkillä osoitteella, johon kutsu tuli.", button: "Toimittajan kirjautuminen", panel: "Hallintapaneeli" },
   en: { title: "For editors", text: "The newsletter's editors sign in with an emailed link to the address they were invited at.", button: "Editor sign-in", panel: "Control panel" },
   sv: { title: "För redaktörer", text: "Nyhetsbrevets redaktörer loggar in med en e-postlänk till adressen de bjöds in till.", button: "Inloggning för redaktörer", panel: "Kontrollpanel" },

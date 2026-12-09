@@ -1,6 +1,7 @@
-import type { SiteLang } from "@kamubase/core";
+import type { Dictionary, SiteLang } from "@kamubase/core";
+import type { NewsLang } from "./text.ts";
 
-// The staff's pages, in Finnish or English (a Swedish site gets English).
+// The staff's pages, in Finnish or English, by the request's language.
 // Plain and dry; no exclamation marks.
 
 type Pair = { title: string; text: string };
@@ -51,6 +52,14 @@ export interface AdminTexts {
   needsSubject: string;
   noRecipients: string;
   openSettings: string;
+  /** The campaign's audience (README, "Languages"): everyone or one language's subscribers. */
+  audienceTitle: string;
+  audienceDescription: string;
+  audienceLabel: string;
+  audienceEveryone: string;
+  audienceSaved: string;
+  audienceOf(language: string): string;
+  language: string;
 
   sendingNow: string;
   sentAt(when: string): string;
@@ -192,6 +201,13 @@ const FI: AdminTexts = {
   needsSubject: "Kirjoita viestille aihe editorin yläreunaan.",
   noRecipients: "Tilaajia ei ole vielä. Lisää tilauslomake sivustollesi tai tuo osoitteita.",
   openSettings: "Avaa asetukset",
+  audienceTitle: "Vastaanottajat",
+  audienceDescription: "Uutiskirje lähtee kaikille tilaajille tai vain yhden kielen tilaajille. Tilaajan kieli on sen sivun kieli, jolla hän tilasi. Sisältöä ei käännetä.",
+  audienceLabel: "Lähetä",
+  audienceEveryone: "Kaikille tilaajille",
+  audienceSaved: "Vastaanottajat tallennettiin.",
+  audienceOf: (l) => `Vain tilaajille, joiden kieli on ${l}.`,
+  language: "Kieli",
 
   sendingNow: "Lähetys on käynnissä. Sivu päivittyy itsestään.",
   sentAt: (w) => `Lähetetty ${w}.`,
@@ -373,6 +389,13 @@ const EN: AdminTexts = {
   needsSubject: "Write a subject at the top of the editor.",
   noRecipients: "No subscribers yet. Add the sign-up form to your site or import addresses.",
   openSettings: "Open settings",
+  audienceTitle: "Recipients",
+  audienceDescription: "The newsletter goes to every subscriber or only to the subscribers of one language. A subscriber's language is the language of the page they subscribed on. The content is not translated.",
+  audienceLabel: "Send to",
+  audienceEveryone: "Everyone",
+  audienceSaved: "Recipients saved.",
+  audienceOf: (l) => `Only to subscribers whose language is ${l}.`,
+  language: "Language",
 
   sendingNow: "Sending. The page updates by itself.",
   sentAt: (w) => `Sent ${w}.`,
@@ -502,4 +525,7 @@ const EN: AdminTexts = {
   },
 };
 
-export const adminTexts = (lang: SiteLang): AdminTexts => (lang === "fi" ? FI : EN);
+const ADMIN = { fi: FI, en: EN } satisfies Dictionary<AdminTexts, NewsLang>;
+
+/** The editors' texts. Never sv: the blueprint's langs keep an instance from listing it. */
+export const adminTexts = (lang: SiteLang): AdminTexts => ADMIN[lang === "fi" ? "fi" : "en"];

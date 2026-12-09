@@ -1,4 +1,4 @@
-import { escapeHtml as e, type Html, html, type Site, type Ui } from "@kamubase/core";
+import { escapeHtml as e, type Html, html, LANG_LOCALES, LANG_NAMES, type SiteLang, type Site, type Ui } from "@kamubase/core";
 import type { SendingTexts } from "./sendingtext.ts";
 import type { AdminTexts, PublicTexts } from "./text.ts";
 
@@ -16,6 +16,8 @@ export interface SubscriberRow {
   created_at: string;
   confirmed_at: string | null;
   delivery_event: string | null;
+  /** The page's language when they subscribed; null: the default (imports, older rows). */
+  lang: string | null;
 }
 export type SubscriberStatus = "pending" | "subscribed" | "unsubscribed" | "bounced" | "complained";
 export const SUBSCRIBER_STATUSES: SubscriberStatus[] = ["subscribed", "pending", "unsubscribed", "bounced", "complained"];
@@ -39,6 +41,8 @@ export interface CampaignRow {
   updated_at: string;
   started_at: string | null;
   sent_at: string | null;
+  /** Who gets it: null every subscriber, else the subscribers of this language (README, "Languages"). */
+  lang: string | null;
 }
 
 export interface SendCounts {
@@ -77,8 +81,8 @@ export interface Fmt {
   dateTime(iso: string | null): string;
 }
 
-export function formatter(lang: string): Fmt {
-  const locale = { fi: "fi-FI", sv: "sv-FI" }[lang] ?? "en-GB";
+export function formatter(lang: SiteLang): Fmt {
+  const locale = LANG_LOCALES[lang];
   const d = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Helsinki" });
   const dt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Helsinki" });
   return { date: (iso) => (iso ? d.format(new Date(iso)) : ""), dateTime: (iso) => (iso ? dt.format(new Date(iso)) : "") };
@@ -194,7 +198,18 @@ export function draftMain(
   ui: Ui,
   t: AdminTexts,
   st: SendingTexts,
-  v: { id: number; subject: string; recipients: number; footerMissing: boolean; sendingReady: boolean; flash: Html | ""; bridge: string },
+  v: {
+    id: number;
+    subject: string;
+    recipients: number;
+    footerMissing: boolean;
+    sendingReady: boolean;
+    flash: Html | "";
+    bridge: string;
+    /** The campaign's audience and the site's languages (the choice shows with more than one). */
+    lang: string | null;
+    langs: readonly SiteLang[];
+  },
 ): Html {
   const check = (ok: boolean, label: string, fix?: Html) =>
     html`<li class="${ok ? "news-check news-check-ok" : "news-check"}">${ui.icon(ok ? "check-circle" : "alert")}<span>${label}</span><span class="sr-only"> (${ok ? t.checkOk : t.checkMissing})</span>${fix ?? ""}</li>`;
@@ -213,9 +228,25 @@ ${v.footerMissing ? ui.alert({ tone: "warning", text: t.needsFooter }) : ""}${v.
 ${ui.checkbox({ label: t.sendCheck, name: "checked", value: "1", attrs: { required: true } })}`,
     footer: { actions: ui.button({ label: t.sendButton(v.recipients), type: "submit", variant: "primary", icon: "mail", disabled: !canSend }) },
   });
+  // A plain form of its own (the send card is a form too): saving it reloads the page with the new count.
+  const audience =
+    v.langs.length > 1
+      ? ui.card({
+          title: t.audienceTitle,
+          description: t.audienceDescription,
+          form: { method: "post", action: `/admin/campaigns/${v.id}/lang` },
+          body: ui.select({
+            label: t.audienceLabel,
+            name: "lang",
+            value: v.lang ?? "",
+            options: [{ value: "", label: t.audienceEveryone }, ...v.langs.map((l) => ({ value: l, label: LANG_NAMES[l] }))],
+          }),
+          footer: { actions: ui.button({ label: t.save, type: "submit", size: "sm" }) },
+        })
+      : "";
   return html`${v.flash}<p class="text-sm text-muted-foreground news-editor-help">${t.editorHelp}</p>
 <iframe class="news-editor-frame" src="/admin/campaigns/${v.id}/editor#bridge=${v.bridge}" title="${t.editorTitle}" sandbox="allow-scripts" allow="clipboard-write" data-bridge="${v.bridge}" data-api="/admin/api/campaigns/${v.id}" data-test="/admin/api/campaigns/${v.id}/test"></iframe>
-${send}`;
+${audience}${send}`;
 }
 
 export function draftActions(ui: Ui, t: AdminTexts, id: number): Html {
@@ -235,6 +266,7 @@ export function draftActions(ui: Ui, t: AdminTexts, id: number): Html {
 }
 
 export function campaignProgress(ui: Ui, t: AdminTexts, st: SendingTexts, fmt: Fmt, c: CampaignRow, counts: SendCounts, flash: Html | ""): Html {
+  const audience = c.lang ? html`<p class="text-sm text-muted-foreground">${t.audienceOf(LANG_NAMES[c.lang as SiteLang] ?? c.lang)}</p>` : "";
   const done = counts.sent + counts.skipped + counts.suppressed + counts.uncertain + counts.failed;
   const state =
     c.status === "sent"
@@ -248,7 +280,7 @@ export function campaignProgress(ui: Ui, t: AdminTexts, st: SendingTexts, fmt: F
         : html`<div data-news-refresh="3">${ui.alert({ tone: "accent", icon: "clock", text: t.sendingNow })}</div>`;
   return html`${flash}${state}
 ${ui.card({
-  body: html`${ui.progress({ value: done, max: counts.total, label: t.progressLabel, text: t.sentOf(done, counts.total) })}
+  body: html`${audience}${ui.progress({ value: done, max: counts.total, label: t.progressLabel, text: t.sentOf(done, counts.total) })}
 ${ui.stats([
   { label: t.recipients, value: String(counts.total) },
   { label: t.statSent, value: String(counts.sent) },
@@ -360,7 +392,7 @@ ${ui.textarea({ label: t.importAddresses, name: "addresses", rows: 6, attrs: { s
   });
 }
 
-export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDetail, v: { flash: Html | "" }): Html {
+export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDetail, v: { flash: Html | ""; language: string | null }): Html {
   const none = html`<span class="text-muted-foreground">${t.none}</span>`;
   const val = (x: string | null) => (x ? x : none);
   const active = s.status === "subscribed" || s.status === "pending";
@@ -372,6 +404,7 @@ export function subscriberMain(ui: Ui, t: AdminTexts, fmt: Fmt, s: SubscriberDet
     body: ui.dl([
       [t.status, ui.badge(t.subscriberStatus[s.status], TONE[s.status])],
       [t.source, t.sourceNames[s.source]],
+      ...(v.language ? [[t.language, v.language] as [string, string]] : []),
       [t.added, time(s.created_at, fmt.dateTime(s.created_at))],
       [t.confirmedAt, s.confirmed_at ? time(s.confirmed_at, fmt.dateTime(s.confirmed_at)) : html`<span class="text-muted-foreground">${t.notConfirmed}</span>`],
     ]),

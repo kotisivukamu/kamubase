@@ -1,9 +1,7 @@
-import { type App, type Context, HTTPException, randomToken, sha256Hex } from "@kamubase/core";
+import { type App, type Context, HTTPException, randomToken, sha256Hex, type SiteLang } from "@kamubase/core";
 import type { Actor } from "./app.ts";
 import type { CampaignRow, CampaignStatus, SendCounts, Settings, SubscriberDetail, SubscriberRow, SubscriberStatus } from "./pages.ts";
 import type { Readiness, SendingRow } from "./sendingpage.ts";
-import type { SendingTexts } from "./sendingtext.ts";
-import type { AdminTexts } from "./text.ts";
 
 // Newsletter tools for agents (/mcp, see @kamubase/core's AGENTS.md,
 // "Agents (MCP)"), in the areas `subscribers` (subscriber_*) and
@@ -12,7 +10,8 @@ import type { AdminTexts } from "./text.ts";
 // tool calls the same shared operation as the editors' pages (app.ts),
 // with the superadmin as the actor, so the checks are the same and the
 // audit row is theirs, "via agent". Results are JSON: addresses, subjects
-// and campaign content are what people wrote, in their own fields.
+// and campaign content are what people wrote, in their own fields. Their
+// own words (errors, reasons) are English, as /mcp always is.
 //
 // Sending to every subscriber cannot be undone, so it takes two calls:
 // campaign_send_prepare answers what would go out (subject, recipient
@@ -20,7 +19,7 @@ import type { AdminTexts } from "./text.ts";
 // campaign_send takes the token. The token is random; only its SHA-256 is
 // stored (send_confirmations), with the campaign, the superadmin, and
 // hashes of the campaign's content (subject, document, the footer's
-// settings) and of the recipients (the subscribed ids) as they were at
+// settings, the audience) and of the recipients (the ids it goes to) as they were at
 // prepare. A send with a token that is unknown, expired, another
 // superadmin's or another campaign's, or whose content or recipients
 // changed since, is refused. The hashes are compared first (SHA-256 is
@@ -33,22 +32,27 @@ import type { AdminTexts } from "./text.ts";
 type Campaign = CampaignRow & { document: string };
 
 export interface NewsOperations {
-  texts: { at: AdminTexts; st: SendingTexts };
   settings(): Settings;
   sendingRow(): SendingRow;
-  readiness(s?: SendingRow): Promise<Readiness>;
+  readiness(s?: SendingRow, lang?: SiteLang): Promise<Readiness>;
   /** The secrets the chosen provider needs: names and whether set, never values. */
   secretsOf(s: SendingRow): { name: string; set: boolean }[];
   sync(): Promise<unknown>;
   campaignById(id: number): Campaign;
   countsOf(id: number): SendCounts;
-  createCampaign(by: Actor): number;
+  /** Who a campaign of this audience goes to now (null: every subscriber), by the newsletter rule. */
+  recipientIds(lang: string | null): number[];
+  recipientCount(lang: string | null): number;
+  /** A lang as an audience: null, "" or "all" everyone, else one of the site's languages (400 otherwise). */
+  audienceOf(raw: unknown): string | null;
+  setCampaignLang(campaign: CampaignRow, lang: string | null): void;
+  createCampaign(by: Actor, starter: SiteLang, lang?: string | null): number;
   saveCampaign(campaign: CampaignRow, input: { document?: unknown; subject?: unknown } | null): void;
-  sendChecks(campaign: CampaignRow): Promise<void>;
-  startCampaign(campaign: Campaign, by: Actor, guard?: () => void): Promise<boolean>;
+  sendChecks(campaign: CampaignRow, lang: SiteLang): Promise<void>;
+  startCampaign(campaign: Campaign, by: Actor, lang: SiteLang, guard?: () => void): Promise<boolean>;
   resumeCampaign(campaign: CampaignRow, by: Actor): void;
   deleteDraft(campaign: CampaignRow, by: Actor): boolean;
-  sendTest(to: { email: string }, campaign: Campaign): Promise<void>;
+  sendTest(to: { email: string }, campaign: Campaign, lang: SiteLang): Promise<void>;
   testMailLimit(c: Context, by: Actor): void;
   /** The draft as a recipient gets it (with the footer; a dummy unsubscribe link). */
   previewOf(campaign: Campaign): { html: string; text: string };
@@ -84,13 +88,15 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     created_at: r.created_at,
     confirmed_at: r.confirmed_at,
     delivery_event: r.delivery_event,
+    // The language they subscribed in; null: the site's default (imports, older rows).
+    lang: r.lang,
   });
 
   app.tool({
     name: "subscriber_list",
     area: "subscribers",
     title: { fi: "Tilaajat", en: "Subscribers", sv: "Prenumeranter" },
-    description: `Subscribers newest first, as the Subscribers page: by status and a part of the address. Answers total (for the search), counts per status (subscribed: confirmed or imported; pending: waiting for the confirmation link; unsubscribed, bounced, complained) and subscribers: id, email, status, source (form, import, admin), created_at, confirmed_at, delivery_event (a bounce or complaint). Page with offset. ${ADDRESS_NOTE}`,
+    description: `Subscribers newest first, as the Subscribers page: by status and a part of the address. Answers total (for the search), counts per status (subscribed: confirmed or imported; pending: waiting for the confirmation link; unsubscribed, bounced, complained) and subscribers: id, email, status, source (form, import, admin), created_at, confirmed_at, delivery_event (a bounce or complaint), lang (the language they subscribed in; null: the site's default). Page with offset. ${ADDRESS_NOTE}`,
     scope: "read",
     input: {
       properties: {
@@ -113,7 +119,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     name: "subscriber_get",
     area: "subscribers",
     title: { fi: "Tilaajan tiedot", en: "A subscriber", sv: "En prenumerant" },
-    description: `One subscriber as their page shows them: email, status, source, consent (how the subscription came: signup_page and signup_ip for the form, confirmed_at and confirm_ip for the confirmation link, added_by for an import or an editor), delivery_event and its time (a bounce or complaint), received (campaigns sent to them), created_at and updated_at. ${ADDRESS_NOTE}`,
+    description: `One subscriber as their page shows them: email, status, source, lang (null: the site's default), consent (how the subscription came: signup_page and signup_ip for the form, confirmed_at and confirm_ip for the confirmation link, added_by for an import or an editor), delivery_event and its time (a bounce or complaint), received (campaigns sent to them), created_at and updated_at. ${ADDRESS_NOTE}`,
     scope: "read",
     input: { properties: { subscriber_id: id("subscriber") }, required: ["subscriber_id"] },
     handler: ({ subscriber_id }) => {
@@ -133,7 +139,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     area: "subscribers",
     title: { fi: "Tuo osoitteita", en: "Import addresses", sv: "Importera adresser" },
     description:
-      "Imports addresses as the Subscribers page's import: one per line, or CSV rows (the first field that is an address). Imported addresses are subscribed at once, with no confirmation mail, so import only addresses whose owners agreed to get the newsletter, and say so with consent_confirmed: true (asked of the superadmin, never assumed). A pending address becomes subscribed; one that unsubscribed, bounced, complained or was erased is never changed. Answers added, upgraded (pending now subscribed), kept (already subscribed), refused (not resubscribed) and invalid lines. At most about 60 000 characters a call (the request limit); split a longer list. Audited in the superadmin's name with the import as the source.",
+      "Imports addresses as the Subscribers page's import (their lang stays null: the site's default language): one per line, or CSV rows (the first field that is an address). Imported addresses are subscribed at once, with no confirmation mail, so import only addresses whose owners agreed to get the newsletter, and say so with consent_confirmed: true (asked of the superadmin, never assumed). A pending address becomes subscribed; one that unsubscribed, bounced, complained or was erased is never changed. Answers added, upgraded (pending now subscribed), kept (already subscribed), refused (not resubscribed) and invalid lines. At most about 60 000 characters a call (the request limit); split a longer list. Audited in the superadmin's name with the import as the source.",
     scope: "write",
     input: {
       properties: {
@@ -183,10 +189,11 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
 
   // ---------- Campaigns ----------
 
-  const recipientCount = () => (db.prepare("SELECT count(*) AS n FROM subscribers WHERE status = 'subscribed'").get() as { n: number }).n;
   const campaign = (r: CampaignRow) => ({
     id: r.id,
     subject: r.subject,
+    // Who it goes to: null every subscriber, else the subscribers of this language.
+    lang: r.lang,
     // draft: being edited; sending: recipients fixed, going out (error: why it stopped); sent: done.
     status: r.status,
     error: r.error,
@@ -196,14 +203,14 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
   });
   /**
    * What a send of the campaign would be, read now (synchronously): its mail
-   * (subject, document, the footer's settings) and its recipients (every
-   * subscribed id).
+   * (subject, document, audience, the footer's settings) and its recipients
+   * (the ids of its audience).
    */
   const snapshot = (campaignId: number) => {
     const c = ops.campaignById(campaignId);
     const own = ops.settings();
-    const ids = (db.prepare("SELECT id FROM subscribers WHERE status = 'subscribed' ORDER BY id").all() as { id: number }[]).map((r) => r.id);
-    return { content: JSON.stringify([c.subject, c.document, own.footer_identity, own.from_name, own.reply_to]), recipients: ids.join(","), count: ids.length };
+    const ids = ops.recipientIds(c.lang);
+    return { content: JSON.stringify([c.subject, c.document, c.lang, own.footer_identity, own.from_name, own.reply_to]), recipients: ids.join(","), count: ids.length };
   };
   const hashesOf = async (s: ReturnType<typeof snapshot>) => {
     const [content, recipients] = await Promise.all([sha256Hex(s.content), sha256Hex(s.recipients)]);
@@ -219,12 +226,12 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     name: "campaign_list",
     area: "campaigns",
     title: { fi: "Uutiskirjeet", en: "Newsletters", sv: "Nyhetsbrev" },
-    description: `Campaigns newest first, as the Newsletters page: id, subject, status (draft, sending, sent), error (why a send stopped), updated_at, started_at, sent_at, and counts of the send: total, queued, sent, skipped, suppressed, uncertain, failed. ${CONTENT_NOTE}`,
+    description: `Campaigns newest first, as the Newsletters page: id, subject, lang (who it goes to: null every subscriber, else that language's subscribers), status (draft, sending, sent), error (why a send stopped), updated_at, started_at, sent_at, and counts of the send: total, queued, sent, skipped, suppressed, uncertain, failed. ${CONTENT_NOTE}`,
     scope: "read",
     input: { properties: { status: { type: "string", enum: ["all", "draft", "sending", "sent"], description: "Default all." } } },
     handler: ({ status }) => {
       const s = (status as CampaignStatus | "all" | undefined) ?? "all";
-      const rows = db.prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at FROM campaigns WHERE (? = 'all' OR status = ?) ORDER BY id DESC").all(s, s) as unknown as CampaignRow[];
+      const rows = db.prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at, lang FROM campaigns WHERE (? = 'all' OR status = ?) ORDER BY id DESC").all(s, s) as unknown as CampaignRow[];
       return { campaigns: rows.map((r) => ({ ...campaign(r), counts: ops.countsOf(r.id) })) };
     },
   });
@@ -233,7 +240,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     name: "campaign_get",
     area: "campaigns",
     title: { fi: "Uutiskirjeen tiedot", en: "A newsletter", sv: "Ett nyhetsbrev" },
-    description: `One campaign: id, subject, status, error, times, counts of the send, document (the email editor's JSON: an EmailLayout root whose childrenIds name blocks such as Heading, Text, Button, Image, Signature), preview_text (the mail as plain text with the footer, as a recipient gets it) and, for a draft, recipients (the subscribed addresses it would go to now). ${CONTENT_NOTE}`,
+    description: `One campaign: id, subject, lang (null: every subscriber; else only subscribers of that language), status, error, times, counts of the send, document (the email editor's JSON: an EmailLayout root whose childrenIds name blocks such as Heading, Text, Button, Image, Signature), preview_text (the mail as plain text with the footer, as a recipient of its language gets it; for everyone, the default language's footer) and, for a draft, recipients (how many subscribed addresses it would go to now). ${CONTENT_NOTE}`,
     scope: "read",
     input: { properties: { campaign_id: id("campaign") }, required: ["campaign_id"] },
     handler: ({ campaign_id }) => {
@@ -243,7 +250,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
       return {
         ...campaign(c),
         counts: ops.countsOf(c.id),
-        ...(c.status === "draft" ? { recipients: recipientCount() } : {}),
+        ...(c.status === "draft" ? { recipients: ops.recipientCount(c.lang) } : {}),
         document: JSON.parse(c.document),
         preview_text: preview.slice(0, PREVIEW_CHARS),
       };
@@ -253,17 +260,23 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
   const contentFields = {
     subject: { type: "string", maxLength: 500, description: "The mail's subject, one line. Default the document's own (root.data.subject)." },
     document: { type: "object", description: "The email editor's document, as campaign_get answers it (an EmailLayout root and its blocks by id). Replaces the whole document." },
+    // A tool field cannot be null: "all" stands for it (answers say null).
+    lang: {
+      type: "string",
+      enum: ["all", ...app.site.langs],
+      description: `Who gets it: all (every subscriber; answers show null), or one language (${app.site.langs.join(", ")}): only subscribers of that language (a subscriber with none counts as ${app.site.lang}). The content is not translated: write it in that language. Each recipient's footer is in their own language.`,
+    },
   } as const;
 
   app.tool({
     name: "campaign_create",
     area: "campaigns",
     title: { fi: "Uusi uutiskirje", en: "Create a newsletter", sv: "Nytt nyhetsbrev" },
-    description: "Creates a draft from the starter (a heading, a text, a button and a signature), as the New newsletter button, and with document and subject given saves them into it. Nothing is sent. Answers the campaign as campaign_get. Audited in the superadmin's name.",
+    description: "Creates a draft from the starter (a heading, a text, a button and a signature, in the lang's language, else the site's default), as the New newsletter button, and with document and subject given saves them into it. lang is who gets it (default all: every subscriber). Nothing is sent. Answers the campaign as campaign_get. Audited in the superadmin's name.",
     scope: "write",
     input: { properties: contentFields },
-    handler: ({ subject, document }, { superadmin }) => {
-      const newId = ops.createCampaign(superadmin);
+    handler: ({ subject, document, lang }, { superadmin }) => {
+      const newId = ops.createCampaign(superadmin, app.site.lang, ops.audienceOf(lang));
       if (document !== undefined || subject !== undefined) {
         const c = ops.campaignById(newId);
         ops.saveCampaign(c, { document: document ?? JSON.parse(c.document), subject });
@@ -278,13 +291,14 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     area: "campaigns",
     title: { fi: "Muokkaa uutiskirjettä", en: "Edit a newsletter", sv: "Ändra ett nyhetsbrev" },
     description:
-      "Saves a draft as the editor does: the whole document and/or the subject (with only a subject, the document stays). The document is checked and rendered now; one the renderer cannot handle is invalid. Only a draft (409 otherwise). Answers the campaign with its preview_text. Audited in the superadmin's name.",
+      "Saves a draft as the editor does: the whole document, the subject and/or lang (who gets it; all: every subscriber); what is not given stays. The document is checked and rendered now; one the renderer cannot handle is invalid. Only a draft (409 otherwise). Answers the campaign with its preview_text. Audited in the superadmin's name.",
     scope: "write",
     input: { properties: { campaign_id: id("campaign"), ...contentFields }, required: ["campaign_id"] },
-    handler: ({ campaign_id, subject, document }, { superadmin }) => {
-      if (subject === undefined && document === undefined) throw new HTTPException(400, { message: "Give a document, a subject or both" });
+    handler: ({ campaign_id, subject, document, lang }, { superadmin }) => {
+      if (subject === undefined && document === undefined && lang === undefined) throw new HTTPException(400, { message: "Give a document, a subject, a lang or some of them" });
       const c = draftOf(campaign_id as number);
-      ops.saveCampaign(c, { document: document ?? JSON.parse(c.document), subject });
+      if (lang !== undefined) ops.setCampaignLang(c, ops.audienceOf(lang));
+      if (subject !== undefined || document !== undefined) ops.saveCampaign(c, { document: document ?? JSON.parse(c.document), subject });
       const saved = ops.campaignById(c.id);
       app.audit(superadmin, "campaign.update", `#${c.id}`, saved.subject);
       return { ...campaign(saved), preview_text: ops.previewOf(saved).text.slice(0, PREVIEW_CHARS) };
@@ -302,7 +316,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     handler: async ({ campaign_id }, { superadmin, c }) => {
       const cmp = ops.campaignById(campaign_id as number);
       ops.testMailLimit(c, superadmin);
-      await ops.sendTest({ email: superadmin.email }, cmp);
+      await ops.sendTest({ email: superadmin.email }, cmp, "en");
       app.audit(superadmin, "campaign.test", `#${cmp.id}`, cmp.subject);
       return { campaign_id: cmp.id, to: superadmin.email };
     },
@@ -347,12 +361,12 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     name: "campaign_send_prepare",
     area: "campaigns",
     title: { fi: "Valmistele lähetys", en: "Prepare sending", sv: "Förbered utskicket" },
-    description: `Step 1 of sending a draft to every subscriber: checks it as the Send button does (the sender's footer, sending set up and tested, a subject) and answers what would go out: subject, recipients (how many subscribed addresses), preview_text (the mail as plain text with the footer) and a one-time token, valid ${SEND_CONFIRM_SECONDS / 60} minutes, for campaign_send. Sends nothing. Show the subject, recipient count and preview to the superadmin and ask before step 2. A change to the campaign or the subscribers after this needs a new prepare. ${CONTENT_NOTE}`,
+    description: `Step 1 of sending a draft to its audience (every subscriber, or with lang set, the subscribers of that language): checks it as the Send button does (the sender's footer, sending set up and tested, a subject) and answers what would go out: subject, lang, recipients (how many subscribed addresses it goes to), preview_text (the mail as plain text with the footer) and a one-time token, valid ${SEND_CONFIRM_SECONDS / 60} minutes, for campaign_send. Sends nothing. Show the subject, recipient count and preview to the superadmin and ask before step 2. A change to the campaign or the subscribers after this needs a new prepare. ${CONTENT_NOTE}`,
     scope: "write",
     input: { properties: { campaign_id: id("campaign") }, required: ["campaign_id"] },
     handler: async ({ campaign_id }, { superadmin }) => {
       const c = draftOf(campaign_id as number);
-      await ops.sendChecks(c);
+      await ops.sendChecks(c, "en");
       const snap = snapshot(c.id);
       if (snap.count === 0) throw new HTTPException(409, { message: "There are no subscribers to send to" });
       const hashes = await hashesOf(snap);
@@ -373,6 +387,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
       return {
         campaign_id: c.id,
         subject: c.subject,
+        lang: c.lang,
         from_name: own.from_name || app.site.name,
         recipients: snap.count,
         preview_text: ops.previewOf(c).text.slice(0, PREVIEW_CHARS),
@@ -387,7 +402,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     area: "campaigns",
     title: { fi: "Lähetä uutiskirje tilaajille", en: "Send a newsletter to subscribers", sv: "Skicka nyhetsbrevet till prenumeranterna" },
     description:
-      "Step 2: sends the draft to every subscribed address, once each, as the campaign page's Send (the same checks, throttle and send loop). Needs the token campaign_send_prepare gave this superadmin for this campaign; refused when it is missing, used, expired, or the campaign's content, footer settings or subscribers changed since (then prepare again and show the superadmin the new preview). Call only after the superadmin said to send. Cannot be undone. Answers the campaign with recipients and counts; campaign_get shows the progress. Audited in the superadmin's name.",
+      "Step 2: sends the draft to its audience (lang: null every subscribed address, else those of that language), once each, as the campaign page's Send (the same checks, throttle and send loop). Needs the token campaign_send_prepare gave this superadmin for this campaign; refused when it is missing, used, expired, or the campaign's content, lang, footer settings or recipients changed since (then prepare again and show the superadmin the new preview). Call only after the superadmin said to send. Cannot be undone. Answers the campaign with recipients and counts; campaign_get shows the progress. Audited in the superadmin's name.",
     scope: "write",
     destructive: true,
     input: {
@@ -411,7 +426,7 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
         if (now.content !== snap.content || now.recipients !== snap.recipients) throw new HTTPException(409, { message: "The campaign or the subscribers changed just now: prepare again" });
         if (db.prepare("DELETE FROM send_confirmations WHERE token_hash = ?").run(hash).changes !== 1) throw new HTTPException(409, { message: "The confirmation was used already" });
       };
-      const started = await ops.startCampaign(ops.campaignById(c.id), superadmin, guard);
+      const started = await ops.startCampaign(ops.campaignById(c.id), superadmin, "en", guard);
       if (!started) throw new HTTPException(409, { message: "The campaign is no longer a draft" });
       return { ...campaign(ops.campaignById(c.id)), recipients: ops.countsOf(c.id).total, counts: ops.countsOf(c.id) };
     },
@@ -424,11 +439,11 @@ export function addNewsTools(app: App, ops: NewsOperations): void {
     area: "campaigns",
     title: { fi: "Lähetyksen tila", en: "Sending status", sv: "Utskickets status" },
     description:
-      "How mail goes out, as the Sending page shows it, read only: transport (platform, smtp, ses, or empty: not chosen), from_address, the provider's settings (smtp host, port, security, username; ses region and topic), the secrets it needs (names and whether set, never values), ready (campaigns may go out) with reasons when not (in the site's language), stale (changed since the last test), the last test (tested_at, tested_to, test_error) and the throttle (per_second, per_batch). Changing any of it, credentials included, is done on the Sending page in a browser, not by an agent.",
+      "How mail goes out, as the Sending page shows it, read only: transport (platform, smtp, ses, or empty: not chosen), from_address, the provider's settings (smtp host, port, security, username; ses region and topic), the secrets it needs (names and whether set, never values), ready (campaigns may go out) with reasons when not (in English), stale (changed since the last test), the last test (tested_at, tested_to, test_error) and the throttle (per_second, per_batch). Changing any of it, credentials included, is done on the Sending page in a browser, not by an agent.",
     scope: "read",
     handler: async () => {
       const s = ops.sendingRow();
-      const r = await ops.readiness(s);
+      const r = await ops.readiness(s, "en");
       return {
         transport: s.transport,
         from_address: s.from_address,

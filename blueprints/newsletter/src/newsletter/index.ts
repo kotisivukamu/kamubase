@@ -6,7 +6,7 @@
 // renderer are prebuilt bundles in vendor/newsletter/.
 import { defineBlueprint, type SiteLang } from "@kamubase/core";
 import { installNewsletter, NEWSLETTER_AGENT_INSTRUCTIONS, NEWSLETTER_ROLES, type Newsletter, type NewsletterOptions } from "./app.ts";
-import { DEFAULT_INTRO } from "./text.ts";
+import { DEFAULT_INTRO, NEWS_LANGS } from "./text.ts";
 
 export { editorCsp, NEWS_LIMITS, NEWSLETTER_ROLES, type Newsletter, type NewsletterOptions, normalizeEmail } from "./app.ts";
 
@@ -17,6 +17,8 @@ export const newsletter = (options: NewsletterOptions = {}) =>
   defineBlueprint<Newsletter>({
     name: "newsletter",
     migrations: new URL("../../migrations/newsletter", import.meta.url),
+    // Finnish and English: the editors' pages have no Swedish yet (text.ts).
+    langs: NEWS_LANGS,
     roles: NEWSLETTER_ROLES,
     agentInstructions: NEWSLETTER_AGENT_INSTRUCTIONS,
     install: (app) => installNewsletter(app, options),

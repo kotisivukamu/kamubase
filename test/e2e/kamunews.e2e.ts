@@ -86,7 +86,8 @@ after(async () => {
 });
 
 async function newContext(options: Parameters<Browser["newContext"]>[0] = {}): Promise<BrowserContext> {
-  const context = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 860 }, ...options });
+  // Finnish unless a test asks for another: the instance speaks fi and en, and Chromium would ask for English.
+  const context = await browser.newContext({ baseURL: base, viewport: { width: 1280, height: 860 }, locale: "fi-FI", ...options });
   await context.exposeFunction("__cspViolation", (text: string) => problems.push(`CSP: ${text}`));
   await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) =>
@@ -176,13 +177,39 @@ test("public pages: the front door, subscribe, confirm, unsubscribe, resubscribe
 
   await page.goto("/subscribe");
   await page.getByLabel("Sähköpostiosoite").fill("ei osoite");
-  await page.evaluate(() => document.querySelector("form")!.noValidate = true);
+  // The subscribe form's (the page has the language switch's form too).
+  await page.evaluate(() => document.querySelector<HTMLFormElement>('form[action="/subscribe"]')!.noValidate = true);
   await page.getByRole("button", { name: "Tilaa" }).click();
   await page.getByText("Tarkista sähköpostiosoite.").waitFor();
   await shoot(page, "public-subscribe-error", [VIEWS[1]]);
   // The page answered 400 on purpose; Chromium logs that as a console error.
   const expected = problems.findIndex((p) => /status of 400 .*\/subscribe\)$/.test(p));
   if (expected !== -1) problems.splice(expected, 1);
+  await context.close();
+  assert.deepEqual(problems, []);
+});
+
+// Before the editor sets up their own sending account: until then confirmations go through the platform (`mail`).
+test("an English browser: the front door and the subscribe flow in English, the subscriber's language saved", { timeout: 120_000 }, async () => {
+  const context = await newContext({ locale: "en-GB" });
+  const page = await context.newPage();
+  await page.goto("/");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en");
+  await page.getByRole("heading", { name: "Subscribe to the newsletter" }).waitFor();
+  await page.getByRole("heading", { name: "For editors" }).waitFor();
+  await page.getByLabel("Email address").fill("english@example.com");
+  await page.getByRole("button", { name: "Subscribe", exact: true }).click();
+  await page.getByText("Check your inbox").waitFor();
+  await shoot(page, "news-check-en", [VIEWS[0]]);
+  // The mail goes out after the answer (the form never tells a sent mail from none).
+  await new Promise((r) => setTimeout(r, 50));
+  await page.goto(lastLink("/confirm/"));
+  await page.getByRole("button", { name: "Confirm subscription" }).click();
+  await page.getByText("Thank you!").waitFor();
+  assert.equal(mail.at(-1)!.subject, `Confirm your subscription: ${news.site.name}`);
+  assert.deepEqual({ ...news.db.prepare("SELECT status, lang FROM subscribers WHERE email = 'english@example.com'").get() }, { status: "subscribed", lang: "en" });
+  // Not one of the next test's recipients.
+  news.db.exec("DELETE FROM subscribers WHERE email = 'english@example.com'");
   await context.close();
   assert.deepEqual(problems, []);
 });

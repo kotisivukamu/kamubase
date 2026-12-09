@@ -218,3 +218,47 @@ test("prepare refuses what the Send button refuses; a stopped send resumes throu
   assert.equal(viaAgent("campaign.resume").length, 1);
   news.close();
 });
+
+test("languages: tools show subscribers' lang, take a campaign's lang (all: everyone), count and send to that audience, and answer in English", async () => {
+  const { news, tool, ok, bulk } = await setup({ ready: false });
+  await ok("subscriber_import", { addresses: "old@example.com", consent_confirmed: true });
+  news.db.prepare("INSERT INTO subscribers (email, status, token, source, lang) VALUES ('emma@example.com', 'subscribed', 'tok-emma-abcdefghijklmnop', 'form', 'en')").run();
+  const list = await ok("subscriber_list");
+  assert.deepEqual(Object.fromEntries(list.subscribers.map((s: any) => [s.email, s.lang])), { "old@example.com": null, "emma@example.com": "en" });
+
+  // Not ready: the refusal is English whatever the site's default language.
+  const draft = await ok("campaign_create", { subject: "News", lang: "en" });
+  const refused = await tool("campaign_send_prepare", { campaign_id: draft.id });
+  assert.equal(refused.result.error, "invalid");
+  assert.doesNotMatch(refused.result.message, /[äö]/);
+  assert.ok((await ok("sending_status")).reasons.every((r: string) => !/[äö]/.test(r)), "reasons in English");
+  news.db.prepare("UPDATE settings SET footer_identity = 'Esimerkki Oy, Katu 1' WHERE id = 1").run();
+  news.db.prepare("UPDATE sending SET transport = 'platform', tested_fingerprint = 'platform' WHERE id = 1").run();
+
+  // An English campaign: the starter in English, one recipient, the English footer.
+  assert.equal(draft.lang, "en");
+  assert.match(draft.preview_text, /You get this message because you subscribed/);
+  assert.equal((await ok("campaign_get", { campaign_id: draft.id })).recipients, 1);
+  assert.equal((await tool("campaign_update", { campaign_id: draft.id, lang: "sv" })).result.error, "invalid_arguments");
+  const p = await ok("campaign_send_prepare", { campaign_id: draft.id });
+  assert.deepEqual([p.lang, p.recipients], ["en", 1]);
+  // A changed audience is a changed send: the token is stale.
+  await ok("campaign_update", { campaign_id: draft.id, lang: "all" });
+  assert.equal((await ok("campaign_get", { campaign_id: draft.id })).lang, null);
+  assert.equal((await tool("campaign_send", { campaign_id: draft.id, token: p.token })).result.error, "conflict");
+  await ok("campaign_update", { campaign_id: draft.id, lang: "en" });
+  const fresh = await ok("campaign_send_prepare", { campaign_id: draft.id });
+  await ok("campaign_send", { campaign_id: draft.id, token: fresh.token });
+  await news.sendQueued();
+  assert.deepEqual(bulk().map((m) => m.to), ["emma@example.com"]);
+  // Everyone (the default): both, the old one with the default (Finnish) footer.
+  const all = await ok("campaign_create", { subject: "Kaikille" });
+  assert.equal(all.lang, null);
+  assert.match(all.preview_text, /Saat tämän viestin/);
+  const pAll = await ok("campaign_send_prepare", { campaign_id: all.id });
+  assert.equal(pAll.recipients, 2);
+  await ok("campaign_send", { campaign_id: all.id, token: pAll.token });
+  await news.sendQueued();
+  assert.match(bulk().find((m) => m.to === "old@example.com" && m.subject === "Kaikille")!.text, /Saat tämän viestin/);
+  news.close();
+});
