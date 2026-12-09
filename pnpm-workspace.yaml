@@ -4,5 +4,8 @@ packages:
   - templates/*
 # esbuild bundles the newsletter editor (blueprints/newsletter). Its binary comes
 # from the platform package; its install script only checks it, so none runs.
+# Tailwind's CLI watches files with @parcel/watcher, whose binary also comes
+# from a platform package; its script only falls back to compiling one.
 allowBuilds:
   esbuild: false
+  "@parcel/watcher": false

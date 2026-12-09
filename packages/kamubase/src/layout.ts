@@ -15,9 +15,12 @@ import type { Crumb, MenuItem, Ui } from "./ui.ts";
 //   app   - the signed-in admin views: top bar with the user menu, a
 //           sidebar of the app's places (a strip on phones), a page header
 //           with title, description and actions, then the content.
-// All of them: the library's ui.css, the accent theme, the page's own CSS,
-// then the customer's /site.css; ui.js, then the page's scripts; no inline
-// style or script anywhere, so the strict CSP below holds. (The one inline
+// All of them: the library's ui.css (Tailwind and Basecoat, built with
+// core), the accent theme, the page's own CSS, then the customer's /site.css
+// (the repo's own Tailwind build, whose theme block restyles everything);
+// theme-mode.js (html.dark, before the page is drawn), Basecoat's scripts,
+// ui.js, then the page's scripts; no inline style or script anywhere, so
+// the strict CSP below holds. (The one inline
 // thing ui.js adds is a speculation rule, JSON that names a URL to
 // prefetch; `'inline-speculation-rules'` allows exactly that and no script.)
 
@@ -150,7 +153,7 @@ interface DocumentParts {
 function renderDocument(p: DocumentParts): string {
   const t = p.ui.texts;
   const styles = ["/_kamubase/ui.css", "/_kamubase/theme.css", ...(p.styles ?? []), "/site.css"];
-  const scripts = ["/_kamubase/ui.js", ...(p.scripts ?? [])];
+  const scripts = ["/_kamubase/basecoat.js", "/_kamubase/ui.js", ...(p.scripts ?? [])];
   // The few words ui.js writes itself, in the site's language.
   const texts = `data-kb-copied="${escapeHtml(t.copied)}" data-kb-cancel="${escapeHtml(t.cancel)}" data-kb-confirm-label="${escapeHtml(t.confirm)}" data-kb-close="${escapeHtml(t.close)}" data-kb-updated="${escapeHtml(t.updated)}" data-kb-failed="${escapeHtml(t.failed)}"`;
   // Prefetch is on for the library's shells (their CSP allows the rule); these paths are never asked for ahead.
@@ -164,6 +167,7 @@ function renderDocument(p: DocumentParts): string {
 ${p.noindex ? '<meta name="robots" content="noindex">\n' : ""}<title>${escapeHtml(p.title)}</title>
 ${iconLinks(p.site)}
 ${styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`).join("\n")}
+<script src="/_kamubase/theme-mode.js"></script>
 ${scripts.map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join("\n")}
 </head>
 <body class="${p.bodyClass}" ${texts} ${prefetch}>
@@ -236,7 +240,7 @@ export function renderAppShell(
   const userMenu = user
     ? ui.menu({
         label: t.account,
-        trigger: html`${ui.avatar({ name: user.name || user.email, size: "sm" })}<span class="kb-user-email">${user.email}</span>${icon("chevron-down", { class: "kb-icon-sm" })}<span class="kb-sr-only">${t.account}</span>`,
+        trigger: html`${ui.avatar({ name: user.name || user.email, size: "sm" })}<span class="kb-user-email">${user.email}</span>${icon("chevron-down", { class: "kb-icon-sm" })}<span class="sr-only">${t.account}</span>`,
         items: [{ heading: html`${t.signedInAs}<br><strong>${user.email}</strong>` }, "separator", ...user.menu],
         class: "kb-user-menu",
       })

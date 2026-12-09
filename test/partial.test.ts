@@ -199,10 +199,10 @@ test("the helpers: regions with an end marker, targets checked, forms that post 
   assert.throws(() => ui.partial(""), /no region name/);
   const form = String(ui.form({ action: "/admin/x/1/hide", target: "rows", hidden: { back: "/admin/x?q=<" }, confirm: "Sure?", body: ui.button({ label: "Hide", type: "submit" }) }));
   assert.match(form, /^<form method="post" action="\/admin\/x\/1\/hide" data-kb-target="rows" data-kb-confirm="Sure\?"><input type="hidden" name="back" value="\/admin\/x\?q=&lt;">/);
-  assert.match(String(ui.button({ label: "Next", href: "?page=2", target: "rows" })), /<a href="\?page=2" class="kb-btn kb-btn-secondary" data-kb-target="rows">/);
+  assert.match(String(ui.button({ label: "Next", href: "?page=2", target: "rows" })), /<a href="\?page=2" class="btn" data-variant="outline" data-kb-target="rows">/);
   // A target on a submit button means nothing (the form carries it).
   assert.doesNotMatch(String(ui.button({ label: "Go", type: "submit", target: "rows" })), /data-kb-target/);
-  assert.match(String(ui.pagination({ page: 1, pages: 3, href: (n) => `?page=${n}`, target: "rows" })), /<a class="kb-page" href="\?page=2" data-kb-target="rows">2<\/a>/);
+  assert.match(String(ui.pagination({ page: 1, pages: 3, href: (n) => `?page=${n}`, target: "rows" })), /<a class="btn" data-variant="ghost" data-size="icon-sm" href="\?page=2" data-kb-target="rows">2<\/a>/);
   assert.match(String(ui.tabs([{ label: "All", href: "?" }], "Status", { target: "rows" })), /<a class="kb-tab" href="\?" data-kb-target="rows">/);
   assert.match(String(ui.toolbar({ search: { name: "q" }, target: "rows" })), /<form class="kb-toolbar-form" method="get" action="" role="search" data-kb-autosubmit data-kb-target="rows">/);
   assert.match(String(ui.table({ columns: [{ label: "Name", sortHref: "?sort=name" }], rows: [["x"]], target: "rows" })), /<a class="kb-sort" href="\?sort=name" data-kb-target="rows">/);

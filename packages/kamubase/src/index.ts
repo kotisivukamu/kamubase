@@ -1354,7 +1354,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     root.post("/_kamubase/styleguide/partial", (c) => guide.post(c));
   }
 
-  root.get("/_kamubase/:file", (c) => assets.response(c.req.param("file"), { "x-content-type-options": "nosniff" }) ?? c.json({ error: "Not found" }, 404));
+  // ui.css is some 400 KB (Tailwind and every Basecoat component): sent gzipped (about 45 KB) where accepted.
+  root.get("/_kamubase/:file", (c) => assets.response(c.req.param("file"), { "x-content-type-options": "nosniff" }, c.req.raw) ?? c.json({ error: "Not found" }, 404));
 
   // The defaults go in last, at the first request: a customer's route for the same path wins.
   let sealed = false;

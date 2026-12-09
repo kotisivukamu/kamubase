@@ -94,8 +94,8 @@ test("front door: the app's default intro and a visible control panel button; th
   const { app, call } = await setup({ users: false });
   const door = await (await call("/", { headers: HTML })).text();
   assert.match(door, /Tämä on testipalvelu\./);
-  assert.match(door, /<section class="kb-card kb-door-card kb-door-staff">/);
-  assert.match(door, /<a href="\/_\/" class="kb-btn kb-btn-primary/);
+  assert.match(door, /<section class="card kb-card-plain kb-door-card kb-door-staff">/);
+  assert.match(door, /<a href="\/_\/" class="btn w-full/);
   app.close();
   const own = await setup({ users: false, env: { KAMUBASE_SITE_INTRO: "Leipomon uutiskirje." } });
   const text = await (await own.call("/", { headers: HTML })).text();

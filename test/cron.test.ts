@@ -520,7 +520,7 @@ test("the cron tables are hidden from the data browser and the SQL box, listed a
   for (const table of ["_kamubase_cron_jobs", "_kamubase_cron_runs"]) {
     assert.equal((await call(`/_/data/${table}`, { cookie: sa })).status, 404, table);
     const page = await (await call("/_/sql", { cookie: sa, form: { sql: `SELECT * FROM ${table}` } })).text();
-    assert.match(page, /class="kb-alert kb-tone-danger"/, table);
+    assert.match(page, /class="alert" data-variant="destructive"/, table);
   }
   const describe = (await (await call("/_/api/describe", { cookie: sa })).json()) as { hiddenTables: { names: string[] }; cron: unknown[] };
   assert.ok(describe.hiddenTables.names.includes("_kamubase_cron_runs"));

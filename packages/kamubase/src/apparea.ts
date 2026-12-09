@@ -158,10 +158,10 @@ export function mountAppArea(root: Hono, d: Deps): void {
     const places = await d.places(holder);
     const list: Content =
       places.length === 0
-        ? html`<p class="kb-muted kb-nothing">${t.nothingHere}</p>`
+        ? html`<p class="text-muted-foreground kb-nothing">${t.nothingHere}</p>`
         : html`<ul class="kb-places">${places.map((p) => {
             const name: Content = p.href ? html`<a class="kb-place-link" href="${p.href}">${p.label}</a>` : html`<span class="kb-place-label">${p.label}</span>`;
-            return html`<li class="${p.href ? "kb-card kb-place kb-place-linked" : "kb-card kb-place"}"><div class="kb-place-head"><span class="kb-place-icon">${ui.icon(p.icon ?? (p.href ? "chevron-right" : "code"))}</span>${name}</div>${p.text ? html`<p class="kb-place-text">${p.text}</p>` : ""}${p.code ? ui.code(p.code) : ""}</li>`;
+            return html`<li class="${p.href ? "card kb-card-plain kb-place kb-place-linked" : "card kb-card-plain kb-place"}"><div class="kb-place-head"><span class="kb-place-icon">${ui.icon(p.icon ?? (p.href ? "chevron-right" : "code"))}</span>${name}</div>${p.text ? html`<p class="kb-place-text">${p.text}</p>` : ""}${p.code ? ui.code(p.code) : ""}</li>`;
           })}</ul>`;
     const steps = await d.setupSteps(holder);
     const todo = steps.filter((s) => !s.done).length;
@@ -174,9 +174,9 @@ export function mountAppArea(root: Hono, d: Deps): void {
             class: "kb-setup",
             body: html`<ol class="kb-steps">${steps.map(
               (s) =>
-                html`<li class="${s.done ? "kb-step kb-step-done" : "kb-step"}"><span class="kb-step-mark" aria-hidden="true">${s.done ? ui.icon("check") : ""}</span><div class="kb-step-body"><p class="kb-step-label">${s.href && !s.done ? html`<a href="${s.href}">${s.label}</a>` : s.label}<span class="kb-sr-only"> (${s.done ? t.stepDone : t.stepTodo})</span></p>${s.text && !s.done ? html`<p class="kb-step-text">${s.text}</p>` : ""}</div></li>`,
+                html`<li class="${s.done ? "kb-step kb-step-done" : "kb-step"}"><span class="kb-step-mark" aria-hidden="true">${s.done ? ui.icon("check") : ""}</span><div class="kb-step-body"><p class="kb-step-label">${s.href && !s.done ? html`<a href="${s.href}">${s.label}</a>` : s.label}<span class="sr-only"> (${s.done ? t.stepDone : t.stepTodo})</span></p>${s.text && !s.done ? html`<p class="kb-step-text">${s.text}</p>` : ""}</div></li>`,
             )}</ol>`,
           });
-    return d.renderAppPage(c, { title: site.name, main: html`<section class="kb-card kb-account-card">${account}</section>${setup}${list}` });
+    return d.renderAppPage(c, { title: site.name, main: html`<section class="card kb-card-plain kb-account-card">${account}</section>${setup}${list}` });
   });
 }

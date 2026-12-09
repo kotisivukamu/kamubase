@@ -653,19 +653,19 @@ export function mountAgents(d: AgentDeps): Agents {
       const levels: AgentLevel[] = a.max === "write" ? [...AGENT_LEVELS] : ["none", "read"];
       return html`<div class="kb-grant-area" data-kb-grant-area>
 ${ui.radios({ legend: textOf(a.title, lang), name: `area_${a.name}`, value: levelOf(grant, a), inline: true, options: levels.map((l) => ({ value: l, label: t.levels[l] })) })}
-<div class="kb-grant-tools">${reads.length ? html`<p class="kb-hint"><span class="kb-grant-level">${t.levels.read}:</span> ${titles(reads)}</p>` : ""}${writes.length ? html`<p class="kb-hint"><span class="kb-grant-level">${t.levels.write}:</span> ${reads.length ? `${t.also} ` : ""}${titles(writes)}</p>` : ""}</div>
+<div class="kb-grant-tools">${reads.length ? html`<p class="text-sm text-muted-foreground"><span class="kb-grant-level">${t.levels.read}:</span> ${titles(reads)}</p>` : ""}${writes.length ? html`<p class="text-sm text-muted-foreground"><span class="kb-grant-level">${t.levels.write}:</span> ${reads.length ? `${t.also} ` : ""}${titles(writes)}</p>` : ""}</div>
 </div>`;
     });
     const main = ui.card({
       title: t.approveTitle,
       description: t.approveIntro(name, site.name),
       form: { method: "post", action: "/mcp/approve" },
-      body: html`<div class="kb-stack"><input type="hidden" name="oauth_query" value="${query}">
+      body: html`<div class="flex flex-col gap-4"><input type="hidden" name="oauth_query" value="${query}">
 ${ui.dl([
   [t.app, site.name],
   [t.signedInAs, s.email],
   [t.agent, name],
-  [t.returnsTo, html`<span class="kb-mono">${new URL(redirectUri).host}</span>`],
+  [t.returnsTo, html`<span class="font-mono">${new URL(redirectUri).host}</span>`],
 ], { stacked: true })}
 ${isLoopback(redirectUri) ? ui.alert({ tone: "warning", text: t.loopback }) : ""}
 ${choice?.error ? ui.alert({ tone: "danger", text: choice.error, role: "alert" }) : ""}
@@ -682,7 +682,7 @@ ${ui.radios({
 <div class="kb-grant-areas"><h3 class="kb-section-title">${t.areasTitle}</h3>${rows}</div>
 </div>
 ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.accessText(AGENT_GRANT_DAYS) })}
-<p class="kb-hint kb-grant-never"><strong>${t.neverTitle}</strong> ${t.neverText}</p></div>`,
+<p class="text-sm text-muted-foreground kb-grant-never"><strong>${t.neverTitle}</strong> ${t.neverText}</p></div>`,
       footer: {
         actions: html`${ui.button({ label: t.deny, type: "submit", variant: "ghost", attrs: { name: "decision", value: "deny" } })}${ui.button({ label: t.approve, type: "submit", variant: "primary", attrs: { name: "decision", value: "approve" } })}`,
       },
@@ -851,12 +851,12 @@ ${ui.form({
 })}
 </li>`;
             })}</ul>`
-          : html`<p class="kb-muted">${t.none}</p>`,
+          : html`<p class="text-muted-foreground">${t.none}</p>`,
       });
       const connect = ui.card({
         title: t.connectTitle,
         description: t.connectText,
-        body: html`${ui.code(`claude mcp add --transport http ${slug(site.name)} ${resource}`, { label: "Claude Code", wrap: true })}<p class="kb-muted">${t.connectOther}</p>`,
+        body: html`${ui.code(`claude mcp add --transport http ${slug(site.name)} ${resource}`, { label: "Claude Code", wrap: true })}<p class="text-muted-foreground">${t.connectOther}</p>`,
       });
       return [list, connect];
     },

@@ -40,3 +40,29 @@ test("the workspace root and the base template stay private, the template on the
   for (const path of ["package.json", "templates/base/package.json"]) assert.equal(JSON.parse(read(path)).private, true, path);
   assert.deepEqual(JSON.parse(read("templates/base/package.json")).dependencies, { "@kamubase/core": "workspace:^" });
 });
+
+test("Basecoat is vendored once, patched for the CSP, and Tailwind is pinned alike in the core and the template", () => {
+  assert.equal(read("ui/basecoat/VERSION").trim(), "1.4.5");
+  assert.match(read("ui/basecoat/LICENSE.md"), /MIT License/);
+  const css = (dir: string): string[] =>
+    readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? css(`${dir}/${e.name}`) : e.name.endsWith(".css") ? [`${dir}/${e.name}`] : [],
+    );
+  for (const file of css("ui/basecoat/css")) assert.doesNotMatch(read(file), /url\(\s*["']?data:/, `${file}: no data: URL (img-src 'self')`);
+  const base = read("ui/basecoat/css/base/base.css");
+  assert.equal(base.match(/kamubase patch: same-origin file/g)?.length, 6);
+  assert.match(base, /@layer theme \{\s*:root \{/);
+  // The core's build carries the marks as files and loads no script with an inline handler.
+  const built = read("packages/kamubase/public/ui.css");
+  assert.match(built, /\.btn/);
+  assert.doesNotMatch(built, /url\(\s*["']?data:/);
+  for (const svg of ["check", "check-dark", "chevron-down", "chevron-down-dark", "chevron-down-50", "chevron-down-50-dark"]) {
+    assert.match(read(`packages/kamubase/public/basecoat-${svg}.svg`), /^<svg/);
+  }
+  const core = JSON.parse(read("packages/kamubase/package.json")).devDependencies;
+  const template = JSON.parse(read("templates/base/package.json")).devDependencies;
+  for (const name of ["tailwindcss", "@tailwindcss/cli"]) {
+    assert.match(core[name], /^4\.\d+\.\d+$/, `${name} exact`);
+    assert.equal(template[name], core[name], `${name}: the same version in the template`);
+  }
+});

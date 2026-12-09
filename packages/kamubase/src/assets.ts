@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const TYPES: Record<string, string> = {
@@ -33,8 +34,10 @@ export interface Assets {
    * The file as a 200 response with its content type and
    * `cache-control: public, max-age=300`. `headers` are set on top and win.
    * Null for a name not in the folder, so the caller picks its own 404.
+   * Given the request, a text file over 1 KB goes gzipped to a client that
+   * accepts it (compressed once, kept in memory).
    */
-  response(name: string, headers?: Record<string, string>): Response | null;
+  response(name: string, headers?: Record<string, string>, request?: Request): Response | null;
 }
 
 /**
@@ -55,6 +58,7 @@ export async function loadAssets(dir: string | URL): Promise<Assets> {
     files.set(entry.name, { body, type });
   }
   const decoder = new TextDecoder();
+  const gzipped = new Map<string, Uint8Array<ArrayBuffer>>();
   return {
     names: [...files.keys()].sort(),
     text(name) {
@@ -62,13 +66,20 @@ export async function loadAssets(dir: string | URL): Promise<Assets> {
       if (!file) throw new Error(`kamubase: no asset ${name} in ${path}`);
       return decoder.decode(file.body);
     },
-    response(name, headers = {}) {
+    response(name, headers = {}, request) {
       // A Map lookup, so a name like "../x" or "a/b" simply misses.
       const file = files.get(name);
       if (!file) return null;
       const all = new Headers({ "content-type": file.type, "cache-control": ASSET_CACHE_CONTROL });
       for (const [key, value] of Object.entries(headers)) all.set(key, value);
-      return new Response(file.body, { status: 200, headers: all });
+      const compressible = file.body.length > 1024 && /^text\/|^application\/json|^image\/svg/.test(file.type);
+      if (!compressible) return new Response(file.body, { status: 200, headers: all });
+      all.append("vary", "accept-encoding");
+      if (!/\bgzip\b/.test(request?.headers.get("accept-encoding") ?? "")) return new Response(file.body, { status: 200, headers: all });
+      let gz = gzipped.get(name);
+      if (!gz) gzipped.set(name, (gz = new Uint8Array(gzipSync(file.body, { level: 9 }))));
+      all.set("content-encoding", "gzip");
+      return new Response(gz, { status: 200, headers: all });
     },
   };
 }

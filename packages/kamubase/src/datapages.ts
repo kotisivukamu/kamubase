@@ -181,20 +181,20 @@ export function mountDataPages(root: Hono, d: Deps): void {
       ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="28">`
       : html`<span class="kb-brand-mark" aria-hidden="true">${[...site.name.trim()][0]?.toUpperCase() ?? "K"}</span>`;
     const head = html`<a class="kb-brand kb-profile-brand" href="/">${mark}<span class="kb-brand-name">${site.name}</span></a>`;
-    const me = html`<section class="kb-card kb-door-card kb-profile">
+    const me = html`<section class="card kb-card-plain kb-door-card kb-profile">
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
-<div class="kb-profile-who"><h1 class="kb-profile-name">${name}</h1><p class="kb-muted kb-profile-email">${user.email}</p></div></div>
-<form class="kb-form kb-profile-form" data-kb="name" data-ok="${t.nameSaved}" data-failed="${t.failed}">
+<div class="kb-profile-who"><h1 class="kb-profile-name">${name}</h1><p class="text-muted-foreground kb-profile-email">${user.email}</p></div></div>
+<form class="grid gap-4 kb-profile-form" data-kb="name" data-ok="${t.nameSaved}" data-failed="${t.failed}">
 ${ui.input({ label: t.name, name: "name", value: user.name, autocomplete: "name", required: true, hint: t.nameHint, attrs: { maxlength: 80 } })}
-<div class="kb-row">${ui.button({ label: t.save, type: "submit", variant: "secondary" })}</div>
+<div class="flex flex-wrap items-center gap-2">${ui.button({ label: t.save, type: "submit", variant: "secondary" })}</div>
 <p class="kb-status" role="status" aria-live="polite" hidden></p>
 </form>
 </section>`;
-    const remove = html`<details class="kb-card kb-door-card kb-profile-delete">
+    const remove = html`<details class="card kb-card-plain kb-door-card kb-profile-delete">
 <summary>${t.deleteTitle}</summary>
-<p class="kb-muted">${t.deleteText}</p>
+<p class="text-muted-foreground">${t.deleteText}</p>
 ${notes.length ? html`<ul class="kb-notes">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
-<form class="kb-form" method="post" action="/profile/delete" data-kb-confirm="${t.deleteQuestion}" data-kb-confirm-danger data-kb-confirm-label="${t.deleteButton}">
+<form class="grid gap-4" method="post" action="/profile/delete" data-kb-confirm="${t.deleteQuestion}" data-kb-confirm-danger data-kb-confirm-label="${t.deleteButton}">
 ${ui.input({ label: t.deleteConfirmLabel, name: "email", type: "email", autocomplete: "off", required: true, hint: t.deleteConfirmHint })}
 ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "trash", block: true })}
 </form>

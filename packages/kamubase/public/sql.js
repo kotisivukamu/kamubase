@@ -347,7 +347,7 @@
   if (!input.value.trim() && read().draft) input.value = read().draft;
 
   const historyMenu = form.querySelector(".kb-sql-history");
-  const panel = historyMenu?.querySelector(".kb-sql-history-panel");
+  const panel = historyMenu?.querySelector('[role="menu"]');
   const ago = new Intl.RelativeTimeFormat(document.documentElement.lang || "en", { numeric: "auto" });
   const when = (at) => {
     const s = (at - Date.now()) / 1000;
@@ -369,7 +369,8 @@
       ...history.map((h) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.className = "kb-menu-item kb-sql-history-item";
+        b.className = "kb-sql-history-item";
+        b.tabIndex = -1;
         b.setAttribute("role", "menuitem");
         const q = document.createElement("span");
         q.className = "kb-sql-history-sql";
@@ -378,15 +379,14 @@
         t.className = "kb-sql-history-at";
         t.textContent = when(h.at);
         b.append(q, t);
-        b.addEventListener("click", () => {
-          historyMenu.open = false;
-          setQuery(h.sql);
-        });
+        // Basecoat's menu closes itself when an item is chosen.
+        b.addEventListener("click", () => setQuery(h.sql));
         return b;
       }),
     );
   };
-  historyMenu?.addEventListener("toggle", () => historyMenu.open && renderHistory());
+  // Basecoat's dropdown menu (basecoat.js) announces an opening menu before it reads its items.
+  document.addEventListener("basecoat:popover", (event) => event.detail?.source === historyMenu && renderHistory());
   renderHistory();
 
   const setQuery = (sql) => {

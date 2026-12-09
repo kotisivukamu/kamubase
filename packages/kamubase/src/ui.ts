@@ -3,7 +3,10 @@ import { endMarker, isRegionName } from "./partial.ts";
 import type { SiteLang } from "./site.ts";
 
 // The design system's server-side helpers: plain functions returning escaped
-// HTML (`Html`) in the classes of /_kamubase/ui.css. `app.ui` is a set bound
+// HTML (`Html`) in Basecoat's markup (shadcn/ui's names: .btn, .card,
+// .field, .dropdown-menu, ...) and kamubase's own kb-* parts, all styled by
+// /_kamubase/ui.css. They are the escaping layer: Basecoat's own macros
+// write their arguments unescaped. `app.ui` is a set bound
 // to the site's language (for the few words the helpers write themselves).
 // Text arguments are escaped; pass `Html` (from `html` or another helper) for
 // markup. See the style guide (`/_kamubase/styleguide`) for each in use.
@@ -154,6 +157,24 @@ const TONE_ICON: Record<Tone, IconName> = {
   success: "check-circle",
   warning: "alert",
   danger: "x-circle",
+};
+
+/** Basecoat's badge variant for each tone. */
+const TONE_VARIANT: Record<Tone, string> = {
+  neutral: "secondary",
+  accent: "accent",
+  success: "success",
+  warning: "warning",
+  danger: "destructive",
+};
+
+/** Basecoat's button variant for each of ours (`danger-outline` is kamubase's own, in Basecoat's style). */
+const BUTTON_VARIANT: Record<ButtonVariant, string | undefined> = {
+  primary: undefined,
+  secondary: "outline",
+  ghost: "ghost",
+  danger: "destructive",
+  "danger-outline": "destructive-outline",
 };
 
 // ---------- Option types ----------
@@ -459,21 +480,19 @@ export function createUi(lang: SiteLang): Ui {
     };
   };
 
+  /** Basecoat's button attributes for a variant and size. */
+  const btnAttrs = (variant: ButtonVariant = "secondary", size: ButtonOptions["size"] = "md", iconOnly = false): Attrs => ({
+    "data-variant": BUTTON_VARIANT[variant],
+    "data-size": iconOnly ? (size === "sm" ? "icon-sm" : size === "lg" ? "icon-lg" : "icon") : size === "md" ? undefined : size,
+  });
+
   const button = (o: ButtonOptions): Html => {
-    const variant = o.variant ?? "secondary";
-    const className = cx(
-      "kb-btn",
-      `kb-btn-${variant}`,
-      o.size && o.size !== "md" && `kb-btn-${o.size}`,
-      o.iconOnly && "kb-btn-icon",
-      o.block && "kb-btn-block",
-      o.class,
-    );
     const inner = o.iconOnly
-      ? html`${o.icon ? icon(o.icon) : ""}<span class="kb-sr-only">${o.label}</span>`
+      ? html`${o.icon ? icon(o.icon) : ""}<span class="sr-only">${o.label}</span>`
       : html`${o.icon ? icon(o.icon) : ""}<span>${o.label}</span>${o.iconEnd ? icon(o.iconEnd) : ""}`;
     const common: Attrs = {
-      class: className,
+      class: cx("btn", o.block && "w-full", o.class),
+      ...btnAttrs(o.variant, o.size, o.iconOnly),
       "aria-busy": o.busy ? "true" : undefined,
       title: o.iconOnly && typeof o.label === "string" ? o.label : undefined,
       ...confirmAttrs(o.confirm),
@@ -488,16 +507,16 @@ export function createUi(lang: SiteLang): Ui {
     return raw(`<button${attrs({ type: o.type ?? "button", disabled: o.disabled, ...common })}>${inner}</button>`);
   };
 
-  /** Label, control, hint and error with the aria wiring between them. */
+  /** Basecoat's field: label, control, error and hint, with the aria wiring between them. */
   const fieldWrap = (o: FieldBase, id: string, control: (described: string | undefined, invalid: boolean) => string): Html => {
     const hintId = o.hint ? `${id}-hint` : undefined;
     const errorId = o.error ? `${id}-error` : undefined;
     const described = [errorId, hintId].filter(Boolean).join(" ") || undefined;
     const optional = o.optional ? html` <span class="kb-optional">(${t.optional})</span>` : "";
-    return html`<div class="${cx("kb-field", o.full && "kb-field-full")}"${raw(o.error ? " data-invalid" : "")}>
-<label class="kb-label" for="${id}">${o.label}${optional}</label>
+    return html`<div class="${cx("field", o.full && "kb-field-full")}"${raw(o.error ? " data-invalid" : "")}>
+<label for="${id}">${o.label}${optional}</label>
 ${raw(control(described, Boolean(o.error)))}
-${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<span>${o.error}</span></p>` : ""}${o.hint ? html`<p class="kb-hint" id="${hintId}">${o.hint}</p>` : ""}
+${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.error}</span></p>` : ""}${o.hint ? html`<p id="${hintId}">${o.hint}</p>` : ""}
 </div>`;
   };
 
@@ -515,7 +534,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
     const id = o.id ?? nextId(`f-${o.name}`);
     return fieldWrap(o, id, (described, invalid) =>
       `<input${attrs({
-        class: cx("kb-input", o.mono && "kb-mono"),
+        class: cx("input", o.mono && "font-mono"),
         type: o.type ?? "text",
         value: o.value === undefined ? undefined : String(o.value),
         placeholder: o.placeholder,
@@ -528,7 +547,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
   const textarea = (o: TextareaOptions): Html => {
     const id = o.id ?? nextId(`f-${o.name}`);
     return fieldWrap(o, id, (described, invalid) =>
-      `<textarea${attrs({ class: "kb-input", rows: o.rows ?? 4, placeholder: o.placeholder, ...controlAttrs(o, id, described, invalid) })}>${render(o.value ?? "")}</textarea>`,
+      `<textarea${attrs({ class: "textarea", rows: o.rows ?? 4, placeholder: o.placeholder, ...controlAttrs(o, id, described, invalid) })}>${render(o.value ?? "")}</textarea>`,
     );
   };
 
@@ -539,8 +558,14 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
       .map((opt) => `<option${attrs({ value: opt.value, selected: opt.value === o.value, disabled: opt.disabled })}>${render(opt.label)}</option>`)
       .join("");
     return fieldWrap(o, id, (described, invalid) =>
-      `<select${attrs({ class: "kb-input", ...controlAttrs(o, id, described, invalid) })}>${options}</select>`,
+      `<select${attrs({ class: "select", ...controlAttrs(o, id, described, invalid) })}>${options}</select>`,
     );
+  };
+
+  /** A checkbox, radio or switch with its label and hint beside it (Basecoat's horizontal field). */
+  const choice = (box: string, id: string, label: Content, hint: Content | undefined, hintId: string | undefined, end: boolean): Html => {
+    const text = html`<section><label for="${id}">${label}</label>${hint ? html`<p id="${hintId}">${hint}</p>` : ""}</section>`;
+    return html`<div class="field" data-orientation="horizontal">${end ? html`${text}${raw(box)}` : html`${raw(box)}${text}`}</div>`;
   };
 
   const checkbox = (o: CheckOptions): Html => {
@@ -548,7 +573,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
     const hintId = o.hint ? `${id}-hint` : undefined;
     const box = `<input${attrs({
       type: "checkbox",
-      class: o.switch ? "kb-switch" : "kb-checkbox",
+      class: "input",
       role: o.switch ? "switch" : undefined,
       id,
       name: o.name,
@@ -558,7 +583,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
       "aria-describedby": hintId,
       ...o.attrs,
     })}>`;
-    return html`<div class="${cx("kb-check", o.switch && "kb-check-switch")}">${raw(box)}<div class="kb-check-text"><label class="kb-label" for="${id}">${o.label}</label>${o.hint ? html`<p class="kb-hint" id="${hintId}">${o.hint}</p>` : ""}</div></div>`;
+    return choice(box, id, o.label, o.hint, hintId, Boolean(o.switch));
   };
 
   const radios = (o: RadioOptions): Html => {
@@ -566,24 +591,22 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
     const items = o.options.map((opt, i) => {
       const id = `${base}-${i}`;
       const hintId = opt.hint ? `${id}-hint` : undefined;
-      const radio = `<input${attrs({ type: "radio", class: "kb-radio", id, name: o.name, value: opt.value, checked: opt.value === o.value, "aria-describedby": hintId })}>`;
-      return html`<div class="kb-check">${raw(radio)}<div class="kb-check-text"><label class="kb-label" for="${id}">${opt.label}</label>${opt.hint ? html`<p class="kb-hint" id="${hintId}">${opt.hint}</p>` : ""}</div></div>`;
+      const radio = `<input${attrs({ type: "radio", class: "input", id, name: o.name, value: opt.value, checked: opt.value === o.value, "aria-describedby": hintId })}>`;
+      return choice(radio, id, opt.label, opt.hint, hintId, false);
     });
-    return html`<fieldset class="kb-fieldset"><legend class="kb-label">${o.legend}</legend>${o.hint ? html`<p class="kb-hint">${o.hint}</p>` : ""}<div class="${cx("kb-choices", o.inline && "kb-choices-inline")}">${items}</div></fieldset>`;
+    return html`<fieldset class="fieldset"><legend>${o.legend}</legend>${o.hint ? html`<p class="text-sm text-muted-foreground">${o.hint}</p>` : ""}<div role="radiogroup" class="${cx(o.inline && "kb-choices-inline")}">${items}</div></fieldset>`;
   };
 
   const card = (o: CardOptions): Html => {
     const head =
-      o.title || o.actions
-        ? html`<div class="kb-card-header"><div class="kb-card-heading">${o.title ? html`<h2 class="kb-card-title">${o.title}</h2>` : ""}${o.description ? html`<p class="kb-card-description">${o.description}</p>` : ""}</div>${o.actions ? html`<div class="kb-card-actions">${o.actions}</div>` : ""}</div>`
+      o.title || o.actions || o.description
+        ? html`<header>${o.title ? html`<h2>${o.title}</h2>` : ""}${o.description ? html`<p>${o.description}</p>` : ""}${o.actions ? html`<div class="card-action">${o.actions}</div>` : ""}</header>`
         : "";
-    const footer = o.footer
-      ? html`<div class="kb-card-footer"><div class="kb-card-footer-text">${o.footer.text ?? ""}</div><div class="kb-card-actions">${o.footer.actions ?? ""}</div></div>`
-      : "";
-    const body = o.body !== undefined ? html`<div class="kb-card-body">${o.body}</div>` : "";
+    const footer = o.footer ? html`<footer class="kb-card-footer"><div>${o.footer.text ?? ""}</div><div>${o.footer.actions ?? ""}</div></footer>` : "";
+    const body = o.body !== undefined ? html`<section>${o.body}</section>` : "";
     const tag = o.form ? "form" : "section";
     return raw(
-      `<${tag}${attrs({ class: cx("kb-card", o.tone === "danger" && "kb-card-danger", o.flush && "kb-card-flush", o.class), ...o.form, ...o.attrs })}>${render([head, body, footer])}</${tag}>`,
+      `<${tag}${attrs({ class: cx("card", o.tone === "danger" && "kb-card-danger", o.flush && "kb-card-flush", o.class), ...o.form, ...o.attrs })}>${render([head, body, footer])}</${tag}>`,
     );
   };
 
@@ -592,10 +615,10 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
     const head = o.columns.map((col) => {
       const cls = cx(col.numeric && "kb-num", col.actions && "kb-actions");
       const sort = col.sort === "asc" ? "ascending" : col.sort === "desc" ? "descending" : col.sort === "none" ? "none" : undefined;
-      let label: Content = col.actions ? html`<span class="kb-sr-only">${col.label || t.actions}</span>` : col.label;
+      let label: Content = col.actions ? html`<span class="sr-only">${col.label || t.actions}</span>` : col.label;
       if (col.sortHref) {
         const arrow: IconName = col.sort === "asc" ? "arrow-up" : col.sort === "desc" ? "arrow-down" : "chevron-up-down";
-        label = html`<a class="kb-sort" href="${col.sortHref}"${raw(attrs(targetAttrs(o.target)))}><span>${col.label}</span>${icon(arrow)}<span class="kb-sr-only"> (${t.sortBy(col.label)})</span></a>`;
+        label = html`<a class="kb-sort" href="${col.sortHref}"${raw(attrs(targetAttrs(o.target)))}><span>${col.label}</span>${icon(arrow)}<span class="sr-only"> (${t.sortBy(col.label)})</span></a>`;
       }
       return raw(`<th${attrs({ scope: "col", class: cls || undefined, "aria-sort": sort })}>${render(label)}</th>`);
     });
@@ -610,22 +633,30 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
       );
       return raw(`<tr${attrs(o.rowAttrs?.(r))}>${render(tds)}</tr>`);
     });
-    const caption = o.caption ? html`<caption class="kb-sr-only">${o.caption}</caption>` : "";
-    return html`<div class="kb-table-wrap"><table class="${cx("kb-table", o.stack !== false && "kb-table-stack")}">${caption}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const caption = o.caption ? html`<caption class="sr-only">${o.caption}</caption>` : "";
+    return html`<div class="kb-table-wrap"><table class="${cx("table kb-table", o.stack !== false && "kb-table-stack")}">${caption}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   };
 
   const badge = (label: Content, tone: Tone = "neutral", options: { dot?: boolean } = {}) =>
-    html`<span class="${cx("kb-badge", `kb-tone-${tone}`, options.dot && "kb-badge-dot")}">${label}</span>`;
+    html`<span class="${cx("badge", options.dot && "kb-badge-dot")}" data-variant="${TONE_VARIANT[tone]}">${label}</span>`;
 
   const alert: Ui["alert"] = (o) => {
     const tone = o.tone ?? "accent";
     const ic = o.icon === false ? "" : icon(o.icon ?? TONE_ICON[tone]);
     const role = o.role ?? (tone === "danger" ? "alert" : "status");
-    return html`<div class="${cx(o.banner ? "kb-banner" : "kb-alert", `kb-tone-${tone}`)}" role="${role}">${ic}<div class="kb-alert-body">${o.title ? html`<p class="kb-alert-title">${o.title}</p>` : ""}${o.text ? html`<p class="kb-alert-text">${o.text}</p>` : ""}</div>${o.actions ? html`<div class="kb-alert-actions">${o.actions}</div>` : ""}</div>`;
+    const variant = tone === "danger" ? "destructive" : tone === "neutral" ? undefined : tone;
+    return raw(
+      `<div${attrs({ class: cx("alert", o.banner && "kb-banner"), "data-variant": variant, role })}>${render([
+        ic,
+        o.title ? html`<strong data-title>${o.title}</strong>` : "",
+        o.text ? html`<section>${o.text}</section>` : "",
+        o.actions ? html`<div class="kb-alert-actions">${o.actions}</div>` : "",
+      ])}</div>`,
+    );
   };
 
   const empty: Ui["empty"] = (o) =>
-    html`<div class="${cx("kb-empty", o.bare && "kb-empty-bare")}"><div class="kb-empty-icon">${icon(o.icon ?? "inbox")}</div><p class="kb-empty-title">${o.title}</p>${o.text ? html`<p class="kb-empty-text">${o.text}</p>` : ""}${o.actions ? html`<div class="kb-empty-actions">${o.actions}</div>` : ""}</div>`;
+    html`<div class="${cx("empty", o.bare && "kb-empty-bare")}"><header><figure>${icon(o.icon ?? "inbox")}</figure><h3>${o.title}</h3>${o.text ? html`<p>${o.text}</p>` : ""}</header>${o.actions ? html`<footer class="flex-row! flex-wrap justify-center">${o.actions}</footer>` : ""}</div>`;
 
   const pagination = (o: PaginationOptions): Html => {
     const pages = Math.max(1, o.pages);
@@ -638,14 +669,16 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
       if (i > 0 && n - shown[i - 1]! > 1) items.push(html`<li class="kb-page-gap" aria-hidden="true">…</li>`);
       items.push(
         n === page
-          ? html`<li><a class="kb-page" href="${o.href(n)}" aria-current="page"${tgt}>${n}</a></li>`
-          : html`<li><a class="kb-page" href="${o.href(n)}"${tgt}>${n}</a></li>`,
+          ? html`<li><a class="btn" data-variant="outline" data-size="icon-sm" href="${o.href(n)}" aria-current="page"${tgt}>${n}</a></li>`
+          : html`<li><a class="btn" data-variant="ghost" data-size="icon-sm" href="${o.href(n)}"${tgt}>${n}</a></li>`,
       );
     });
-    const step = (n: number, label: string, ic: IconName, end: boolean) =>
-      n < 1 || n > pages
-        ? html`<span class="kb-page kb-page-step" aria-disabled="true">${end ? "" : icon(ic)}<span>${label}</span>${end ? icon(ic) : ""}</span>`
-        : html`<a class="kb-page kb-page-step" href="${o.href(n)}" rel="${end ? "next" : "prev"}"${tgt}>${end ? "" : icon(ic)}<span>${label}</span>${end ? icon(ic) : ""}</a>`;
+    const step = (n: number, label: string, ic: IconName, end: boolean) => {
+      const inner = html`${end ? "" : icon(ic)}<span>${label}</span>${end ? icon(ic) : ""}`;
+      return n < 1 || n > pages
+        ? html`<span class="btn kb-page-step" data-variant="ghost" data-size="sm" aria-disabled="true">${inner}</span>`
+        : html`<a class="btn kb-page-step" data-variant="ghost" data-size="sm" href="${o.href(n)}" rel="${end ? "next" : "prev"}"${tgt}>${inner}</a>`;
+    };
     const summary =
       o.total !== undefined && o.perPage
         ? t.showing(o.total === 0 ? 0 : (page - 1) * o.perPage + 1, Math.min(page * o.perPage, o.total), o.total)
@@ -660,67 +693,66 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
     )}</nav>`;
 
   const breadcrumbs = (items: readonly Crumb[]) =>
-    html`<nav class="kb-breadcrumbs" aria-label="${t.breadcrumbs}"><ol>${items.map((c, i) =>
+    html`<nav class="breadcrumb kb-breadcrumbs" aria-label="${t.breadcrumbs}"><ol>${items.map((c, i) => [
+      i > 0 ? html`<li aria-hidden="true">${icon("chevron-right")}</li>` : "",
       i === items.length - 1
         ? html`<li><span aria-current="page">${c.label}</span></li>`
         : html`<li>${c.href ? html`<a href="${c.href}">${c.label}</a>` : c.label}</li>`,
-    )}</ol></nav>`;
+    ])}</ol></nav>`;
 
   const avatar: Ui["avatar"] = (o) => {
-    const cls = cx("kb-avatar", o.size && o.size !== "md" && `kb-avatar-${o.size}`, `kb-avatar-${hue(o.name)}`);
+    const a = attrs({ class: `avatar kb-hue-${hue(o.name)}`, "data-size": o.size && o.size !== "md" ? o.size : undefined });
     return o.src
-      ? html`<span class="${cls}"><img src="${o.src}" alt="" width="40" height="40"></span>`
-      : html`<span class="${cls}" aria-hidden="true">${initials(o.name)}</span>`;
+      ? html`<span${raw(a)}><img src="${o.src}" alt="" width="40" height="40"></span>`
+      : html`<span${raw(a)} aria-hidden="true"><span>${initials(o.name)}</span></span>`;
   };
 
   const menu = (o: MenuOptions): Html => {
-    const variant = o.variant ?? "secondary";
+    const id = nextId("menu");
     const trigger =
       o.trigger ??
       (o.iconOnly
-        ? html`${o.icon ? icon(o.icon) : ""}<span class="kb-sr-only">${o.label}</span>`
+        ? html`${o.icon ? icon(o.icon) : ""}<span class="sr-only">${o.label}</span>`
         : html`${o.icon ? icon(o.icon) : ""}<span>${o.label}</span>${icon("chevron-down", { class: "kb-icon-sm" })}`);
-    const summaryClass = o.trigger
-      ? "kb-menu-trigger"
-      : cx("kb-btn", `kb-btn-${variant}`, o.size === "sm" && "kb-btn-sm", o.iconOnly && "kb-btn-icon");
+    const triggerAttrs: Attrs = o.trigger ? { class: "kb-menu-trigger" } : { class: "btn", ...btnAttrs(o.variant, o.size, o.iconOnly) };
     const items = o.items.map((item) => {
-      if (item === "separator") return html`<div class="kb-menu-sep" role="separator"></div>`;
-      if ("heading" in item) return html`<div class="kb-menu-label">${item.heading}</div>`;
+      if (item === "separator") return html`<hr role="separator">`;
+      if ("heading" in item) return html`<div role="heading" aria-level="2">${item.heading}</div>`;
       const inner = html`${item.icon ? icon(item.icon) : ""}<span>${item.label}</span>`;
-      const cls = cx("kb-menu-item", item.danger && "kb-menu-item-danger");
+      const variant = item.danger ? "destructive" : undefined;
       return item.href !== undefined
-        ? raw(`<a${attrs({ class: cls, href: item.href, role: "menuitem", ...item.attrs })}>${inner}</a>`)
-        : raw(`<button${attrs({ type: "button", class: cls, role: "menuitem", ...item.attrs })}>${inner}</button>`);
+        ? raw(`<a${attrs({ href: item.href, role: "menuitem", tabindex: "-1", "data-variant": variant, ...item.attrs })}>${render(inner)}</a>`)
+        : raw(`<button${attrs({ type: "button", role: "menuitem", tabindex: "-1", "data-variant": variant, ...item.attrs })}>${render(inner)}</button>`);
     });
-    return html`<details class="${cx("kb-menu", o.align === "start" && "kb-menu-start", o.class)}"><summary class="${summaryClass}" aria-haspopup="menu">${trigger}</summary><div class="kb-menu-list" role="menu">${items}</div></details>`;
+    return html`<div class="${cx("dropdown-menu", o.class)}"><button${raw(attrs({ type: "button", id: `${id}-trigger`, "aria-haspopup": "menu", "aria-controls": `${id}-menu`, "aria-expanded": "false", ...triggerAttrs }))}>${trigger}</button><div data-popover aria-hidden="true" data-align="${o.align ?? "end"}"><div role="menu" id="${id}-menu" aria-labelledby="${id}-trigger">${items}</div></div></div>`;
   };
 
   const dialog: Ui["dialog"] = (o) =>
-    html`<dialog class="${cx("kb-dialog", o.size && o.size !== "md" && `kb-dialog-${o.size}`)}" id="${o.id}" aria-labelledby="${o.id}-title"><div class="kb-dialog-body"><div class="kb-dialog-head"><h2 class="kb-dialog-title" id="${o.id}-title">${o.title}</h2><button type="button" class="kb-btn kb-btn-ghost kb-btn-icon kb-btn-sm" data-kb-close title="${t.close}">${icon("x")}<span class="kb-sr-only">${t.close}</span></button></div>${o.body}</div>${o.footer ? html`<div class="kb-dialog-footer">${o.footer}</div>` : ""}</dialog>`;
+    html`<dialog class="${cx("dialog", o.size && o.size !== "md" && `kb-dialog-${o.size}`)}" id="${o.id}" aria-labelledby="${o.id}-title" closedby="any"><div><header><h2 id="${o.id}-title">${o.title}</h2></header><section>${o.body}</section>${o.footer ? html`<footer>${o.footer}</footer>` : ""}<form method="dialog"><button type="submit" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${t.close}" title="${t.close}">${icon("x")}</button></form></div></dialog>`;
 
   const code: Ui["code"] = (text, o = {}) => {
     const copy =
       o.copy === false
         ? ""
-        : html`<button type="button" class="kb-btn kb-btn-ghost kb-btn-sm" data-kb-copy>${icon("copy")}<span>${t.copy}</span></button>`;
+        : html`<button type="button" class="btn" data-variant="ghost" data-size="sm" data-kb-copy>${icon("copy")}<span>${t.copy}</span></button>`;
     const head = o.label || copy ? html`<div class="kb-codeblock-head"><span>${o.label ?? ""}</span>${copy}</div>` : "";
     return html`<div class="kb-codeblock">${head}<pre class="kb-code${o.wrap ? " kb-code-wrap" : ""}"><code>${text}</code></pre></div>`;
   };
 
   const skeleton: Ui["skeleton"] = (kind = "text", count = 1) => {
     if (kind === "row") {
-      const row = html`<div class="kb-skeleton-row"><span class="kb-skeleton kb-skeleton-avatar"></span><span class="kb-skeleton-lines"><span class="kb-skeleton kb-skeleton-title"></span><span class="kb-skeleton kb-skeleton-short"></span></span></div>`;
+      const row = html`<div class="kb-skeleton-row"><span class="skeleton kb-skeleton-avatar"></span><span class="kb-skeleton-lines"><span class="skeleton kb-skeleton-title"></span><span class="skeleton kb-skeleton-short"></span></span></div>`;
       return html`<div class="kb-skeleton-group" aria-busy="true" aria-label="${t.loading}">${Array.from({ length: count }, () => row)}</div>`;
     }
-    const one = html`<span class="kb-skeleton kb-skeleton-${kind}"></span>`;
+    const one = html`<span class="skeleton kb-skeleton-${kind}"></span>`;
     return html`<div class="kb-skeleton-group" aria-busy="true" aria-label="${t.loading}">${Array.from({ length: count }, () => one)}</div>`;
   };
 
-  const spinner = (label = t.loading) => html`<span class="kb-spinner" role="status"><span class="kb-sr-only">${label}</span></span>`;
+  const spinner = (label = t.loading) => html`<span class="kb-spinner" role="status">${icon("loader")}<span class="sr-only">${label}</span></span>`;
 
   const toolbar: Ui["toolbar"] = (o) => {
     const search = o.search
-      ? html`<div class="kb-search">${icon("search")}<label class="kb-sr-only" for="kb-search-${o.search.name}">${o.search.label ?? t.search}</label><input class="kb-input" type="search" id="kb-search-${o.search.name}" name="${o.search.name}" value="${o.search.value ?? ""}" placeholder="${o.search.placeholder ?? t.search}" autocomplete="off"></div>`
+      ? html`<div class="kb-search">${icon("search")}<label class="sr-only" for="kb-search-${o.search.name}">${o.search.label ?? t.search}</label><input class="input" type="search" id="kb-search-${o.search.name}" name="${o.search.name}" value="${o.search.value ?? ""}" placeholder="${o.search.placeholder ?? t.search}" autocomplete="off"></div>`
       : "";
     const hidden = Object.entries(o.hidden ?? {}).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`);
     const form =
@@ -731,7 +763,7 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
   };
 
   const formSection: Ui["formSection"] = (o) =>
-    html`<section class="kb-form-section"><div class="kb-form-section-intro"><h2 class="kb-form-section-title">${o.title}</h2>${o.description ? html`<p class="kb-form-section-description">${o.description}</p>` : ""}</div><div class="kb-card kb-form-section-body"><div class="kb-form-grid">${o.body}</div></div></section>`;
+    html`<section class="kb-form-section"><div class="kb-form-section-intro"><h2 class="kb-form-section-title">${o.title}</h2>${o.description ? html`<p class="kb-form-section-description">${o.description}</p>` : ""}</div><div class="card kb-form-section-body"><div class="kb-form-grid">${o.body}</div></div></section>`;
 
   const saveBar: Ui["saveBar"] = (o) =>
     html`<div class="kb-savebar"${raw(o.form ? attrs({ "data-kb-savebar": o.form }) : "")}><p class="kb-savebar-status" role="status" data-unsaved="${t.unsaved}">${o.text ?? ""}</p><div class="kb-savebar-actions">${o.actions}</div></div>`;
@@ -739,14 +771,14 @@ ${o.error ? html`<p class="kb-field-error" id="${errorId}">${icon("x-circle")}<s
   const stats: Ui["stats"] = (items) =>
     html`<div class="kb-stats">${items.map(
       (s) =>
-        html`<div class="kb-stat"><p class="kb-stat-label">${s.label}</p><p class="kb-stat-value">${s.value}</p>${s.delta ? html`<p class="${cx("kb-stat-delta", s.tone && `kb-tone-${s.tone}`)}">${s.delta}</p>` : ""}</div>`,
+        html`<div class="kb-stat"><p class="kb-stat-label">${s.label}</p><p class="kb-stat-value">${s.value}</p>${s.delta ? raw(`<p${attrs({ class: "kb-stat-delta", "data-tone": s.tone })}>${render(s.delta)}</p>`) : ""}</div>`,
     )}</div>`;
 
   const dl: Ui["dl"] = (items, o = {}) => html`<dl class="kb-dl${o.stacked ? " kb-dl-stacked" : ""}">${items.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
 
   const result: Ui["result"] = (o) => {
     const tone = o.tone ?? "success";
-    return html`<div class="${cx("kb-result", `kb-tone-${tone}`)}"><div class="kb-result-icon">${icon(o.icon ?? TONE_ICON[tone])}</div><h1 class="kb-result-title">${o.title}</h1>${o.text ? html`<p class="kb-result-text">${o.text}</p>` : ""}${o.actions ? html`<div class="kb-result-actions">${o.actions}</div>` : ""}</div>`;
+    return html`<div class="kb-result" data-tone="${tone}"><div class="kb-result-icon">${icon(o.icon ?? TONE_ICON[tone])}</div><h1 class="kb-result-title">${o.title}</h1>${o.text ? html`<p class="kb-result-text">${o.text}</p>` : ""}${o.actions ? html`<div class="kb-result-actions">${o.actions}</div>` : ""}</div>`;
   };
 
   const progress: Ui["progress"] = (o) => {

@@ -434,17 +434,17 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
       const error = errorKey !== undefined ? ui.alert({ tone: "danger", text: errorKey === "expired" ? t.twoFactor.expired : t.linkInvalid, role: "alert" }) : "";
       const attrs = raw(`data-auth="/_/auth" data-home="/_/" data-next="${html`${next}`}" data-two-factor="/_/two-factor"`);
       const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${t.doorTitle}</h1></header>
-<section class="kb-card kb-signin" aria-labelledby="kb-signin">
+<section class="card kb-card-plain kb-signin" aria-labelledby="kb-signin">
 <h2 class="kb-card-title" id="kb-signin">${t.signIn}</h2>
 ${error}
-<form class="kb-form" data-kb="link" ${attrs} ${messages(t, t.linkSent)}>
+<form class="grid gap-4" data-kb="link" ${attrs} ${messages(t, t.linkSent)}>
 ${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: t.linkHelp })}
 ${ui.button({ label: t.sendLink, type: "submit", variant: "primary", block: true })}
 ${statusLine}
 </form>
 <details class="kb-details">
 <summary>${t.withPassword}</summary>
-<form class="kb-form" data-kb="password" ${attrs} ${messages(t, "")}>
+<form class="grid gap-4" data-kb="password" ${attrs} ${messages(t, "")}>
 ${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "username", required: true })}
 ${ui.input({ label: t.password, name: "password", type: "password", autocomplete: "current-password", required: true })}
 ${ui.button({ label: t.signIn, type: "submit", variant: "secondary", block: true })}
@@ -452,7 +452,7 @@ ${statusLine}
 </form>
 </details>
 </section>
-<p class="kb-muted kb-door-other"><a href="/">${t.doorOther}</a></p>`;
+<p class="text-muted-foreground kb-door-other"><a href="/">${t.doorOther}</a></p>`;
       return d.renderPage(c, { layout: "focus", title: `${t.doorTitle} · ${site.name}`, main, scripts: ["/_kamubase/front.js"], noindex: true });
     }
     const o = await overview();
@@ -471,7 +471,7 @@ ${statusLine}
           description: t.setupProgress(steps.length - todo.length, steps.length),
           body: html`<ol class="kb-steps">${steps.map(
             (x) =>
-              html`<li class="${x.done ? "kb-step kb-step-done" : "kb-step"}"><span class="kb-step-mark" aria-hidden="true">${x.done ? ui.icon("check") : ""}</span><div class="kb-step-body"><p class="kb-step-label">${x.label}<span class="kb-sr-only"> (${x.done ? t.stepDone : t.stepTodo})</span></p>${x.text && !x.done ? html`<p class="kb-step-text">${x.text}</p>` : ""}</div></li>`,
+              html`<li class="${x.done ? "kb-step kb-step-done" : "kb-step"}"><span class="kb-step-mark" aria-hidden="true">${x.done ? ui.icon("check") : ""}</span><div class="kb-step-body"><p class="kb-step-label">${x.label}<span class="sr-only"> (${x.done ? t.stepDone : t.stepTodo})</span></p>${x.text && !x.done ? html`<p class="kb-step-text">${x.text}</p>` : ""}</div></li>`,
           )}</ol>`,
         })
       : "";
@@ -518,24 +518,24 @@ ${statusLine}
     const error = c.req.query("error") === "code" ? ui.alert({ tone: "danger", text: tf.wrongCode, role: "alert" }) : "";
     const hidden = (method: string) => html`<input type="hidden" name="next" value="${next}"><input type="hidden" name="method" value="${method}">`;
     const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${tf.stepTitle}</h1></header>
-<section class="kb-card kb-signin" aria-labelledby="kb-signin">
+<section class="card kb-card-plain kb-signin" aria-labelledby="kb-signin">
 <h2 class="kb-card-title" id="kb-signin">${tf.stepText}</h2>
 ${error}
-<form class="kb-form" method="post" action="/_/two-factor">
+<form class="grid gap-4" method="post" action="/_/two-factor">
 ${hidden("totp")}
 ${ui.input({ label: tf.code, name: "code", autocomplete: "one-time-code", required: true, mono: true, attrs: { inputmode: "numeric", maxlength: 12, autofocus: true } })}
 ${ui.button({ label: tf.stepContinue, type: "submit", variant: "primary", block: true })}
 </form>
 <details class="kb-details">
 <summary>${tf.useBackup}</summary>
-<form class="kb-form" method="post" action="/_/two-factor">
+<form class="grid gap-4" method="post" action="/_/two-factor">
 ${hidden("backup")}
 ${ui.input({ label: tf.backupCode, name: "code", autocomplete: "off", required: true, mono: true, hint: tf.backupHint, attrs: { maxlength: 32, spellcheck: "false", autocapitalize: "off" } })}
 ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", block: true })}
 </form>
 </details>
 </section>
-<p class="kb-muted kb-door-other">${tf.stepOther}</p>
+<p class="text-muted-foreground kb-door-other">${tf.stepOther}</p>
 <p class="kb-door-other">${ui.button({ label: tf.signOut, variant: "ghost", size: "sm", icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/_/auth", "data-kb-home": "/_/" } })}</p>`;
     return d.renderPage(c, { layout: "focus", title: `${tf.stepTitle} · ${site.name}`, main, noindex: true });
   });
@@ -578,7 +578,7 @@ ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", bloc
       title: t.password,
       description: t.account.passwordHelp,
       form: { method: "post", action: "/_/account/password" },
-      body: html`<div class="kb-form"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${
+      body: html`<div class="grid gap-4"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${
         hasPassword ? ui.input({ label: t.account.current, name: "current", type: "password", autocomplete: "current-password", required: true }) : ""
       }${ui.input({ label: t.account.newPassword, name: "password", type: "password", autocomplete: "new-password", required: true, disabled: !hasPassword && !ok, attrs: { minlength: SUPERADMIN_MIN_PASSWORD } })}</div>`,
       footer: { actions: ui.button({ label: hasPassword ? t.account.change : t.account.set, type: "submit", variant: "primary", size: "sm", disabled: !hasPassword && !ok }) },
@@ -593,7 +593,7 @@ ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", bloc
     const state = await pool.twoFactor.state(s.id);
     // Every change to two-step sign-in needs a fresh sign-in; with a password the plugin asks for it as well.
     const passwordField = (id: string) =>
-      hasPassword ? html`<div class="kb-form"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${ui.input({ label: tf.password, name: "password", id, type: "password", autocomplete: "current-password", required: true, hint: tf.passwordHint, disabled: !ok })}</div>` : "";
+      hasPassword ? html`<div class="grid gap-4"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${ui.input({ label: tf.password, name: "password", id, type: "password", autocomplete: "current-password", required: true, hint: tf.passwordHint, disabled: !ok })}</div>` : "";
     const twoFactor = state.enabled
       ? html`${ui.card({
           title: html`${tf.title} ${ui.badge(tf.on, "success")}`,
@@ -775,10 +775,10 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       caption: t.nav.data,
       columns: [{ label: t.data.table, primary: true }, { label: t.data.rows, numeric: true }, { label: t.data.columns, numeric: true }, { label: t.data.definedIn }],
       rows: list.map((x) => [
-        html`<a class="kb-mono" href="/_/data/${encodeURIComponent(x.name)}">${x.name}</a>${x.editable ? "" : html` ${ui.badge(t.data.readOnly, "neutral")}`}`,
+        html`<a class="font-mono" href="/_/data/${encodeURIComponent(x.name)}">${x.name}</a>${x.editable ? "" : html` ${ui.badge(t.data.readOnly, "neutral")}`}`,
         String(rowCount(x.name)),
         String(x.columns.length),
-        html`<span class="kb-mono kb-muted">${definedIn(x.name) || "—"}</span>`,
+        html`<span class="font-mono text-muted-foreground">${definedIn(x.name) || "—"}</span>`,
       ]),
       empty: ui.empty({ title: t.data.noTables, text: t.data.noTablesText, bare: true }),
     });
@@ -820,20 +820,20 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         caption: t.data.columns,
         columns: [{ label: t.data.column, primary: true }, { label: t.data.type }, { label: t.data.flags }, { label: t.data.default }, { label: t.data.definedIn }],
         rows: cols.map((col) => [
-          html`<span class="kb-mono">${col.name}</span>`,
-          html`<span class="kb-mono">${col.type || "ANY"}</span>`,
+          html`<span class="font-mono">${col.name}</span>`,
+          html`<span class="font-mono">${col.type || "ANY"}</span>`,
           html`${col.pk ? ui.badge(t.data.pk, "accent") : ""} ${col.nn ? ui.badge("NOT NULL", "neutral") : ""}`,
-          html`<span class="kb-mono">${col.def ?? ""}</span>`,
-          html`<span class="kb-mono kb-muted">${definedIn(name, col.name) || "—"}</span>`,
+          html`<span class="font-mono">${col.def ?? ""}</span>`,
+          html`<span class="font-mono text-muted-foreground">${definedIn(name, col.name) || "—"}</span>`,
         ]),
       });
       const fkList = fks(name);
       const other = ui.card({
         title: t.data.keysTitle,
         body: ui.dl([
-          [t.data.indexes, indexes.length ? html`${indexes.map((i) => html`<span class="kb-mono">${i.name}</span>${i.u ? ` (${t.data.unique})` : ""} `)}` : "—"],
-          [t.data.foreignKeys, fkList.length ? html`${fkList.map((f) => html`<span class="kb-mono">${f.col} → <a href="/_/data/${encodeURIComponent(f.ref)}">${f.ref}</a>(${f.refcol ?? "rowid"})</span> `)}` : "—"],
-          [t.data.definedIn, html`<span class="kb-mono">${definedIn(name) || "—"}</span>`],
+          [t.data.indexes, indexes.length ? html`${indexes.map((i) => html`<span class="font-mono">${i.name}</span>${i.u ? ` (${t.data.unique})` : ""} `)}` : "—"],
+          [t.data.foreignKeys, fkList.length ? html`${fkList.map((f) => html`<span class="font-mono">${f.col} → <a href="/_/data/${encodeURIComponent(f.ref)}">${f.ref}</a>(${f.refcol ?? "rowid"})</span> `)}` : "—"],
+          [t.data.definedIn, html`<span class="font-mono">${definedIn(name) || "—"}</span>`],
         ]),
       });
       return page(c, s, {
@@ -904,7 +904,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         ...shownCols.map((col) => {
           const v = r[col.name];
           const fk = fkOf.get(col.name);
-          const text = html`<span class="${v === null ? "kb-mono kb-muted" : "kb-mono"}">${shown(v)}</span>`;
+          const text = html`<span class="${v === null ? "font-mono text-muted-foreground" : "font-mono"}">${shown(v)}</span>`;
           return fk && v !== null && v !== undefined
             ? html`<a href="/_/data/${encodeURIComponent(fk.ref)}?col=${encodeURIComponent(fk.refcol ?? "rowid")}&amp;val=${encodeURIComponent(String(v))}">${text}</a>`
             : text;
@@ -923,11 +923,11 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       filterCol && filterVal !== undefined
         ? ui.alert({ tone: "neutral", icon: "filter", text: `${filterCol} = ${filterVal}`, actions: ui.button({ label: t.data.clearFilter, size: "sm", href: base, target: "rows" }) })
         : "";
-    const more = table.columns.length > shownCols.length ? html`<p class="kb-hint">${t.data.moreColumns(table.columns.length - shownCols.length)}</p>` : "";
+    const more = table.columns.length > shownCols.length ? html`<p class="text-sm text-muted-foreground">${t.data.moreColumns(table.columns.length - shownCols.length)}</p>` : "";
     return page(c, s, {
       title: name,
       breadcrumbs: tableCrumbs(name),
-      description: html`${t.data.rowCount(total)}${definedIn(name) ? html` · ${t.data.definedIn}: <span class="kb-mono">${definedIn(name)}</span>` : ""}`,
+      description: html`${t.data.rowCount(total)}${definedIn(name) ? html` · ${t.data.definedIn}: <span class="font-mono">${definedIn(name)}</span>` : ""}`,
       actions,
       width: "full",
       // Search, sort and pages swap the rows in place (region "rows"); plain links and a GET form without JavaScript.
@@ -940,7 +940,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const fields = table.columns.map((col) => {
       const v = values ? values[col.name] : undefined;
       const blob = v instanceof Uint8Array;
-      const hint = html`<span class="kb-mono">${col.type || "ANY"}</span>${col.primaryKey ? ` · ${t.data.pk}` : ""}${col.notNull ? " · NOT NULL" : ""}${values === null && types.get(col.name) ? ` · ${t.data.default}: ${types.get(col.name)}` : ""}${values !== null && v === null ? ` · NULL` : ""}`;
+      const hint = html`<span class="font-mono">${col.type || "ANY"}</span>${col.primaryKey ? ` · ${t.data.pk}` : ""}${col.notNull ? " · NOT NULL" : ""}${values === null && types.get(col.name) ? ` · ${t.data.default}: ${types.get(col.name)}` : ""}${values !== null && v === null ? ` · NULL` : ""}`;
       const value = v === null || v === undefined ? "" : blob ? "" : String(v);
       const long = typeof v === "string" && (v.length > 80 || v.includes("\n"));
       return long
@@ -1095,7 +1095,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const def = d.roles?.definitions().find((r) => r.name === name);
     return def ? roleText(def.label, site.lang) || name : name;
   };
-  const roleBadges = (names: string[]) => (names.length ? html`${names.map((r) => html`${ui.badge(roleLabel(r), "accent")} `)}` : html`<span class="kb-muted">—</span>`);
+  const roleBadges = (names: string[]) => (names.length ? html`${names.map((r) => html`${ui.badge(roleLabel(r), "accent")} `)}` : html`<span class="text-muted-foreground">—</span>`);
   interface UserRow {
     id: string;
     name: string;
@@ -1169,7 +1169,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
             rows: invites.map((i) => [
               i.email,
               ui.badge(roleLabel(i.role), "accent"),
-              html`${i.invitedBy} <span class="kb-muted">${when(i.invitedAt)}</span>`,
+              html`${i.invitedBy} <span class="text-muted-foreground">${when(i.invitedAt)}</span>`,
               i.expired ? ui.badge(t.users.expired, "danger") : ui.badge(t.users.waiting, "warning"),
               ui.form({
                 action: "/_/users/invites/cancel",
@@ -1258,7 +1258,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       body: ui.dl([
         [t.email, u.email],
         [t.users.name, u.name],
-        [t.users.verified, u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : html`${ui.badge(t.users.no, "warning")} <span class="kb-hint">${t.users.unverifiedText}</span>`],
+        [t.users.verified, u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : html`${ui.badge(t.users.no, "warning")} <span class="text-sm text-muted-foreground">${t.users.unverifiedText}</span>`],
         [t.users.created, when(u.createdAt)],
         [t.users.lastSignIn, when(u.last) || "—"],
         [t.users.password, hasPassword ? t.users.yes : t.users.no],
@@ -1358,19 +1358,19 @@ ${list.length
 <button type="button" class="kb-sql-peek" data-kb-sql-run="SELECT * FROM ${sqlQuote(x.name)} LIMIT 100">${t.sql.showRows}</button>
 <ul class="kb-sql-cols">${x.columns.map((col) => html`<li><button type="button" data-kb-sql-insert="${sqlQuote(col.name)}" title="${col.name}"><span class="kb-sql-cname${col.primaryKey ? " kb-sql-pk" : ""}">${col.name}</span><span class="kb-sql-ctype">${(col.type || "any").toLowerCase()}</span></button></li>`)}</ul>
 </details></li>`)}</ul>`
-  : html`<p class="kb-muted">${t.sql.noTables}</p>`}
+  : html`<p class="text-muted-foreground">${t.sql.noTables}</p>`}
 </aside>`;
     const editor = html`<form method="post" action="/_/sql" class="kb-sql-form" id="kb-sql-form">
-<label class="kb-label" for="kb-sql-input">${t.sql.query}</label>
+<label class="label" for="kb-sql-input">${t.sql.query}</label>
 <div class="kb-sql-box" data-kb-sql-schema="${schema}">
 <div class="kb-sql-gutter" aria-hidden="true"></div>
-<div class="kb-sql-code"><pre class="kb-sql-hl" aria-hidden="true"><code></code></pre><textarea id="kb-sql-input" class="kb-sql-input kb-mono" name="sql" rows="8" maxlength="10000" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" required>${sql}</textarea></div>
+<div class="kb-sql-code"><pre class="kb-sql-hl" aria-hidden="true"><code></code></pre><textarea id="kb-sql-input" class="kb-sql-input font-mono" name="sql" rows="8" maxlength="10000" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" required>${sql}</textarea></div>
 <ul class="kb-sql-complete" role="listbox" hidden></ul>
 </div>
 <div class="kb-sql-bar">
 ${ui.button({ label: t.sql.run, type: "submit", variant: "primary", icon: "code", attrs: { "data-kb-target": "sql-result", "data-kb-sql-submit": "" } })}<kbd class="kb-sql-kbd">${t.sql.shortcut}</kbd>
 <span class="kb-sql-spacer"></span>
-<details class="kb-menu kb-sql-history"><summary class="kb-btn kb-btn-ghost kb-btn-sm">${t.sql.history}</summary><div class="kb-menu-list kb-sql-history-panel" role="menu" data-empty="${t.sql.historyEmpty}"></div></details>
+<div class="dropdown-menu kb-sql-history"><button type="button" class="btn" data-variant="ghost" data-size="sm" id="kb-sql-history-trigger" aria-haspopup="menu" aria-controls="kb-sql-history-menu" aria-expanded="false">${t.sql.history}</button><div data-popover aria-hidden="true" data-align="end" class="kb-sql-history-panel"><div role="menu" id="kb-sql-history-menu" aria-labelledby="kb-sql-history-trigger" data-empty="${t.sql.historyEmpty}"></div></div></div>
 ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", icon: "download", attrs: { formaction: "/_/sql/csv" } })}
 </div>
 </form>`;
@@ -1450,7 +1450,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       rows: rows.map((a) => [
         time(a.at),
         html`${actorPool(a.pool, a.actor)} ${a.pool === "users" && a.actor !== "self" ? ui.badge(t.audit.roleHolder, "neutral") : ""}`,
-        html`${d.auditLabels[a.action] ?? t.actions[a.action] ?? a.action}${a.target ? html` <strong>${a.target}</strong>` : ""}${a.detail ? html` <span class="kb-muted">${detailText(a.detail)}</span>` : ""}${a.via ? html` ${ui.badge(a.via, "accent")}` : ""}`,
+        html`${d.auditLabels[a.action] ?? t.actions[a.action] ?? a.action}${a.target ? html` <strong>${a.target}</strong>` : ""}${a.detail ? html` <span class="text-muted-foreground">${detailText(a.detail)}</span>` : ""}${a.via ? html` ${ui.badge(a.via, "accent")}` : ""}`,
       ]),
       empty: ui.empty({ title: t.audit.empty, bare: true }),
     });
@@ -1528,7 +1528,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
         ...u.series.map((label) => String(x.series[label] ?? 0)),
       ]),
     });
-    return page(c, s, { title: t.nav.usage, description: t.usage.description, width: "full", main: html`${stats}${ui.card({ flush: true, body: table })}<p class="kb-hint">${t.usage.retention}</p>` });
+    return page(c, s, { title: t.nav.usage, description: t.usage.description, width: "full", main: html`${stats}${ui.card({ flush: true, body: table })}<p class="text-sm text-muted-foreground">${t.usage.retention}</p>` });
   });
 
   // ---------- Logs ----------
@@ -1539,10 +1539,10 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       columns: [{ label: t.audit.when }, { label: t.logs.request, primary: true }, { label: t.logs.status, numeric: true }, { label: t.logs.ms, numeric: true }, { label: t.logs.error }],
       rows: rows.map((r) => [
         time(r.at),
-        html`<span class="kb-mono">${r.method} ${r.path}</span>`,
+        html`<span class="font-mono">${r.method} ${r.path}</span>`,
         ui.badge(String(r.status), r.status >= 500 ? "danger" : r.status >= 400 ? "warning" : "neutral"),
         String(r.ms),
-        r.error ? html`<span class="kb-mono">${r.error}</span>` : "",
+        r.error ? html`<span class="font-mono">${r.error}</span>` : "",
       ]),
       empty: ui.empty({ icon: "check-circle", title: t.logs.empty, bare: true }),
     });
@@ -1577,7 +1577,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
           caption: t.nav.files,
           columns: [{ label: t.files.key, primary: true }, { label: t.files.size, numeric: true }, { label: t.files.modified }, { label: "", actions: true }],
           rows: list.map((f) => [
-            html`<span class="kb-mono">${f.key}</span>`,
+            html`<span class="font-mono">${f.key}</span>`,
             bytes(f.size),
             time(f.modified),
             html`<form method="post" action="/_/files/delete"><input type="hidden" name="key" value="${f.key}">${ui.button({ label: t.files.delete, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, confirm: { text: t.files.confirmDelete(f.key), confirmLabel: t.files.delete, danger: true } })}</form>`,
@@ -1612,7 +1612,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       caption: t.nav.cron,
       columns: [{ label: t.cron.job, primary: true }, { label: t.cron.schedule }, { label: t.cron.next }, { label: t.cron.last }, { label: "", actions: true }],
       rows: jobs.map((j) => [
-        html`<a href="/_/cron/${j.name}">${cronTitle(j.title, j.name)}</a> <span class="kb-mono">${j.name}</span>`,
+        html`<a href="/_/cron/${j.name}">${cronTitle(j.title, j.name)}</a> <span class="font-mono">${j.name}</span>`,
         describeSchedule(j.schedule, site.lang),
         j.nextDue === null ? "" : time(new Date(j.nextDue).toISOString()),
         j.running
@@ -1640,10 +1640,10 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       caption: t.cron.history,
       columns: [{ label: t.cron.started, primary: true }, { label: t.cron.result }, { label: t.cron.duration, numeric: true }, { label: t.cron.error }],
       rows: runs.map((r) => [
-        html`${time(r.startedAt)} <span class="kb-muted">${t.cron.trigger[r.trigger] ?? r.trigger}</span>`,
+        html`${time(r.startedAt)} <span class="text-muted-foreground">${t.cron.trigger[r.trigger] ?? r.trigger}</span>`,
         ui.badge(t.cron.status[r.status] ?? r.status, cronTone(r.status)),
         seconds(r.durationMs),
-        r.error ? html`<span class="kb-mono">${r.error}</span>` : "",
+        r.error ? html`<span class="font-mono">${r.error}</span>` : "",
       ]),
       empty: ui.empty({ icon: "clock", title: t.cron.historyEmpty, bare: true }),
     });
@@ -1692,7 +1692,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       // A POST (so only this instance's own page can ask for one); the answer is an attachment, so the page stays.
       form: { method: "post", action: "/_/backup/snapshot" },
       footer: {
-        text: html`<span class="kb-mono">app.db</span> · ${bytes(fileSize(join(d.config.dataDir, "app.db")))}`,
+        text: html`<span class="font-mono">app.db</span> · ${bytes(fileSize(join(d.config.dataDir, "app.db")))}`,
         actions: ui.button({ label: t.backup.download, icon: "download", size: "sm", variant: "primary", type: "submit", disabled: !ok }),
       },
     });
@@ -1700,7 +1700,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       ui.card({
         title: e.label,
         description: e.description,
-        footer: { text: html`<span class="kb-mono">${e.id}.csv</span>`, actions: ui.button({ label: t.backup.csv, icon: "download", size: "sm", href: `/_/export/${e.id}.csv`, attrs: { download: true } }) },
+        footer: { text: html`<span class="font-mono">${e.id}.csv</span>`, actions: ui.button({ label: t.backup.csv, icon: "download", size: "sm", href: `/_/export/${e.id}.csv`, attrs: { download: true } }) },
       }),
     );
     return page(c, s, {
@@ -1827,7 +1827,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       body: ui.table({
         caption: t.settings.site,
         columns: [{ label: t.settings.name, primary: true }, { label: t.settings.value }, { label: t.settings.source }],
-        rows: d.settings().map((x) => [html`<span class="kb-mono">${x.name}</span>`, x.value || html`<span class="kb-muted">—</span>`, html`<span class="kb-mono kb-muted">${x.source}</span>`]),
+        rows: d.settings().map((x) => [html`<span class="font-mono">${x.name}</span>`, x.value || html`<span class="text-muted-foreground">—</span>`, html`<span class="font-mono text-muted-foreground">${x.source}</span>`]),
       }),
     });
     const secrets = d.secretNames();
@@ -1838,7 +1838,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       body: ui.table({
         caption: t.settings.secrets,
         columns: [{ label: t.settings.name, primary: true }, { label: t.settings.envVariable }],
-        rows: secrets.map((name) => [html`<span class="kb-mono">${name}</span>`, html`<span class="kb-mono kb-muted">${secretEnvName(name)}</span>`]),
+        rows: secrets.map((name) => [html`<span class="font-mono">${name}</span>`, html`<span class="font-mono text-muted-foreground">${secretEnvName(name)}</span>`]),
         empty: ui.empty({ title: t.settings.noSecrets, bare: true }),
       }),
     });
@@ -1858,7 +1858,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
         withTwoFactor.has(m.email) ? ui.badge(tf.on, "success") : ui.badge(tf.off, "neutral"),
         html`<span class="kb-row-actions">${resetButton(m.email)}${
           m.source === "env"
-            ? html`<span class="kb-muted">${t.settings.platform}</span>`
+            ? html`<span class="text-muted-foreground">${t.settings.platform}</span>`
             : html`<form method="post" action="/_/settings/superadmins/remove"><input type="hidden" name="email" value="${m.email}">${ui.button({ label: t.settings.remove, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, disabled: !ok, confirm: { text: t.settings.confirmRemove(m.email), confirmLabel: t.settings.remove, danger: true } })}</form>`
         }</span>`,
       ]),
@@ -1880,7 +1880,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       body: ui.table({
         caption: t.settings.migrations,
         columns: [{ label: t.settings.file, primary: true }, { label: t.settings.applied }],
-        rows: listMigrations(db).map((m) => [html`<span class="kb-mono">${m.name}</span>`, when(m.applied_at)]),
+        rows: listMigrations(db).map((m) => [html`<span class="font-mono">${m.name}</span>`, when(m.applied_at)]),
         empty: ui.empty({ title: "—", bare: true }),
       }),
     });
@@ -1895,9 +1895,9 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
             caption: ms.title,
             columns: [{ label: ms.secret, primary: true }, { label: ms.server }, { label: ms.user }, { label: ms.state }, { label: "", actions: true }],
             rows: servers.map((r) => [
-              html`<span class="kb-mono">${r.secret}</span>`,
-              html`<span class="kb-mono">${r.host}:${String(r.port)}</span>`,
-              html`<span class="kb-mono">${r.username}</span>`,
+              html`<span class="font-mono">${r.secret}</span>`,
+              html`<span class="font-mono">${r.host}:${String(r.port)}</span>`,
+              html`<span class="font-mono">${r.username}</span>`,
               r.state === "confirmed" ? ui.badge(ms.confirmed(r.by), "success") : ui.badge(ms.waiting, "warning"),
               r.state === "requested"
                 ? html`<form method="post" action="/_/settings/mail-server/confirm"><input type="hidden" name="secret" value="${r.secret}"><input type="hidden" name="host" value="${r.host}"><input type="hidden" name="port" value="${String(r.port)}"><input type="hidden" name="username" value="${r.username}">${ui.button({ label: ms.confirm, type: "submit", size: "sm", disabled: !ok, confirm: { text: ms.confirmQuestion(r.secret, `${r.host}:${r.port}`, r.username), confirmLabel: ms.confirm } })}</form>`

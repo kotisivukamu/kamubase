@@ -171,7 +171,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await mp.goto(linkFor("moderaattori@example.fi", "/auth/magic-link/verify"));
   await mp.waitForURL(`${base}/admin`);
   await mp.getByText("Kirjautuneena moderaattori@example.fi").waitFor();
-  await mp.locator(".kb-account .kb-badge", { hasText: "Moderaattori" }).waitFor();
+  await mp.locator(".kb-account .badge", { hasText: "Moderaattori" }).waitFor();
   assert.equal(await mp.getByRole("link", { name: "Moderointi" }).count(), 2);
   await mp.getByText("Aloita näistä").waitFor();
   await shoot(mp, "moderator-home");
@@ -263,9 +263,9 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByText("Tallennettu.").waitFor();
   await shoot(page, "cp-data-row");
   await page.getByRole("button", { name: "Poista rivi" }).click();
-  await page.getByRole("dialog").getByText("Poistetaanko taulun comments rivi 1 pysyvästi?").waitFor();
+  await page.getByRole("alertdialog").getByText("Poistetaanko taulun comments rivi 1 pysyvästi?").waitFor();
   await shoot(page, "cp-data-row-confirm");
-  await page.getByRole("dialog").getByRole("button", { name: "Peruuta" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Peruuta" }).click();
 
   // ---------- SQL: a read, a refused write ----------
   await page.locator(".kb-sidebar").getByRole("link", { name: "SQL" }).click();
@@ -284,7 +284,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByText(/1 riviä, \d+ ms/).waitFor();
   await page.getByLabel("Kysely").fill("SELECT actor FROM _kamubase_audit");
   await page.getByRole("button", { name: "Suorita" }).click();
-  await page.getByText("access to _kamubase_audit.actor is prohibited").waitFor();
+  await page.getByRole("alert").filter({ hasText: "access to _kamubase_audit.actor is prohibited" }).waitFor();
   await shoot(page, "cp-sql-refused");
 
   // ---------- Audit, usage, logs, files, backups, settings, account ----------
@@ -310,14 +310,14 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByRole("link", { name: "Siivous" }).click();
   await page.waitForURL(`${base}/_/cron/tidy`);
   await page.getByRole("button", { name: "Aja nyt" }).click();
-  await page.getByRole("dialog").getByText("Ajetaanko tidy nyt?", { exact: false }).waitFor();
-  await page.getByRole("dialog").getByRole("button", { name: "Aja nyt" }).click();
+  await page.getByRole("alertdialog").getByText("Ajetaanko tidy nyt?", { exact: false }).waitFor();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Aja nyt" }).click();
   await page.waitForURL(`${base}/_/cron/tidy?done=cronStarted`);
   await page.getByText("Työ on käynnissä.", { exact: false }).waitFor();
   await page.reload();
   await page.locator(".kb-table").getByText("Valmis").waitFor();
   await shoot(page, "cp-cron-job");
-  await page.locator(".kb-user-menu summary").click();
+  await page.locator(".kb-user-menu > button").click();
   await page.getByRole("menuitem", { name: "Pääkäyttäjätunnuksesi" }).click();
   await page.waitForURL(`${base}/_/account`);
   await page.getByLabel("Uusi salasana").fill("omistajan salasana");
@@ -329,7 +329,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   assert.ok((described as { tables: { name: string }[] }).tables.some((t) => t.name === "comments"));
 
   // ---------- Signed out, back with the password ----------
-  await page.locator(".kb-user-menu summary").click();
+  await page.locator(".kb-user-menu > button").click();
   await shoot(page, "cp-user-menu");
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
@@ -415,7 +415,7 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await page.getByText("Varakoodeja jäljellä: 10.").waitFor();
 
   // Signed out; back by link: the step page before anything else.
-  await page.locator(".kb-user-menu summary").click();
+  await page.locator(".kb-user-menu > button").click();
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
@@ -433,7 +433,7 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
 
   // Signed out; back with the password: the same step, here with a backup code.
-  await page.locator(".kb-user-menu summary").click();
+  await page.locator(".kb-user-menu > button").click();
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
   await page.getByText("Kirjaudu salasanalla").click();
@@ -453,7 +453,7 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await shoot(page, "cp-account-two-factor-on");
   await page.locator("form[action='/_/account/two-factor/disable']").getByLabel("Salasanasi").fill("omistajan salasana");
   await page.locator("form[action='/_/account/two-factor/disable']").getByRole("button", { name: "Poista käytöstä" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Poista käytöstä" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Poista käytöstä" }).click();
   await page.getByText("Kaksivaiheinen kirjautuminen on poistettu käytöstä.").waitFor();
   await context.close();
   assert.deepEqual(problems, []);
@@ -565,7 +565,7 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     // The row fits the card: nothing to scroll sideways, the remove button inside the card.
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 860 });
-      const card = (await page.locator(".kb-card", { hasText: "Agentit, joille" }).boundingBox())!;
+      const card = (await page.locator(".card", { hasText: "Agentit, joille" }).boundingBox())!;
       const button = (await row.getByRole("button", { name: "Poista pääsy" }).boundingBox())!;
       assert.ok(button.x >= card.x && button.x + button.width <= card.x + card.width, `remove button inside the card at ${width}px`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width}px`);
@@ -581,7 +581,7 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command);
     await shoot(page, "agent-account");
     await page.getByRole("button", { name: "Poista pääsy" }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: "Poista pääsy" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Poista pääsy" }).click();
     await page.getByText("Agentin pääsy on poistettu.").waitFor();
     assert.equal((await mcp("tools/list")).status, 401);
     await context.close();
@@ -621,11 +621,11 @@ test("the style guide: every component and blueprint, without console or CSP err
 
   // A row menu inside the scrolling table opens in full, not clipped.
   await page.goto("/_kamubase/styleguide/list");
-  await page.locator("tbody .kb-menu summary").first().click();
+  await page.locator("tbody .dropdown-menu > button").first().click();
   const item = page.getByRole("menuitem", { name: "Resend confirmation" }).first();
   await item.waitFor();
   const box = (await item.boundingBox())!;
-  const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest(".kb-menu-item")?.textContent, [box.x + box.width / 2, box.y + box.height / 2]);
+  const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("[role=menuitem]")?.textContent, [box.x + box.width / 2, box.y + box.height / 2]);
   assert.equal(atPoint, "Resend confirmation");
   await shoot(page, "blueprint-list-menu");
   await page.keyboard.press("Escape");
@@ -635,7 +635,8 @@ test("the style guide: every component and blueprint, without console or CSP err
   await page.getByLabel("Title").fill("Leivonnan jatkokurssi");
   await page.getByText("Unsaved changes").waitFor();
 
-  // Components: dialog, confirm, toast, tabs by keyboard, copy.
+  // Components: dialog, confirm, toast, tabs by keyboard, copy. (Leaving the edited form asks first: yes.)
+  page.once("dialog", (dialog) => void dialog.accept());
   await page.goto("/_kamubase/styleguide");
   await page.getByRole("button", { name: "Invite a teacher" }).click();
   await page.getByRole("dialog", { name: "Invite a teacher" }).waitFor();
@@ -643,7 +644,7 @@ test("the style guide: every component and blueprint, without console or CSP err
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Delete course" }).click();
-  await page.getByRole("dialog", { name: "Delete the course?" }).getByRole("button", { name: "Peruuta" }).click();
+  await page.getByRole("alertdialog", { name: "Delete the course?" }).getByRole("button", { name: "Peruuta" }).click();
   await page.getByRole("button", { name: "Show a toast" }).click();
   await page.getByText("Saved. Students see the change at once.").waitFor();
   await page.getByRole("tab", { name: "HTML" }).focus();
@@ -655,8 +656,12 @@ test("the style guide: every component and blueprint, without console or CSP err
   await page.goto("/_kamubase/styleguide/settings");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  const outline = await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle);
-  assert.notEqual(outline, "none");
+  // An outline, or Basecoat's ring (a box shadow).
+  const focus = await page.evaluate(() => {
+    const style = getComputedStyle(document.activeElement!);
+    return { outline: style.outlineStyle, ring: style.boxShadow };
+  });
+  assert.ok(focus.outline !== "none" || focus.ring !== "none", JSON.stringify(focus));
 
   await context.close();
   assert.deepEqual(problems, []);

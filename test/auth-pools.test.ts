@@ -66,7 +66,7 @@ const setCreatedAt = (app: App, table: string, cookie: string, name: string, sec
 const aged = (app: App, cookie: string, secondsAgo: number) => setCreatedAt(app, "_kamubase_superadmin_session", cookie, "__Host-kamubase-superadmin.session_token", secondsAgo);
 const agedUser = (app: App, cookie: string, secondsAgo: number) => setCreatedAt(app, "session", cookie, "__Host-kamubase.session_token", secondsAgo);
 const sql = async (call: Call, cookie: string, query: string) => (await (await call("/_/sql", { cookie, form: { sql: query } })).text());
-const refused = (page: string) => /class="kb-alert kb-tone-danger"/.test(page) && !/<table/.test(page);
+const refused = (page: string) => /class="alert" data-variant="destructive"/.test(page) && !/<table/.test(page);
 
 // ---------- Two pools ----------
 
@@ -490,7 +490,7 @@ test("SQL page: the CSV of a query comes from its own path; a refused query stay
   const { app, call, superadmin } = await setup();
   const sa = await superadmin();
   const ok = await call("/_/sql/csv", { cookie: sa, form: { sql: "SELECT 1 AS one, NULL AS blank" } });
-  assert.equal(ok.status, 200, (await ok.clone().text()).replace(/[\s\S]*?(<div class="kb-alert[\s\S]{0,400})[\s\S]*/, "$1"));
+  assert.equal(ok.status, 200, (await ok.clone().text()).replace(/[\s\S]*?(<div class="alert[\s\S]{0,400})[\s\S]*/, "$1"));
   assert.match(ok.headers.get("content-type") ?? "", /text\/csv/);
   assert.match(await ok.text(), /^one,blank\r?\n1,/);
   const bad = await call("/_/sql/csv", { cookie: sa, form: { sql: "DELETE FROM user" } });

@@ -14,7 +14,7 @@ export interface Site {
   /** An `https:` image shown before the name. Its origin is added to the pages' `img-src`. */
   logoUrl: string | null;
   lang: SiteLang;
-  /** `#rrggbb`. Buttons and links; served as `--accent` and `--on-accent`. */
+  /** `#rrggbb`. Buttons and marks; served as `--primary` and `--primary-foreground` (theme.css). */
   accent: string;
   /**
    * An `https:` icon (favicon, home screen) in place of the generated one
@@ -139,17 +139,19 @@ function textOn(hex: string): string {
   return contrast(hex, "#ffffff") >= contrast(hex, "#111111") ? "#ffffff" : "#111111";
 }
 
-// The surfaces in ui.css the derived colours are measured against.
-const LIGHT_BG = "#fafafa";
-const DARK_SURFACE = "#111113";
-const DARK_BG = "#09090b";
+// The page and card backgrounds of the default theme (Basecoat's neutral, light and dark).
+const LIGHT_BG = "#ffffff";
+const DARK_SURFACE = "#171717";
+const DARK_BG = "#0a0a0a";
 
 /**
- * The accent as CSS custom properties, served at `/_kamubase/theme.css`.
- * Besides the accent itself: `--on-accent` (text on it), `--accent-text`
- * (the accent as text or a focus ring, at least 4.5:1 on the page), and in
- * dark mode an accent lightened until it stands out from the dark surface
- * (3:1), so a navy brand colour still makes a visible primary button.
+ * The site's accent as shadcn/ui's primary colour, served at
+ * `/_kamubase/theme.css` (after ui.css, before the customer's /site.css,
+ * whose own theme block wins). Besides `--primary` and
+ * `--primary-foreground` (text on it): `--ring` and `--kb-primary-text` (the
+ * accent as text or a focus ring, at least 4.5:1 on the page), and in dark
+ * mode (`.dark`) an accent lightened until it stands out from the dark
+ * surface (3:1, like any control).
  */
 export function themeColors(site: Site): { accent: string; onAccent: string; darkAccent: string; onDarkAccent: string } {
   const darkAccent = contrast(site.accent, DARK_SURFACE) >= 3 ? site.accent : untilContrast(site.accent, "lighter", DARK_SURFACE, 3);
@@ -157,12 +159,10 @@ export function themeColors(site: Site): { accent: string; onAccent: string; dar
 }
 
 export function themeCss(site: Site): string {
-  const accent = site.accent;
+  const { accent, onAccent, darkAccent, onDarkAccent } = themeColors(site);
   const lightText = untilContrast(accent, "darker", LIGHT_BG, 4.6);
-  const darkAccent = themeColors(site).darkAccent;
   const darkText = untilContrast(accent, "lighter", DARK_BG, 5.5);
-  return (
-    `:root {\n  --accent: ${accent};\n  --on-accent: ${textOn(accent)};\n  --accent-text: ${lightText};\n}\n` +
-    `@media (prefers-color-scheme: dark) {\n  :root {\n    --accent: ${darkAccent};\n    --on-accent: ${textOn(darkAccent)};\n    --accent-text: ${darkText};\n  }\n}\n`
-  );
+  const block = (sel: string, bg: string, fg: string, text: string) =>
+    `${sel} {\n  --primary: ${bg};\n  --primary-foreground: ${fg};\n  --ring: ${text};\n  --kb-primary-text: ${text};\n  --sidebar-primary: ${bg};\n  --sidebar-primary-foreground: ${fg};\n  --sidebar-ring: ${text};\n}\n`;
+  return block(":root", accent, onAccent, lightText) + block(".dark", darkAccent, onDarkAccent, darkText);
 }

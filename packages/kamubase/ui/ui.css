@@ -1,0 +1,29 @@
+/*
+ * The design system of every kamubase page (the control panel, the front
+ * door, /profile, the blueprints' admin and public pages), built with
+ * Tailwind 4 when @kamubase/core is built and shipped prebuilt as
+ * public/ui.css (served at /_kamubase/ui.css). Nothing here loads from
+ * another host: system fonts, inline SVG icons, no data: URLs (the pages'
+ * CSP forbids them).
+ *
+ * - Basecoat (shadcn/ui's look and names without React), vendored in the
+ *   repo's ui/basecoat/ (see its README), style "vega".
+ * - theme.css: kamubase's additions to the shadcn token set.
+ * - kamubase.css: what Basecoat has no part for (page shells, list page
+ *   parts, the front door, the SQL editor, ...), in Basecoat's style.
+ *
+ * A customer repo builds its own CSS the same way (src/ui/site.css to
+ * public/site.css), loaded after this file on every page: its theme block
+ * restyles this file's components too, since both use the same tokens.
+ */
+/*! Includes Basecoat 1.4.5 (https://github.com/hunvreus/basecoat), MIT License, Copyright (c) 2025 Ronan Berder. */
+@import "tailwindcss" source(none);
+@source "../src/**/*.ts";
+@source "../public/*.js";
+/* The blueprints' pages are rendered in this workspace's tests with this
+   file alone (a customer repo builds their classes into its own CSS). */
+@source "../../../blueprints/*/src/**/*.ts";
+@source "../../../blueprints/*/public/**/*.js";
+@import "../../../ui/basecoat/css/basecoat-vega.css";
+@import "./theme.css";
+@import "./kamubase.css";

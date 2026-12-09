@@ -1,0 +1,30 @@
+/*
+ * kamubase's additions to the shadcn token set (Basecoat's base.css has the
+ * rest: --background, --foreground, --primary, --muted, --border, --ring,
+ * --radius, --sidebar-*, --chart-*, ...). In the theme layer, so a site's
+ * own theme block, unlayered as shadcn themes are, wins. The site's accent
+ * (KAMUBASE_SITE_ACCENT) arrives as --primary in /_kamubase/theme.css.
+ */
+@layer theme {
+  :root {
+    /* Status colours as text and icons; their soft fills are mixed from them. */
+    --kb-primary-text: var(--primary);
+    --success: oklch(0.52 0.13 155);
+    --warning: oklch(0.55 0.13 62);
+    /* Sizes of the page shells. */
+    --kb-topbar: 3.5rem;
+    --kb-width: 40rem;
+    --kb-width-app: 72rem;
+    --kb-width-narrow: 48rem;
+    --sidebar-width: 15rem;
+  }
+  .dark {
+    --success: oklch(0.78 0.15 155);
+    --warning: oklch(0.82 0.14 78);
+  }
+}
+
+@theme {
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+}

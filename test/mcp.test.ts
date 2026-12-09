@@ -570,7 +570,7 @@ test("hidden: the agents' tables never show in the data browser, the SQL box or 
     assert.equal((await call(`/_/data/${t}`, { cookie: sa })).status, 404, t);
     assert.doesNotMatch(data, new RegExp(`/_/data/${t}"`), t);
     const page = await (await call("/_/sql", { cookie: sa, form: { sql: `SELECT * FROM ${t}` } })).text();
-    assert.ok(/kb-tone-danger/.test(page) && !/<table/.test(page), `SQL box reads ${t}`);
+    assert.ok(/data-variant="destructive"/.test(page) && !/<table/.test(page), `SQL box reads ${t}`);
   }
   const describe = (await (await call("/_/api/describe", { cookie: sa })).json()) as any;
   for (const t of tables) assert.ok(!describe.tables.some((x: any) => x.name === t), t);

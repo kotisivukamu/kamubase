@@ -77,52 +77,74 @@ const fmtDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString
 /** A component's showcase: what it is, the live thing, and the call that made it. */
 function specimen(ui: Ui, id: string, title: string, about: Content, example: Content, code: string): Html {
   return html`<section class="kb-sg-specimen" id="${id}" aria-labelledby="${id}-title">
-<div class="kb-sg-specimen-head"><h2 class="kb-sg-specimen-title" id="${id}-title"><a href="#${id}">${title}</a></h2><p class="kb-muted">${about}</p></div>
+<div class="kb-sg-specimen-head"><h2 class="kb-sg-specimen-title" id="${id}-title"><a href="#${id}">${title}</a></h2><p class="text-muted-foreground">${about}</p></div>
 <div class="kb-sg-stage">${example}</div>
 ${ui.code(code.trim(), { label: "TypeScript" })}
 </section>`;
 }
 
 function tokens(site: Site, ui: Ui): Html {
+  // [token, its Tailwind class (written out so the CSS build sees it), use]
   const colours = [
-    ["bg", "Page background"],
-    ["surface", "Cards, bars, inputs"],
-    ["surface-muted", "Table heads, hover, code"],
-    ["line", "Card and divider lines"],
-    ["line-input", "Form control borders (3:1)"],
-    ["text", "Body text"],
-    ["muted", "Secondary text"],
-    ["subtle", "Placeholders"],
-    ["accent", "Primary buttons, marks"],
-    ["accent-text", "Links, focus ring"],
-    ["accent-soft", "Selected nav, info"],
-    ["success", "Success text"],
-    ["warning", "Warning text"],
-    ["danger", "Error text"],
-    ["danger-solid", "Destructive buttons"],
+    ["background", "bg-background", "Page background"],
+    ["foreground", "bg-foreground", "Body text"],
+    ["card", "bg-card", "Cards, bars"],
+    ["popover", "bg-popover", "Menus, dialogs, toasts"],
+    ["primary", "bg-primary", "Primary buttons, marks (the site's accent)"],
+    ["primary-foreground", "bg-primary-foreground", "Text on primary"],
+    ["secondary", "bg-secondary", "Secondary fills"],
+    ["muted", "bg-muted", "Table heads, hover, code"],
+    ["muted-foreground", "bg-muted-foreground", "Secondary text"],
+    ["accent", "bg-accent", "Hovered menu items"],
+    ["border", "bg-border", "Card and divider lines"],
+    ["input", "bg-input", "Form control borders"],
+    ["ring", "bg-ring", "Focus ring"],
+    ["destructive", "bg-destructive", "Errors, destructive actions"],
+    ["success", "bg-success", "Success text (kamubase's)"],
+    ["warning", "bg-warning", "Warning text (kamubase's)"],
+    ["sidebar", "bg-sidebar", "The app shell's sidebar"],
+    ["chart-1", "bg-chart-1", "Charts (--chart-1 to --chart-5)"],
   ];
   const swatches = html`<div class="kb-sg-swatches">${colours.map(
-    ([name, use]) => html`<div class="kb-sg-swatch"><span class="kb-sg-chip kb-sg-c-${name}"></span><div><code>--${name}</code><p class="kb-hint">${use}</p></div></div>`,
+    ([name, cls, use]) => html`<div class="kb-sg-swatch"><span class="kb-sg-chip ${cls}"></span><div><code>--${name}</code><p class="text-sm text-muted-foreground">${use}</p></div></div>`,
   )}</div>`;
-  const sizes = ["3xl", "2xl", "xl", "lg", "md", "base", "sm", "xs"].map(
-    (s) => html`<div class="kb-sg-type-row"><code>--fs-${s}</code><span class="kb-sg-fs-${s}">Kurssit, kommentit ja uutiskirjeet</span></div>`,
-  );
-  const space = ["1", "2", "3", "4", "5", "6", "8", "10", "12"].map(
-    (s) => html`<div class="kb-sg-space-row"><code>--sp-${s}</code><span class="kb-sg-bar kb-sg-sp-${s}"></span></div>`,
-  );
-  const shapes = ["radius-sm", "radius", "radius-lg"].map((r) => html`<div class="kb-sg-shape kb-sg-${r}"><code>--${r}</code></div>`);
-  const shadows = ["shadow-xs", "shadow-sm", "shadow", "shadow-lg"].map((s) => html`<div class="kb-sg-shape kb-sg-${s}"><code>--${s}</code></div>`);
+  const sizes = [
+    ["text-3xl", "text-3xl"],
+    ["text-2xl", "text-2xl"],
+    ["text-xl", "text-xl"],
+    ["text-lg", "text-lg"],
+    ["text-base", "text-base"],
+    ["text-sm", "text-sm"],
+    ["text-xs", "text-xs"],
+  ].map(([name, cls]) => html`<div class="kb-sg-type-row"><code>${name}</code><span class="${cls}">Kurssit, kommentit ja uutiskirjeet</span></div>`);
+  const space = [
+    ["1", "w-1"],
+    ["2", "w-2"],
+    ["3", "w-3"],
+    ["4", "w-4"],
+    ["6", "w-6"],
+    ["8", "w-8"],
+    ["10", "w-10"],
+    ["12", "w-12"],
+  ].map(([n, cls]) => html`<div class="kb-sg-space-row"><code>--spacing(${n})</code><span class="kb-sg-bar ${cls}"></span></div>`);
+  const shapes = [
+    ["rounded-sm", "--radius-sm"],
+    ["rounded-md", "--radius-md"],
+    ["rounded-lg", "--radius-lg (--radius)"],
+    ["rounded-xl", "--radius-xl"],
+  ].map(([cls, name]) => html`<div class="kb-sg-shape ${cls}"><code>${name}</code></div>`);
+  const shadows = ["shadow-xs", "shadow-sm", "shadow-md", "shadow-lg"].map((cls) => html`<div class="kb-sg-shape rounded-lg ${cls}"><code>${cls}</code></div>`);
   const ratio = (a: string, b: string) => contrast(a, b).toFixed(1);
   return html`<section class="kb-sg-specimen" id="tokens" aria-labelledby="tokens-title">
 <div class="kb-sg-specimen-head"><h2 class="kb-sg-specimen-title" id="tokens-title"><a href="#tokens">Tokens</a></h2>
-<p class="kb-muted">Custom properties on <code>:root</code>, light and dark by <code>prefers-color-scheme</code>. A customer's <code>/site.css</code> restyles everything by overriding them. The accent is this site's <code>KAMUBASE_SITE_ACCENT</code> (${site.accent}, ${ratio(site.accent, "#ffffff")}:1 on white); <code>--accent-text</code> and the dark-mode accent are derived from it to keep 4.5:1 text and 3:1 controls.</p></div>
-<div class="kb-sg-stage kb-stack-lg">
+<p class="text-muted-foreground">shadcn/ui's custom properties (Basecoat's defaults), light on <code>:root</code> and dark on <code>.dark</code> (set on <code>&lt;html&gt;</code> from the system's scheme). A customer repo's theme block in <code>src/ui/site.css</code> restyles these pages and its own with the same names. The primary colour is this site's <code>KAMUBASE_SITE_ACCENT</code> (${site.accent}, ${ratio(site.accent, "#ffffff")}:1 on white); its dark-mode variant and the focus ring are derived from it.</p></div>
+<div class="kb-sg-stage flex flex-col gap-6">
 <div><h3 class="kb-sg-label">Colour roles</h3>${swatches}</div>
-<div><h3 class="kb-sg-label">Type scale <span class="kb-muted">(system font stack, no web fonts)</span></h3><div class="kb-sg-type">${sizes}</div></div>
-<div class="kb-sg-columns"><div><h3 class="kb-sg-label">Spacing (4px grid)</h3><div class="kb-sg-space">${space}</div></div>
+<div><h3 class="kb-sg-label">Type scale <span class="text-muted-foreground">(Tailwind's sizes, the system font stack)</span></h3><div class="kb-sg-type">${sizes}</div></div>
+<div class="kb-sg-columns"><div><h3 class="kb-sg-label">Spacing (Tailwind's 4px grid)</h3><div class="kb-sg-space">${space}</div></div>
 <div><h3 class="kb-sg-label">Radii and depth</h3><div class="kb-sg-shapes">${shapes}${shadows}</div></div></div>
 </div>
-${ui.code(`/* public/site.css in a customer repo */\n:root {\n  --radius: 4px;\n  --radius-lg: 6px;\n  --font: "Iowan Old Style", Georgia, serif;\n}`, { label: "CSS" })}
+${ui.code(`/* src/ui/site.css in a customer repo (a shadcn theme block) */\n:root {\n  --radius: 0.375rem;\n  --primary: oklch(0.45 0.15 260);\n  --primary-foreground: oklch(0.985 0 0);\n}\n.dark {\n  --primary: oklch(0.7 0.15 260);\n}`, { label: "CSS" })}
 </section>`;
 }
 
@@ -164,10 +186,10 @@ ${specimen(
   "buttons",
   "Buttons",
   "One primary action per view; secondary for the rest, ghost in dense rows, danger only for what cannot be undone. Icon-only buttons carry their name for screen readers.",
-  html`<div class="kb-stack">
-<div class="kb-row">${ui.button({ label: "Publish course", variant: "primary" })}${ui.button({ label: "Preview" })}${ui.button({ label: "Duplicate", variant: "ghost" })}${ui.button({ label: "Delete", variant: "danger" })}${ui.button({ label: "Revoke access", variant: "danger-outline" })}</div>
-<div class="kb-row">${ui.button({ label: "New lesson", variant: "primary", icon: "plus", size: "sm" })}${ui.button({ label: "Export CSV", icon: "download", size: "sm" })}${ui.button({ label: "Settings", icon: "settings", iconOnly: true })}${ui.button({ label: "More", icon: "more", iconOnly: true, variant: "ghost" })}${ui.button({ label: "Continue", variant: "primary", size: "lg", iconEnd: "chevron-right" })}</div>
-<div class="kb-row">${ui.button({ label: "Saving", variant: "primary", busy: true })}${ui.button({ label: "Disabled", disabled: true })}${ui.button({ label: "Open docs", href: "#buttons", iconEnd: "external", variant: "ghost" })}</div>
+  html`<div class="flex flex-col gap-4">
+<div class="flex flex-wrap items-center gap-2">${ui.button({ label: "Publish course", variant: "primary" })}${ui.button({ label: "Preview" })}${ui.button({ label: "Duplicate", variant: "ghost" })}${ui.button({ label: "Delete", variant: "danger" })}${ui.button({ label: "Revoke access", variant: "danger-outline" })}</div>
+<div class="flex flex-wrap items-center gap-2">${ui.button({ label: "New lesson", variant: "primary", icon: "plus", size: "sm" })}${ui.button({ label: "Export CSV", icon: "download", size: "sm" })}${ui.button({ label: "Settings", icon: "settings", iconOnly: true })}${ui.button({ label: "More", icon: "more", iconOnly: true, variant: "ghost" })}${ui.button({ label: "Continue", variant: "primary", size: "lg", iconEnd: "chevron-right" })}</div>
+<div class="flex flex-wrap items-center gap-2">${ui.button({ label: "Saving", variant: "primary", busy: true })}${ui.button({ label: "Disabled", disabled: true })}${ui.button({ label: "Open docs", href: "#buttons", iconEnd: "external", variant: "ghost" })}</div>
 </div>`,
   `
 app.ui.button({ label: "Publish course", variant: "primary" })
@@ -206,8 +228,8 @@ ${specimen(
   "Checkboxes, switches and radios",
   "A switch applies at once; a checkbox is part of a form that is saved. Group radios in a fieldset with a legend.",
   html`<div class="kb-sg-columns">
-<div class="kb-stack">${ui.checkbox({ label: "Published", name: "published", checked: true, hint: "Visible on the course list." })}${ui.checkbox({ label: "Lessons in order", name: "sequential", hint: "A lesson opens when the previous one is done." })}${ui.checkbox({ label: "Archived", name: "archived", disabled: true })}</div>
-<div class="kb-stack">${ui.checkbox({ label: "Email me about new comments", name: "notify", switch: true, checked: true })}${ui.checkbox({ label: "Weekly digest", name: "digest", switch: true })}
+<div class="flex flex-col gap-4">${ui.checkbox({ label: "Published", name: "published", checked: true, hint: "Visible on the course list." })}${ui.checkbox({ label: "Lessons in order", name: "sequential", hint: "A lesson opens when the previous one is done." })}${ui.checkbox({ label: "Archived", name: "archived", disabled: true })}</div>
+<div class="flex flex-col gap-4">${ui.checkbox({ label: "Email me about new comments", name: "notify", switch: true, checked: true })}${ui.checkbox({ label: "Weekly digest", name: "digest", switch: true })}
 ${ui.radios({ legend: "Moderation", name: "moderation", value: "first", options: [{ value: "first", label: "Approve first comments", hint: "Later ones show at once." }, { value: "all", label: "Approve every comment" }, { value: "none", label: "No moderation" }] })}</div>
 </div>`,
   `
@@ -221,8 +243,8 @@ ${specimen(
   "cards",
   "Cards",
   "The unit of grouping. Title and description at the top, actions on the right, an optional footer strip for a hint and the card's own save.",
-  html`<div class="kb-grid">
-${ui.card({ title: "Leivonnan perusteet", description: "6 lessons · 128 students", actions: ui.badge("Published", "success", { dot: true }), body: html`<p class="kb-muted">From starter care to the first loaf. Updated 2 days ago.</p>` })}
+  html`<div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))]">
+${ui.card({ title: "Leivonnan perusteet", description: "6 lessons · 128 students", actions: ui.badge("Published", "success", { dot: true }), body: html`<p class="text-muted-foreground">From starter care to the first loaf. Updated 2 days ago.</p>` })}
 ${ui.card({ title: "Email sender", description: "The name your subscribers see.", body: ui.input({ label: "Sender name", name: "from", value: site.name }), footer: { text: "Up to 60 characters.", actions: ui.button({ label: "Save", variant: "primary", size: "sm" }) } })}
 </div>`,
   `
@@ -255,7 +277,7 @@ ${specimen(
   "badges",
   "Badges and status",
   "Short states in a pill: success, warning, danger, accent and neutral, with an optional dot. The same four states as a task list's pills (open, in progress, done, blocked).",
-  html`<div class="kb-row">${ui.badge("Active", "success", { dot: true })}${ui.badge("Pending", "warning", { dot: true })}${ui.badge("Bounced", "danger", { dot: true })}${ui.badge("Draft", "neutral")}${ui.badge("New", "accent")}${ui.badge("12 waiting", "warning")}</div>`,
+  html`<div class="flex flex-wrap items-center gap-2">${ui.badge("Active", "success", { dot: true })}${ui.badge("Pending", "warning", { dot: true })}${ui.badge("Bounced", "danger", { dot: true })}${ui.badge("Draft", "neutral")}${ui.badge("New", "accent")}${ui.badge("12 waiting", "warning")}</div>`,
   `app.ui.badge("Active", "success", { dot: true })`,
 )}
 
@@ -264,7 +286,7 @@ ${specimen(
   "alerts",
   "Alerts and banners",
   "In-flow messages about the page. Errors use role=alert, the rest role=status. A banner runs edge to edge at the top of the content.",
-  html`<div class="kb-stack">
+  html`<div class="flex flex-col gap-4">
 ${ui.alert({ tone: "accent", title: "Comments wait for approval", text: "A first comment from a new person shows once a moderator has approved it." })}
 ${ui.alert({ tone: "success", text: "The course is published. Students who bought it got an email." })}
 ${ui.alert({ tone: "warning", title: "Sender not verified", text: "Newsletters go out from the platform's address until your domain is verified.", actions: ui.button({ label: "Verify domain", size: "sm" }) })}
@@ -291,7 +313,7 @@ ${specimen(
   "pagination",
   "Pagination",
   "Links, so every page has an address. The current page, its neighbours and both ends; on a phone only the arrows and the current page.",
-  html`<div class="kb-stack">${ui.pagination({ page: 4, pages: 12, href: (n) => `#pagination-${n}`, total: 231, perPage: 20 })}${ui.pagination({ page: 1, pages: 3, href: (n) => `#pagination-${n}` })}</div>`,
+  html`<div class="flex flex-col gap-4">${ui.pagination({ page: 4, pages: 12, href: (n) => `#pagination-${n}`, total: 231, perPage: 20 })}${ui.pagination({ page: 1, pages: 3, href: (n) => `#pagination-${n}` })}</div>`,
   `app.ui.pagination({ page, pages, total, perPage: 20, href: (n) => \`?page=\${n}\` })`,
 )}
 
@@ -300,11 +322,11 @@ ${specimen(
   "tabs",
   "Tabs",
   "Link tabs switch between views of one thing and keep an address (the usual case). In-page tabs (role=tablist, arrow keys) only for small panels.",
-  html`<div class="kb-stack">
+  html`<div class="flex flex-col gap-4">
 ${ui.tabs([{ label: "Waiting", href: "#tabs", current: true, count: 3 }, { label: "Visible", href: "#tabs", count: 148 }, { label: "Hidden", href: "#tabs", count: 7 }], "Comment status")}
-<div><div class="kb-tabs" role="tablist" aria-label="Embed code"><button class="kb-tab" role="tab" type="button" id="sg-tab-html" aria-selected="true" aria-controls="sg-panel-html">HTML</button><button class="kb-tab" role="tab" type="button" id="sg-tab-astro" aria-selected="false" aria-controls="sg-panel-astro" tabindex="-1">Astro</button></div>
-<div class="kb-tabpanel" role="tabpanel" id="sg-panel-html" aria-labelledby="sg-tab-html" tabindex="0">${ui.code('<div id="kamutalk"></div>\n<script src="https://talk.example.fi/embed.js" defer></script>', { label: "HTML" })}</div>
-<div class="kb-tabpanel" role="tabpanel" id="sg-panel-astro" aria-labelledby="sg-tab-astro" tabindex="0" hidden>${ui.code('<div id="kamutalk"></div>\n<script is:inline src="https://talk.example.fi/embed.js" defer></script>', { label: "Astro" })}</div></div>
+<div class="tabs"><nav role="tablist" aria-label="Embed code" data-variant="line" aria-orientation="horizontal"><button role="tab" type="button" id="sg-tab-html" aria-selected="true" aria-controls="sg-panel-html">HTML</button><button role="tab" type="button" id="sg-tab-astro" aria-selected="false" aria-controls="sg-panel-astro" tabindex="-1">Astro</button></nav>
+<div role="tabpanel" id="sg-panel-html" aria-labelledby="sg-tab-html" tabindex="0">${ui.code('<div id="kamutalk"></div>\n<script src="https://talk.example.fi/embed.js" defer></script>', { label: "HTML" })}</div>
+<div role="tabpanel" id="sg-panel-astro" aria-labelledby="sg-tab-astro" tabindex="0" hidden>${ui.code('<div id="kamutalk"></div>\n<script is:inline src="https://talk.example.fi/embed.js" defer></script>', { label: "Astro" })}</div></div>
 </div>`,
   `app.ui.tabs([{ label: "Waiting", href: "?status=pending", current: true, count: 3 }, { label: "Visible", href: "?status=visible" }], "Comment status")`,
 )}
@@ -314,7 +336,7 @@ ${specimen(
   "overlays",
   "Dialogs, confirm and toasts",
   "A dialog is a native <dialog> opened by data-kb-open; Escape and the backdrop close it. data-kb-confirm asks before a button, link or form goes ahead. Toasts confirm what just happened (kb.toast in page scripts).",
-  html`<div class="kb-row">
+  html`<div class="flex flex-wrap items-center gap-2">
 ${ui.button({ label: "Invite a teacher", icon: "users", attrs: { "data-kb-open": "sg-dialog" } })}
 ${ui.button({ label: "Delete course", variant: "danger-outline", icon: "trash", confirm: { title: "Delete the course?", text: "Its 6 lessons and 128 enrolments are deleted too. This cannot be undone.", confirmLabel: "Delete", danger: true } })}
 ${ui.button({ label: "Show a toast", attrs: { "data-sg-toast": "Saved. Students see the change at once." } })}
@@ -322,7 +344,7 @@ ${ui.button({ label: "Show a toast", attrs: { "data-sg-toast": "Saved. Students 
 ${ui.dialog({
   id: "sg-dialog",
   title: "Invite a teacher",
-  body: html`<p class="kb-dialog-text">They get a link that works once and expires in 7 days.</p><form class="kb-form" id="sg-invite" method="dialog">${ui.input({ label: "Email", name: "email", type: "email", placeholder: "name@example.fi" })}</form>`,
+  body: html`<p class="text-muted-foreground">They get a link that works once and expires in 7 days.</p><form class="grid gap-4" id="sg-invite" method="dialog">${ui.input({ label: "Email", name: "email", type: "email", placeholder: "name@example.fi" })}</form>`,
   footer: html`${ui.button({ label: "Cancel", attrs: { "data-kb-close": true } })}${ui.button({ label: "Send invite", variant: "primary", type: "submit", attrs: { form: "sg-invite" } })}`,
 })}`,
   `
@@ -337,8 +359,8 @@ ${specimen(
   ui,
   "menus",
   "Dropdown menus",
-  "Built on <details>, so they open without the script; ui.js adds Escape, outside clicks and arrow keys.",
-  html`<div class="kb-row">${ui.menu({ label: "Export", icon: "download", align: "start", items: [{ heading: "Export subscribers" }, { label: "CSV", href: "#menus" }, { label: "JSON", href: "#menus" }] })}${ui.menu({
+  "Basecoat's dropdown menu (basecoat.js): Escape, outside clicks and arrow keys; it starts on menus a partial update brings in too. Inside a table or card the open list is pinned to the viewport, so it is never clipped.",
+  html`<div class="flex flex-wrap items-center gap-2">${ui.menu({ label: "Export", icon: "download", align: "start", items: [{ heading: "Export subscribers" }, { label: "CSV", href: "#menus" }, { label: "JSON", href: "#menus" }] })}${ui.menu({
     label: "Course actions",
     icon: "more",
     iconOnly: true,
@@ -355,8 +377,8 @@ ${specimen(
   "navigation",
   "Breadcrumbs and avatars",
   "Breadcrumbs above a page title when it sits under another page. Avatars show initials on a hue picked from the name, so a person keeps their colour.",
-  html`<div class="kb-stack">${ui.breadcrumbs([{ label: "Courses", href: "#navigation" }, { label: "Leivonnan perusteet", href: "#navigation" }, { label: "Lesson 3" }])}
-<div class="kb-row">${PEOPLE.slice(0, 8).map((p) => ui.avatar({ name: p.name }))}${ui.avatar({ name: "Aino Virtanen", size: "sm" })}${ui.avatar({ name: "Aino Virtanen", size: "lg" })}</div></div>`,
+  html`<div class="flex flex-col gap-4">${ui.breadcrumbs([{ label: "Courses", href: "#navigation" }, { label: "Leivonnan perusteet", href: "#navigation" }, { label: "Lesson 3" }])}
+<div class="flex flex-wrap items-center gap-2">${PEOPLE.slice(0, 8).map((p) => ui.avatar({ name: p.name }))}${ui.avatar({ name: "Aino Virtanen", size: "sm" })}${ui.avatar({ name: "Aino Virtanen", size: "lg" })}</div></div>`,
   `
 app.ui.breadcrumbs([{ label: "Courses", href: "/admin/courses" }, { label: course.title }])
 app.ui.avatar({ name: user.name, size: "sm" })`,
@@ -367,7 +389,7 @@ ${specimen(
   "data",
   "Stats and details",
   "Stat tiles for the few numbers that matter (a KPI row), a description list for a record's fields.",
-  html`<div class="kb-stack">${ui.stats([{ label: "Subscribers", value: "1,284", delta: "+48 this month", tone: "success" }, { label: "Open rate", value: "61%", delta: "−3 pts", tone: "danger" }, { label: "Waiting comments", value: "3" }, { label: "Students", value: "128" }])}
+  html`<div class="flex flex-col gap-4">${ui.stats([{ label: "Subscribers", value: "1,284", delta: "+48 this month", tone: "success" }, { label: "Open rate", value: "61%", delta: "−3 pts", tone: "danger" }, { label: "Waiting comments", value: "3" }, { label: "Students", value: "128" }])}
 ${ui.card({ body: ui.dl([["Status", ui.badge("Active", "success", { dot: true })], ["Email", "aino.virtanen@example.fi"], ["Joined", "12 Mar 2026"], ["Source", "Signup form on /uutiskirje"]]) })}</div>`,
   `
 app.ui.stats([{ label: "Subscribers", value: "1,284", delta: "+48 this month", tone: "success" }])
@@ -379,7 +401,7 @@ ${specimen(
   "code",
   "Code and copy",
   "Snippets people paste somewhere else, with a copy button. Inline code for names in running text.",
-  html`<div class="kb-stack">${ui.code('<div id="kamutalk"></div>\n<script src="https://talk.example.fi/embed.js" defer></script>', { label: "Add to your page" })}<p>Set <code>KAMUBASE_SITE_ACCENT</code> and press <kbd class="kb-kbd">Enter</kbd>.</p></div>`,
+  html`<div class="flex flex-col gap-4">${ui.code('<div id="kamutalk"></div>\n<script src="https://talk.example.fi/embed.js" defer></script>', { label: "Add to your page" })}<p>Set <code>KAMUBASE_SITE_ACCENT</code> and press <kbd class="kbd">Enter</kbd>.</p></div>`,
   `app.ui.code(snippet, { label: "Add to your page" })`,
 )}
 
@@ -388,7 +410,7 @@ ${specimen(
   "loading",
   "Loading",
   "Skeletons where content is coming, in its shape, so nothing jumps when it arrives. A spinner only inside a control.",
-  html`<div class="kb-sg-columns">${ui.card({ body: ui.skeleton("row", 3) })}${ui.card({ body: html`<div class="kb-stack">${ui.skeleton("title")}${ui.skeleton("text", 3)}<div class="kb-row">${ui.spinner()}<span class="kb-muted">Loading comments</span></div></div>` })}</div>`,
+  html`<div class="kb-sg-columns">${ui.card({ body: ui.skeleton("row", 3) })}${ui.card({ body: html`<div class="flex flex-col gap-4">${ui.skeleton("title")}${ui.skeleton("text", 3)}<div class="flex flex-wrap items-center gap-2">${ui.spinner()}<span class="text-muted-foreground">Loading comments</span></div></div>` })}</div>`,
   `
 app.ui.skeleton("row", 3)
 app.ui.spinner()`,
@@ -438,7 +460,7 @@ function listPage(ui: Ui, url: URL): Omit<AppPageOptions, "nav"> {
     action: `${BASE}/list`,
     hidden: status === "all" ? {} : { status },
     search: { name: "q", value: url.searchParams.get("q") ?? "", placeholder: "Search by name or email", label: "Search subscribers" },
-    filters: html`<label class="kb-sr-only" for="sg-list">List</label><select class="kb-input" id="sg-list" name="list"><option>All lists</option><option>Uutiskirje</option><option>Kurssiuutiset</option></select>`,
+    filters: html`<label class="sr-only" for="sg-list">List</label><select class="select" id="sg-list" name="list"><option>All lists</option><option>Uutiskirje</option><option>Kurssiuutiset</option></select>`,
     actions: html`${ui.button({ label: "Export", icon: "download" })}`,
   });
   const rows = filtered.slice((page - 1) * per, page * per);
@@ -537,7 +559,7 @@ function partialPage(ui: Ui, url: URL, tasks: Tasks, form: { error?: string; val
     hidden: { do: "add" },
     body: html`${ui.input({ label: "New task", name: "title", value: form.value ?? "", error: form.error, hint: form.error ? undefined : "1 to 60 characters. Leave it empty to see a validation error." })}${ui.button({ label: "Add", type: "submit", variant: "primary", icon: "plus" })}`,
   });
-  const states = html`<div class="kb-row">${(
+  const states = html`<div class="flex flex-wrap items-center gap-2">${(
     [
       ["slow", "Slow answer (1.5 s)", "Shows the loading state: the button spins, the region dims after 150 ms."],
       ["fail", "Server error", "A 500: a toast says so and the page stays as it was."],
@@ -577,7 +599,7 @@ function formPage(ui: Ui): Omit<AppPageOptions, "nav"> {
     breadcrumbs: [{ label: "Courses", href: `${BASE}/list` }, { label: "Leivonnan perusteet" }],
     actions: html`${ui.button({ label: "View as student", icon: "eye", href: `${BASE}/public` })}${ui.menu({ label: "More", icon: "more", iconOnly: true, items: [{ label: "Duplicate", icon: "copy" }, "separator", { label: "Delete course", icon: "trash", danger: true, attrs: { "data-kb-confirm": "Delete the course and its lessons?", "data-kb-confirm-danger": "" } }] })}`,
     width: "narrow",
-    main: html`<form class="kb-form" id="sg-course" method="get" action="${BASE}/form">
+    main: html`<form class="grid gap-4" id="sg-course" method="get" action="${BASE}/form">
 ${ui.formSection({
   title: "Basics",
   description: "The title and description show on the course list and the course page.",
@@ -591,13 +613,13 @@ ${ui.formSection({
   description: "Who sees the course and how they move through it.",
   body: html`${ui.select({ label: "Who can enrol", name: "access", value: "paid", options: [{ value: "open", label: "Anyone signed in" }, { value: "paid", label: "Buyers of the product" }, { value: "invite", label: "Invited people only" }] })}
 ${ui.input({ label: "Seats", name: "seats", type: "number", value: 30, error: "There are 34 students already. Set at least 34 or remove some." })}
-<div class="kb-stack kb-field-full">${ui.checkbox({ label: "Published", name: "published", checked: true, hint: "Shown on the course list. Unpublished courses are visible to teachers only." })}
+<div class="flex flex-col gap-4 kb-field-full">${ui.checkbox({ label: "Published", name: "published", checked: true, hint: "Shown on the course list. Unpublished courses are visible to teachers only." })}
 ${ui.checkbox({ label: "Lessons in order", name: "sequential", hint: "A lesson opens once the previous one is marked done." })}</div>`,
 })}
 ${ui.formSection({
   title: "Notifications",
   description: "Emails to teachers. Students' emails are fixed.",
-  body: html`<div class="kb-stack kb-field-full">${ui.checkbox({ label: "When someone enrols", name: "n_enrol", switch: true, checked: true })}${ui.checkbox({ label: "When a student finishes the course", name: "n_done", switch: true })}</div>`,
+  body: html`<div class="flex flex-col gap-4 kb-field-full">${ui.checkbox({ label: "When someone enrols", name: "n_enrol", switch: true, checked: true })}${ui.checkbox({ label: "When a student finishes the course", name: "n_done", switch: true })}</div>`,
 })}
 ${ui.saveBar({ form: "sg-course", text: "All changes saved", actions: html`${ui.button({ label: "Discard", type: "reset", variant: "ghost" })}${ui.button({ label: "Save changes", type: "submit", variant: "primary" })}` })}
 </form>`,
@@ -617,7 +639,7 @@ function settingsPage(site: Site, ui: Ui, url: URL): Omit<AppPageOptions, "nav">
   const general = html`<div class="kb-settings">
 ${ui.card({ form: { method: "get", action: `${BASE}/settings` }, title: "Site name", description: "Shown in the top bar, page titles and the emails people get.", body: ui.input({ label: "Name", name: "name", value: site.name }), footer: { text: "Up to 80 characters.", actions: ui.button({ label: "Save", variant: "primary", size: "sm", type: "submit" }) } })}
 ${ui.card({ form: { method: "get", action: `${BASE}/settings` }, title: "Language", description: "The language of the pages and of sign-in emails.", body: ui.select({ label: "Language", name: "lang", value: site.lang, options: [{ value: "fi", label: "Suomi" }, { value: "sv", label: "Svenska" }, { value: "en", label: "English" }] }), footer: { text: "Set by KAMUBASE_SITE_LANG on the instance.", actions: ui.button({ label: "Save", variant: "primary", size: "sm", type: "submit" }) } })}
-${ui.card({ title: "Moderation", description: "Applies at once.", body: html`<div class="kb-stack">${ui.checkbox({ label: "Approve first comments", name: "approve_first", switch: true, checked: true, hint: "A person's later comments show at once." })}${ui.checkbox({ label: "Email moderators about waiting comments", name: "notify_mods", switch: true })}</div>` })}
+${ui.card({ title: "Moderation", description: "Applies at once.", body: html`<div class="flex flex-col gap-4">${ui.checkbox({ label: "Approve first comments", name: "approve_first", switch: true, checked: true, hint: "A person's later comments show at once." })}${ui.checkbox({ label: "Email moderators about waiting comments", name: "notify_mods", switch: true })}</div>` })}
 ${ui.card({ tone: "danger", title: "Delete all comments", description: "Removes every comment on every page. Accounts stay.", footer: { text: "This cannot be undone.", actions: ui.button({ label: "Delete comments", variant: "danger", size: "sm", confirm: { title: "Delete all comments?", text: "1,284 comments on 96 pages are deleted for good.", confirmLabel: "Delete all", danger: true } }) } })}
 </div>`;
   const email = html`<div class="kb-settings">
@@ -711,9 +733,9 @@ export function styleGuide(deps: Deps): StyleGuide {
       case "public": {
         const failed = url.searchParams.get("state") === "error";
         const main = failed
-          ? html`<section class="kb-card">${ui.result({ tone: "danger", title: "The link has expired", text: "Unsubscribe links work for 30 days. Ask for a new one and we send it to your address.", actions: ui.button({ label: "Send a new link", variant: "primary" }) })}</section>`
-          : html`<section class="kb-card">${ui.result({ tone: "success", title: "You have unsubscribed", text: `aino.virtanen@example.fi gets no more newsletters from ${site.name}. Emails about your account still arrive.`, actions: html`${ui.button({ label: "Subscribe again" })}${ui.button({ label: "Back to the site", variant: "ghost", href: "/" })}` })}</section>
-<p class="kb-muted kb-sg-center">Wrong address? <a href="${BASE}/public?state=error">See the error state</a>.</p>`;
+          ? html`<section class="card kb-card-plain">${ui.result({ tone: "danger", title: "The link has expired", text: "Unsubscribe links work for 30 days. Ask for a new one and we send it to your address.", actions: ui.button({ label: "Send a new link", variant: "primary" }) })}</section>`
+          : html`<section class="card kb-card-plain">${ui.result({ tone: "success", title: "You have unsubscribed", text: `aino.virtanen@example.fi gets no more newsletters from ${site.name}. Emails about your account still arrive.`, actions: html`${ui.button({ label: "Subscribe again" })}${ui.button({ label: "Back to the site", variant: "ghost", href: "/" })}` })}</section>
+<p class="text-muted-foreground kb-sg-center">Wrong address? <a href="${BASE}/public?state=error">See the error state</a>.</p>`;
         return deps.renderPage(c, { title: `Unsubscribed · ${site.name}`, main, styles: STYLES, noindex: true });
       }
       case "focus":
@@ -722,7 +744,7 @@ export function styleGuide(deps: Deps): StyleGuide {
           title: `Confirm your email · ${site.name}`,
           noindex: true,
           styles: STYLES,
-          main: html`<section class="kb-card"><div class="kb-stack"><h1 class="kb-card-title">Confirm your subscription</h1><p class="kb-muted">We sent a link to <strong>aino.virtanen@example.fi</strong>. Open it to start getting the newsletter.</p>${ui.alert({ tone: "accent", text: "The link works for 24 hours. Check the spam folder if it does not arrive in a few minutes." })}${ui.button({ label: "Send the link again", block: true })}</div></section><p class="kb-muted kb-sg-center"><a href="${BASE}">Back to the style guide</a></p>`,
+          main: html`<section class="card kb-card-plain"><div class="flex flex-col gap-4"><h1 class="kb-card-title">Confirm your subscription</h1><p class="text-muted-foreground">We sent a link to <strong>aino.virtanen@example.fi</strong>. Open it to start getting the newsletter.</p>${ui.alert({ tone: "accent", text: "The link works for 24 hours. Check the spam folder if it does not arrive in a few minutes." })}${ui.button({ label: "Send the link again", block: true })}</div></section><p class="text-muted-foreground kb-sg-center"><a href="${BASE}">Back to the style guide</a></p>`,
         });
       default:
         return c.json({ error: "Not found" }, 404);

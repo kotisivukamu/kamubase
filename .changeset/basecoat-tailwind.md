@@ -1,0 +1,16 @@
+---
+"@kamubase/core": minor
+---
+
+### Breaking
+
+- The design system is Tailwind 4 with Basecoat (shadcn/ui's components as CSS classes, MIT, vendored at 1.4.5). `/_kamubase/ui.css` is built with the package and holds Tailwind's utilities used by the core and the blueprints, Basecoat's components and kamubase's own parts; `/_kamubase/basecoat.js` (Basecoat's registry, dropdown menu, tabs and popover scripts) loads on every page before `ui.js`.
+- The design tokens are shadcn/ui's: `--background`, `--foreground`, `--card`, `--popover`, `--primary`, `--primary-foreground`, `--secondary`, `--muted`, `--muted-foreground`, `--accent`, `--border`, `--input`, `--ring`, `--destructive`, `--radius`, `--sidebar-*`, `--chart-*` (oklch), plus kamubase's `--success` and `--warning`. The old ones (`--bg`, `--surface`, `--surface-muted`, `--text`, `--muted`, `--line`, `--line-input`, `--accent`, `--on-accent`, `--accent-text`, `--accent-soft`, `--danger`, `--sp-*`, `--fs-*`, `--font`, `--radius-lg`, ...) are gone: a customer `site.css` that set them changes nothing now. Dark mode is the class `dark` on `<html>` (set before the page is drawn by `/_kamubase/theme-mode.js` from the system's scheme), not a `prefers-color-scheme` block: a theme's dark colours go in `.dark { }`. `/_kamubase/theme.css` sets `--primary`, `--primary-foreground`, `--ring` and `--sidebar-primary` from `KAMUBASE_SITE_ACCENT`, and `--kb-primary-text` (the accent at 4.5:1 as text).
+- `app.ui` keeps its API but writes Basecoat's markup: `.btn` with `data-variant` and `data-size`, `.field`, `.input`, `.select`, `.textarea`, `.card` with `header`/`section`/`footer`, `.table`, `.badge`, `.alert`, `.empty`, `.avatar`, `.breadcrumb`, `.dropdown-menu` (a menu is Basecoat's, no longer `<details class="kb-menu">`), `dialog.dialog` with `closedby="any"` and a `<form method="dialog">` close button, `.skeleton`, `.progress`. Classes such as `kb-btn`, `kb-btn-primary`, `kb-card`, `kb-field`, `kb-input`, `kb-label`, `kb-alert`, `kb-badge`, `kb-tone-*`, `kb-menu`, `kb-dialog`, and the layout helpers `kb-stack`, `kb-row`, `kb-cluster`, `kb-spread`, `kb-grid`, `kb-muted`, `kb-mono`, `kb-hint`, `kb-form`, `kb-sr-only` are gone: use Basecoat's classes and Tailwind utilities (`flex flex-col gap-4`, `text-muted-foreground`, `font-mono`, `sr-only`). The confirm question (`data-kb-confirm`) is Basecoat's alert dialog (`role="alertdialog"`). In-page tabs are Basecoat's `.tabs`; toasts carry `data-tone`.
+- Icons are Lucide's (ISC), inline SVG with 2px strokes; the names are unchanged, plus `loader`.
+- Of two blueprints' default front pages (`app.pages.get("/")`), the first mounted answers and the others' never do, instead of stopping the start: the courses and the newsletter mount together.
+
+### New
+
+- Generated customer repos get Tailwind 4.3.5 (`tailwindcss`, `@tailwindcss/cli`, exact), Basecoat in `src/ui/basecoat/` and `src/ui/site.css` (Tailwind's theme and utilities, Basecoat's tokens and a shadcn/ui theme block), built by `pnpm build` into `public/site.css` (git-ignored), which styles the core's pages and the repo's own. `pnpm test` builds first; the publish build runs `build` before `test`.
+- Leaving a page whose save bar shows unsaved changes asks first.

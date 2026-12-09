@@ -251,6 +251,6 @@ export function legalPage(site: Site, which: "privacy" | "terms"): PageOptions {
   const note = site.operator ? "" : html`<p class="kb-legal-note">${t.defaultNote}</p>`;
   return {
     title: `${title} · ${site.name}`,
-    main: html`<article class="kb-card kb-legal"><h1>${title}</h1><p class="kb-muted">${site.name}</p>${note}${sections.map(section)}</article>`,
+    main: html`<article class="card kb-card-plain kb-legal"><h1>${title}</h1><p class="text-muted-foreground">${site.name}</p>${note}${sections.map(section)}</article>`,
   };
 }

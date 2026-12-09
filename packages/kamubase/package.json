@@ -37,7 +37,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-ui.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -48,7 +48,9 @@
     "hono": "^4.13.23"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
     "@types/node": "^26.6.11",
+    "tailwindcss": "4.3.5",
     "typescript": "^7.0.2"
   },
   "publishConfig": {

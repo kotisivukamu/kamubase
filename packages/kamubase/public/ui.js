@@ -4,12 +4,15 @@
 //   data-kb="sign-out"           signs out (data-kb-auth: the pool's base path, default /auth),
 //                                then to data-kb-home (default /)
 //   data-kb-copy[="text"]        copies the text, or the nearest code block
-//   data-kb-open="dialog-id"     opens a <dialog class="kb-dialog">; data-kb-close closes it
+//   data-kb-open="dialog-id"     opens a <dialog class="dialog"> (Basecoat's); data-kb-close or a
+//                                <form method="dialog"> closes it, so does a click on the backdrop
 //   data-kb-confirm="question"   asks first (on a button, link or form)
 //   form[data-kb-autosubmit]     submits when a select in it changes
-//   [data-kb-savebar="form-id"]  shows "unsaved changes" once that form is edited
-//   details.kb-menu              closes on Escape and outside clicks; arrow keys move
-//   [role=tablist]               in-page tabs with arrow keys
+//   [data-kb-savebar="form-id"]  shows "unsaved changes" once that form is edited, and asks before
+//                                the page is left with them
+//   .dropdown-menu               Basecoat's (basecoat.js, loaded first, opens, closes and moves through
+//                                them, and initialises one a partial update swaps in); here only:
+//                                inside a table or card, which clip, the open list is pinned to the viewport
 //   form|a[data-kb-target="name"] a partial update: sent in the background, the
 //                                named [data-kb-region]s of the answer replace this page's
 //                                (data-kb-done: what to say after a successful post)
@@ -17,6 +20,8 @@
 //   loading                      a bar at the top while a page, a partial update or a form post is on
 //                                its way (shown after 120 ms); the clicked sidebar item and submit button
 //                                answer at once. kb.loading(true|false) for page scripts.
+// In-page tabs are Basecoat's (.tabs with role=tablist). After a partial update Basecoat's own
+// MutationObserver initialises the new region's components; ui.js wires its savebars.
 // For page scripts: window.kb.toast(text, tone), kb.toastAfterReload(text, tone), kb.confirm(options),
 // kb.flushPrefetch() after a change made by a script of its own.
 // Under /_/ every fetch carries the KB-CSRF header from <meta name="kb-csrf">.
@@ -66,7 +71,7 @@ for (const type of ["pageswap", "pagereveal"]) {
     leaveTimer = setTimeout(() => {
       leaveTimer = 0;
       loading(false);
-      for (const b of document.querySelectorAll('.kb-btn[aria-busy="true"][data-kb-nav-busy]')) {
+      for (const b of document.querySelectorAll('.btn[aria-busy="true"][data-kb-nav-busy]')) {
         b.removeAttribute("aria-busy");
         b.removeAttribute("data-kb-nav-busy");
       }
@@ -79,7 +84,7 @@ for (const type of ["pageswap", "pagereveal"]) {
     leaveTimer = 0;
     loads = 1;
     loading(false);
-    for (const b of document.querySelectorAll('.kb-btn[aria-busy="true"][data-kb-nav-busy]')) {
+    for (const b of document.querySelectorAll('.btn[aria-busy="true"][data-kb-nav-busy]')) {
       b.removeAttribute("aria-busy");
       b.removeAttribute("data-kb-nav-busy");
     }
@@ -98,16 +103,18 @@ for (const type of ["pageswap", "pagereveal"]) {
     failed: body.dataset.kbFailed || "That did not work. Try again.",
   };
   const SVG = "http://www.w3.org/2000/svg";
+  // Lucide's circle-check, circle-x and info (ISC licence; see html.ts).
   const ICON_PATHS = {
-    success: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "m8.3 12.3 2.6 2.6 4.9-5.4"],
-    danger: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "m9 9 6 6M15 9l-6 6"],
-    accent: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 11v5.5M12 7.5v.5"],
+    success: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "m16 9-5.5 5.5L8 12"],
+    danger: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "m15 9-6 6", "m9 9 6 6"],
+    accent: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 16v-4", "M12 8h.01"],
   };
   const svgIcon = (tone) => {
     const svg = document.createElementNS(SVG, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("class", "kb-icon");
     svg.setAttribute("aria-hidden", "true");
+    for (const [k, v] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]]) svg.setAttribute(k, v);
     for (const d of ICON_PATHS[tone] || ICON_PATHS.accent) {
       const path = document.createElementNS(SVG, "path");
       path.setAttribute("d", d);
@@ -135,7 +142,8 @@ for (const type of ["pageswap", "pagereveal"]) {
   };
   /** A short message in the corner. tone: "success" | "danger" | "accent". */
   const toast = (text, tone = "success", timeout = 4000) => {
-    const node = el("div", `kb-toast kb-tone-${tone}`);
+    const node = el("div", "kb-toast");
+    node.dataset.tone = tone;
     node.append(svgIcon(tone), el("p", "kb-toast-text", text));
     toaster().append(node);
     setTimeout(() => {
@@ -167,27 +175,33 @@ for (const type of ["pageswap", "pagereveal"]) {
   /** Asks a question in a modal. Resolves true on confirm. */
   const confirm = ({ text, title, confirmLabel, danger } = {}) =>
     new Promise((resolve) => {
+      // Basecoat's alert dialog: no close button, the backdrop does not close it; an answer is needed.
       if (!confirmDialog) {
-        confirmDialog = el("dialog", "kb-dialog kb-dialog-sm");
+        confirmDialog = el("dialog", "alert-dialog");
+        confirmDialog.setAttribute("role", "alertdialog");
         confirmDialog.setAttribute("aria-labelledby", "kb-confirm-title");
         confirmDialog.setAttribute("aria-describedby", "kb-confirm-text");
         body.append(confirmDialog);
       }
       const d = confirmDialog;
-      const content = el("div", "kb-dialog-body");
-      const heading = el("h2", "kb-dialog-title", title || text);
+      const content = el("div");
+      const header = el("header");
+      const heading = el("h2", "", title || text);
       heading.id = "kb-confirm-title";
-      content.append(heading);
-      const p = el("p", "kb-dialog-text", title ? text : "");
+      header.append(heading);
+      const p = el("p", "", title ? text : "");
       p.id = "kb-confirm-text";
-      if (title) content.append(p);
-      const footer = el("div", "kb-dialog-footer");
-      const cancel = el("button", "kb-btn kb-btn-secondary", texts.cancel);
+      if (title) header.append(p);
+      const footer = el("footer");
+      const cancel = el("button", "btn", texts.cancel);
       cancel.type = "button";
-      const ok = el("button", `kb-btn ${danger ? "kb-btn-danger" : "kb-btn-primary"}`, confirmLabel || texts.confirm);
+      cancel.dataset.variant = "outline";
+      const ok = el("button", "btn", confirmLabel || texts.confirm);
       ok.type = "button";
+      if (danger) ok.dataset.variant = "destructive";
       footer.append(cancel, ok);
-      d.replaceChildren(content, footer);
+      content.append(header, footer);
+      d.replaceChildren(content);
       let answer = false;
       cancel.addEventListener("click", () => d.close());
       ok.addEventListener("click", () => {
@@ -231,11 +245,9 @@ for (const type of ["pageswap", "pagereveal"]) {
       }
       const closer = target.closest("[data-kb-close]");
       if (closer) closer.closest("dialog")?.close();
-      // A click on the backdrop (the dialog element itself) closes it.
-      if (target instanceof HTMLDialogElement && target.classList.contains("kb-dialog")) {
-        const r = target.getBoundingClientRect();
-        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) target.close();
-      }
+      // A click beside the box closes it: the open dialog covers the viewport (ui.css), Basecoat's
+      // box is its child, so a click on the dialog element itself is outside the box.
+      if (target instanceof HTMLDialogElement && target.classList.contains("dialog")) target.close();
     },
     true,
   );
@@ -293,93 +305,50 @@ for (const type of ["pageswap", "pagereveal"]) {
       if (pre) getSelection()?.selectAllChildren(pre);
       return;
     }
-    const label = button.querySelector("span:not(.kb-sr-only)") || button;
+    const label = button.querySelector("span:not(.sr-only)") || button;
     const before = label.textContent;
     label.textContent = texts.copied;
     setTimeout(() => (label.textContent = before), 1600);
   });
 
   // ---------- Menus ----------
-  const menus = () => document.querySelectorAll("details.kb-menu[open]");
-  const items = (menu) => [...menu.querySelectorAll(".kb-menu-item")];
-  document.addEventListener("click", (event) => {
-    for (const menu of menus()) {
-      const inside = menu.contains(event.target);
-      // Choosing an item closes the menu too.
-      if (!inside || (event.target instanceof Element && event.target.closest(".kb-menu-item"))) menu.open = false;
-    }
+  // Basecoat's dropdown menus (basecoat.js) are absolutely positioned, so a
+  // table's scrolling frame or a card would clip an open list: there it is
+  // pinned to the viewport instead (CSSOM, which the CSP allows; no style
+  // attribute), and closed on scroll, where it would drift from its button.
+  const pinned = new Set();
+  const pin = (root) => {
+    const button = root.querySelector(":scope > button");
+    const list = root.querySelector(":scope > [data-popover]");
+    if (!button || !list || button.getAttribute("aria-expanded") !== "true" || !root.closest(".kb-table-wrap, .card")) return;
+    const r = button.getBoundingClientRect();
+    list.style.position = "fixed";
+    list.style.margin = "0";
+    list.style.right = "auto";
+    list.style.bottom = "auto";
+    const width = list.offsetWidth;
+    const left = list.dataset.align === "start" ? r.left : r.right - width;
+    list.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+    const below = r.bottom + 4;
+    list.style.top = `${below + list.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - list.offsetHeight - 4) : below}px`;
+    pinned.add(root);
+  };
+  // basecoat.js announces an opening menu before it shows it.
+  document.addEventListener("basecoat:popover", (event) => {
+    const root = event.detail?.source;
+    if (root instanceof Element && root.classList.contains("dropdown-menu")) queueMicrotask(() => pin(root));
   });
-  document.addEventListener(
-    "toggle",
+  addEventListener(
+    "scroll",
     (event) => {
-      const menu = event.target;
-      if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains("kb-menu") || !menu.open) return;
-      for (const other of menus()) if (other !== menu) other.open = false;
-      // Inside a scrolling table the list would be clipped: pin it to the
-      // viewport instead (CSSOM, which the CSP allows; no style attribute).
-      const list = menu.querySelector(".kb-menu-list");
-      if (list && menu.closest(".kb-table-wrap")) {
-        const r = menu.querySelector("summary").getBoundingClientRect();
-        list.style.position = "fixed";
-        list.style.right = "auto";
-        const width = list.offsetWidth;
-        const left = menu.classList.contains("kb-menu-start") ? r.left : r.right - width;
-        list.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
-        const below = r.bottom + 6;
-        list.style.top = `${below + list.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - list.offsetHeight - 6) : below}px`;
+      for (const root of pinned) {
+        if (event.target instanceof Node && root.contains(event.target)) continue;
+        pinned.delete(root);
+        if (typeof root.close === "function" && root.querySelector(":scope > button")?.getAttribute("aria-expanded") === "true") root.close(false);
       }
     },
     true,
   );
-  // A pinned list would drift from its button on scroll: close it.
-  addEventListener("scroll", () => {
-    for (const open of menus()) if (open.closest(".kb-table-wrap")) open.open = false;
-  }, true);
-  document.addEventListener("keydown", (event) => {
-    const menu = event.target instanceof Element && event.target.closest("details.kb-menu");
-    if (event.key === "Escape") {
-      for (const open of menus()) {
-        open.open = false;
-        open.querySelector("summary")?.focus();
-      }
-      return;
-    }
-    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    if (!menu.open) menu.open = true;
-    const list = items(menu);
-    const i = list.indexOf(document.activeElement);
-    const next =
-      event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : event.key === "ArrowDown" ? (i + 1) % list.length : (i - 1 + list.length) % list.length;
-    list[next]?.focus();
-  });
-
-  // ---------- In-page tabs ----------
-  const tablists = (root) => {
-  for (const list of root.querySelectorAll('[role="tablist"]')) {
-    const tabs = [...list.querySelectorAll('[role="tab"]')];
-    const select = (tab) => {
-      for (const t of tabs) {
-        const on = t === tab;
-        t.setAttribute("aria-selected", String(on));
-        t.tabIndex = on ? 0 : -1;
-        const panel = document.getElementById(t.getAttribute("aria-controls"));
-        if (panel) panel.hidden = !on;
-      }
-    };
-    for (const tab of tabs) {
-      tab.addEventListener("click", () => select(tab));
-      tab.addEventListener("keydown", (event) => {
-        const i = tabs.indexOf(tab);
-        const to = event.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : event.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
-        if (!to) return;
-        event.preventDefault();
-        select(to);
-        to.focus();
-      });
-    }
-  }
-  };
 
   // ---------- Forms ----------
   document.addEventListener("change", (event) => {
@@ -407,15 +376,22 @@ for (const type of ["pageswap", "pagereveal"]) {
     };
     form.addEventListener("input", update);
     form.addEventListener("change", update);
+    // Saving is leaving on purpose: no question then.
+    form.addEventListener("submit", () => delete bar.dataset.dirty);
     form.addEventListener("reset", () => setTimeout(update));
     // Browsers may restore typed values on back/forward; take them as the baseline only on a fresh load.
     window.addEventListener("pageshow", (e) => (e.persisted ? update() : (loaded = state())));
   }
   };
 
-  /** What needs wiring in a piece of page: the whole page at load, a region after an update. */
+  // Leave protection: closing the tab or following a link with unsaved
+  // changes asks first (the browser's own question).
+  addEventListener("beforeunload", (event) => {
+    if (document.querySelector("[data-kb-savebar][data-dirty]")) event.preventDefault();
+  });
+
+  /** What needs wiring in a piece of page: the whole page at load, a region after an update. (Basecoat's components wire themselves.) */
   const wire = (root) => {
-    tablists(root);
     savebars(root);
   };
   wire(document);
@@ -509,7 +485,7 @@ for (const type of ["pageswap", "pagereveal"]) {
   // followed as a navigation. 4xx with the regions (a form with its errors)
   // is swapped in like a success; 5xx, no network or an answer without them
   // leave the page as it was, with a toast. Without JS the same form posts.
-  const announcer = el("div", "kb-sr-only");
+  const announcer = el("div", "sr-only");
   announcer.setAttribute("aria-live", "polite");
   body.append(announcer);
   const announce = (text) => {
@@ -668,7 +644,7 @@ for (const type of ["pageswap", "pagereveal"]) {
       announce((alert?.textContent || "").trim() || texts.failed);
     } else {
       restoreFocus(memo);
-      const flash = updated.map((r) => r.querySelector(".kb-alert, .kb-banner")).find(Boolean);
+      const flash = updated.map((r) => r.querySelector(".alert")).find(Boolean);
       if (ctx.done && !flash) toast(ctx.done);
       else announce((flash?.textContent || "").trim() || texts.updated);
     }
@@ -746,7 +722,7 @@ for (const type of ["pageswap", "pagereveal"]) {
     const submitter = event.submitter instanceof HTMLElement ? event.submitter : form.querySelector('[type="submit"], button:not([type])');
     const action = new URL(submitter?.getAttribute("formaction") || form.getAttribute("action") || location.href, location.href);
     if (!leaving(action)) return;
-    if (submitter?.classList.contains("kb-btn")) {
+    if (submitter?.classList.contains("btn")) {
       submitter.setAttribute("aria-busy", "true");
       submitter.setAttribute("data-kb-nav-busy", "");
     }

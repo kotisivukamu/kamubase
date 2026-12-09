@@ -97,11 +97,11 @@ test("every ui helper escapes the text it is given", () => {
 test("fields wire labels, hints and errors for assistive technology", () => {
   const ui = createUi("fi");
   const field = ui.input({ label: "Sähköposti", name: "email", id: "email", hint: "Työosoite", error: "Tarkista osoite", optional: true }).value;
-  assert.match(field, /<label class="kb-label" for="email">Sähköposti <span class="kb-optional">\(valinnainen\)<\/span><\/label>/);
+  assert.match(field, /<label for="email">Sähköposti <span class="kb-optional">\(valinnainen\)<\/span><\/label>/);
   assert.match(field, /aria-describedby="email-error email-hint"/);
   assert.match(field, /aria-invalid="true"/);
   const icon = ui.button({ label: "Asetukset", icon: "settings", iconOnly: true }).value;
-  assert.match(icon, /<span class="kb-sr-only">Asetukset<\/span>/);
+  assert.match(icon, /<span class="sr-only">Asetukset<\/span>/);
   assert.match(icon, /aria-hidden="true"/);
   const pages = ui.pagination({ page: 5, pages: 9, href: (n) => `?page=${n}`, total: 180, perPage: 20 }).value;
   assert.match(pages, /aria-current="page">5</);
@@ -111,12 +111,13 @@ test("fields wire labels, hints and errors for assistive technology", () => {
 test("theme.css derives readable accent text and a visible dark accent from any accent", () => {
   for (const accent of ["#1f3a5f", "#F0c020", "#ffffff", "#000000", "#e11d48", "#22c55e"]) {
     const css = themeCss(loadSite({ KAMUBASE_SITE_ACCENT: accent }, "https://x.example.fi"));
-    const [light, dark] = css.split("@media");
+    const [light, dark] = css.split(".dark {");
     const pick = (block: string, name: string) => new RegExp(`--${name}: (#[0-9a-fA-F]{6});`).exec(block)![1]!;
-    assert.ok(contrast(pick(light!, "accent-text"), "#fafafa") >= 4.5, `${accent} light text`);
-    assert.ok(contrast(pick(light!, "accent"), pick(light!, "on-accent")) >= 4.5 || ["#e11d48", "#22c55e"].includes(accent), `${accent} on-accent`);
-    assert.ok(contrast(pick(dark!, "accent-text"), "#111113") >= 4.5, `${accent} dark text`);
-    assert.ok(contrast(pick(dark!, "accent"), "#111113") >= 3, `${accent} dark accent`);
+    assert.ok(contrast(pick(light!, "kb-primary-text"), "#ffffff") >= 4.5, `${accent} light text`);
+    assert.equal(pick(light!, "ring"), pick(light!, "kb-primary-text"));
+    assert.ok(contrast(pick(light!, "primary"), pick(light!, "primary-foreground")) >= 4.5 || ["#e11d48", "#22c55e"].includes(accent), `${accent} on-accent`);
+    assert.ok(contrast(pick(dark!, "kb-primary-text"), "#171717") >= 4.5, `${accent} dark text`);
+    assert.ok(contrast(pick(dark!, "primary"), "#171717") >= 3, `${accent} dark accent`);
   }
 });
 
@@ -253,7 +254,7 @@ test("kamutalk's moderator page: moderators only, the list blueprint", async () 
   assert.match(page, /<div class="kb-region" data-kb-region="comments" id="kb-region-comments" tabindex="-1">/);
   assert.match(page, /<form method="post" action="\/admin\/comments\/1\/approve" data-kb-target="comments"><input type="hidden" name="back" value="\/admin\/comments">/);
   assert.match(page, /<form method="post" action="\/admin\/comments\/1\/delete" data-kb-target="comments">.*?<button[^>]*type="submit"[^>]*data-kb-confirm="Poistetaanko kommentti\?/);
-  assert.match(page, /<span class="kb-avatar kb-avatar-sm kb-avatar-\d" aria-hidden="true">AB<\/span>/);
+  assert.match(page, /<span class="avatar kb-hue-\d" data-size="sm" aria-hidden="true"><span>AB<\/span><\/span>/);
   assert.doesNotMatch(page, NOTHING_INLINE);
   assert.doesNotMatch(page, /<script>alert/);
 

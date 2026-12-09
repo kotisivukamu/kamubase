@@ -212,7 +212,7 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   // Focus went to the same button in the row that took its place.
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Hyväksy");
   assert.equal(await page.evaluate(() => document.activeElement?.closest("form")?.getAttribute("action")), "/admin/comments/2/approve");
-  await page.waitForFunction(() => document.querySelector("[aria-live=polite].kb-sr-only")?.textContent === "Kommentti hyväksytty.");
+  await page.waitForFunction(() => document.querySelector("[aria-live=polite].sr-only")?.textContent === "Kommentti hyväksytty.");
 
   // Keyboard only: Enter on the focused button, twice in a row.
   await page.keyboard.press("Enter");
@@ -243,10 +243,10 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   await page.waitForURL(/status=visible/);
   const visible = await pending(page).count();
   await pending(page).first().getByRole("button", { name: "Poista" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Peruuta" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Peruuta" }).click();
   assert.equal(await pending(page).count(), visible);
   await pending(page).first().getByRole("button", { name: "Poista" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Poista" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Poista" }).click();
   await page.getByText("Kommentti poistettu.").waitFor();
   assert.equal(await pending(page).count(), visible - 1);
   assert.equal(await kept(page), true, "still no reload");
@@ -308,13 +308,13 @@ test("the style guide's demo: validation error, server error, slow answer, redir
   // Then right: the list and the page header change together.
   await page.getByLabel("New task").fill("Kirjoita testi");
   await page.getByLabel("New task").press("Enter");
-  await page.locator(".kb-alert-text", { hasText: "Task added." }).waitFor();
+  await page.locator(".alert section", { hasText: "Task added." }).waitFor();
   await page.getByRole("cell", { name: "Kirjoita testi" }).waitFor();
   assert.match(await page.locator(".kb-page-description").innerText(), /^3 open of 4\./);
   // Server error: a toast, the page as it was.
   const before = await page.locator('[data-kb-region="sg-tasks"]').innerHTML();
   await page.getByRole("button", { name: "Server error" }).click();
-  await page.locator(".kb-toast.kb-tone-danger").waitFor();
+  await page.locator(".kb-toast[data-tone=danger]").waitFor();
   assert.equal(await page.locator('[data-kb-region="sg-tasks"]').innerHTML(), before);
   // A slow answer: the button is busy, a second click does nothing, the region dims.
   const slow = page.getByRole("button", { name: "Slow answer (1.5 s)" });
@@ -322,7 +322,7 @@ test("the style guide's demo: validation error, server error, slow answer, redir
   assert.equal(await slow.getAttribute("aria-busy"), "true");
   await page.locator('[data-kb-region="sg-tasks"][data-kb-loading]').waitFor();
   await slow.click({ force: true });
-  await page.locator(".kb-alert-text", { hasText: "Saved, slowly." }).waitFor();
+  await page.locator(".alert section", { hasText: "Saved, slowly." }).waitFor();
   assert.equal(await kept(page), true);
   // A redirect elsewhere is a navigation.
   await page.getByRole("button", { name: "Redirect elsewhere" }).click();
@@ -356,4 +356,51 @@ test("without JavaScript the same forms post and the page loads again", { timeou
   await context.close();
   assert.deepEqual(problems.filter((p) => !expectedStatus(p)), []);
   problems.length = 0;
+});
+
+test("Basecoat's parts on a partial update, at 1280 and 390 px: a swapped-in row menu, the confirm dialog, the save bar", { timeout: 90_000 }, async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    const context = await newContext({ viewport });
+    const page = await context.newPage();
+    await page.goto("/_kamubase/styleguide/list");
+    await mark(page);
+    // A link tab updates the list region in place: the same document, the new address.
+    await page.getByRole("link", { name: /Pending/ }).click();
+    await page.waitForURL(/status=pending/);
+    assert.equal(await kept(page), true, `${viewport.width}: no reload`);
+    // The row menu came in with the region: basecoat.js started it (its MutationObserver), and it opens in full.
+    const trigger = page.locator("tbody .dropdown-menu > button").first();
+    await trigger.click();
+    assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+    const item = page.getByRole("menuitem", { name: "Resend confirmation" }).first();
+    await item.waitFor();
+    const box = (await item.boundingBox())!;
+    const atPoint = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest("[role=menuitem]")?.textContent, [box.x + box.width / 2, box.y + box.height / 2]);
+    assert.equal(atPoint, "Resend confirmation", `${viewport.width}: the menu is not clipped`);
+    await page.keyboard.press("Escape");
+    assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+    // The confirm flow from a menu item: Basecoat's alert dialog, Cancel goes back.
+    await trigger.click();
+    await page.getByRole("menuitem", { name: "Remove" }).first().click();
+    const ask = page.getByRole("alertdialog");
+    await ask.waitFor();
+    assert.match(await ask.innerText(), /from the list\?/);
+    await ask.getByRole("button", { name: "Peruuta" }).click();
+    await ask.waitFor({ state: "hidden" });
+    // Nothing wider than the screen.
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${viewport.width}: no sideways scroll on the list`);
+
+    // The save bar: an edit shows it; leaving asks first.
+    await page.goto("/_kamubase/styleguide/form");
+    await page.getByLabel("Title").fill("Leivonnan jatkokurssi");
+    await page.getByText("Unsaved changes").waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${viewport.width}: no sideways scroll on the form`);
+    const asked = new Promise<string>((resolve) => page.once("dialog", (dialog) => (resolve(dialog.type()), void dialog.dismiss())));
+    await page.evaluate(() => void (location.href = "/_kamubase/styleguide"));
+    assert.equal(await asked, "beforeunload", `${viewport.width}: leaving with unsaved changes asks first`);
+    await settle();
+    assert.match(page.url(), /styleguide\/form/, `${viewport.width}: and stays when told to`);
+    await context.close();
+  }
+  assert.deepEqual(problems, []);
 });

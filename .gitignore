@@ -3,3 +3,7 @@ dist
 data
 .env
 blueprints/newsletter/vendor
+packages/kamubase/public/ui.css
+packages/kamubase/public/basecoat.js
+packages/kamubase/public/basecoat-*.svg
+templates/base/public/site.css

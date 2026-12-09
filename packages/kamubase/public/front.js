@@ -36,7 +36,8 @@
     const status = form.querySelector(".kb-status");
     if (!status) return;
     status.textContent = text;
-    status.className = `kb-status kb-tone-${TONES[kind]}`;
+    status.className = "kb-status";
+    status.dataset.tone = TONES[kind];
     status.setAttribute("role", kind === "error" ? "alert" : "status");
     status.hidden = !text;
   };

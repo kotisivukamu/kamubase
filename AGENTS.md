@@ -761,7 +761,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 - **Styling**: library pages load `/_kamubase/ui.css` (the design system,
   below), `/_kamubase/theme.css` (the accent), the page's own CSS, and last
   `/site.css`, which is empty until a customer repo serves its own
-  (`public/site.css` of a repo). The LMS's pages load the same `ui.css`.
+  (`public/site.css` of a repo, built from `src/ui/site.css`). The LMS's
+  pages load the same `ui.css`.
 - **Override order**: `app.routes` (the app's, then the customer repo's
   routes) first, then `app.pages` (an app's default pages, e.g. the LMS's
   shell at `/`), then the library's `/` and `/site.css`. The defaults are
@@ -1604,11 +1605,36 @@ themselves (`app.clientIp(c)`).
 
 ## Design system (UI of an app's own pages)
 
-Every kamubase app's pages share one design system in `@kamubase/core`: tokens
-and components in `public/ui.css`, small behaviours in `public/ui.js`,
-server-side helpers in `src/ui.ts` (`app.ui`), page shells in
-`src/layout.ts`. Build new pages from these; do not hand-roll buttons,
-fields, tables or page frames, and do not add a second palette. The living
+Every kamubase app's pages share one design system in `@kamubase/core`:
+Tailwind 4 and [Basecoat](https://github.com/hunvreus/basecoat) (shadcn/ui's
+components as CSS classes and small scripts), with shadcn/ui's tokens.
+Chosen because coding agents already know that vocabulary (`.btn`, `.card`,
+`bg-primary`, `text-muted-foreground`, a pasted shadcn theme), and because
+a customer repo owns its UI as code: it gets the same Basecoat copy and
+Tailwind build as the core.
+
+- **Where things are.** `ui/basecoat/` (repo root) is the vendored Basecoat
+  1.4.5 (MIT; its `README.md` lists the patches and how to re-vendor it).
+  The core's CSS entry is `packages/kamubase/ui/ui.css`: Tailwind, Basecoat
+  (vega style), `ui/theme.css` (kamubase's own tokens: `--success`,
+  `--warning`, `--kb-primary-text`, layout widths) and `ui/kamubase.css`
+  (kamubase's own parts, `kb-*`, in Basecoat's style and tokens). `pnpm build`
+  (`scripts/build-ui.ts`) compiles it with the Tailwind CLI into
+  `public/ui.css` (scanning the core's and the blueprints' `.ts`/`.js` for
+  classes; git-ignored, shipped in the npm package), writes
+  `public/basecoat.js` (Basecoat's `basecoat.js` registry, `dropdown-menu.js`,
+  `tabs.js`, `popover.js`) and copies Basecoat's mark icons
+  (`basecoat-*.svg`). Server-side helpers are in `src/ui.ts` (`app.ui`),
+  small behaviours in `public/ui.js`, page shells in `src/layout.ts`. Every
+  page loads `/_kamubase/ui.css`, `/_kamubase/theme.css`, its own CSS and
+  last `/site.css`; `/_kamubase/theme-mode.js` (blocking, in the head),
+  `/_kamubase/basecoat.js`, `/_kamubase/ui.js` and its own scripts.
+- Build new pages from these; do not hand-roll buttons, fields, tables or
+  page frames, and do not add a second palette. Layout is Tailwind
+  utilities in the markup (`flex flex-col gap-4`, `grid gap-4`,
+  `flex flex-wrap items-center gap-2`, `text-muted-foreground`, `font-mono`,
+  `sr-only`); a class the core's TS or JS writes is in the build (blueprint
+  code in this repo is scanned too). The living
 style guide renders every part with the call that made it:
 `/_kamubase/styleguide` (on when `KAMUBASE_URL` is localhost/127.0.0.1, or
 with `KAMUBASE_STYLEGUIDE=1`; `=0` forces it off; never on a customer
@@ -1652,9 +1678,12 @@ instance by default). Open it before building a page.
   only for HTML you wrote yourself. `main` as a plain string is still taken
   as trusted HTML (older pages); prefer `Html`. `attrs` refuses `style` and
   `on*` attributes, so the CSP cannot be broken through a helper.
-- **Helpers** (`app.ui`, in the site's language): `button` (variants
-  `primary` one per view, `secondary` default, `ghost` in dense rows,
-  `danger` / `danger-outline` for what cannot be undone; `size`, `icon`,
+- **Helpers** (`app.ui`, in the site's language; they write Basecoat's
+  markup and are the escaping layer: Basecoat's own macros do not escape):
+  `button` (variants `primary` one per view, `secondary` default (Basecoat's
+  `outline`), `ghost` in dense rows, `danger` / `danger-outline` (Basecoat's
+  `destructive`, and kamubase's `destructive-outline`) for what cannot be
+  undone; `size`, `icon`,
   `iconOnly` with the label as its accessible name, `busy`, `href`,
   `confirm`, `target`), `form`, `region`, `partial` (see "Speed" below), `input` / `textarea` / `select` / `checkbox` (`switch: true`)
   / `radios` (visible label, `hint`, `error`, `optional`), `card`, `table`
@@ -1662,17 +1691,34 @@ instance by default). Open it before building a page.
   labelled cards on phones), `badge(label, tone)` (tones `neutral`,
   `accent`, `success`, `warning`, `danger`), `alert` (`banner: true` for a
   full-width strip), `empty`, `pagination`, `tabs`, `breadcrumbs`,
-  `avatar`, `menu` (on `<details>`), `dialog`, `code` (with copy; `wrap: true` for a command to copy),
+  `avatar`, `menu` (Basecoat's `.dropdown-menu`), `dialog` (Basecoat's
+  `dialog.dialog`, `closedby="any"`, a `<form method="dialog">` close
+  button), `code` (with copy; `wrap: true` for a command to copy),
   `skeleton`, `spinner`, `toolbar`, `formSection`, `saveBar`, `stats`, `dl` (`stacked: true` puts labels above values in a narrow card),
-  `result`, `progress` (a labelled bar), `icon(name)` (`ICON_NAMES`). The same classes (`kb-btn`,
-  `kb-input`, `kb-card`, ...) work from client-side code, as the LMS's
-  scripts use them.
+  `result`, `progress` (a labelled bar), `icon(name)` (`ICON_NAMES`, Lucide's
+  icons, ISC, inline SVG; no icon font, nothing from another host). Basecoat
+  parts without a helper (accordion, popover, `.tabs` in-page tabs, `.kbd`,
+  ...) are written as Basecoat's markup; the same classes (`.btn` with
+  `data-variant`, `.input`, `.card`, `.badge`, `.alert`) work from
+  client-side code, as the LMS's scripts use them (`asButton`, `badge` in
+  `public/courses/dom.js`). Kamubase's own parts in Basecoat's style:
+  pagination, spinner, success/warning tones (badges, alerts), tables that
+  turn into labelled cards on phones, link tabs with counts, toolbar, form
+  sections and the save bar, stats, `dl`, result, the toaster.
 - **Behaviour without inline script**: `/_kamubase/ui.js` loads on every
   library page and is wired by attributes: `data-kb-open="dialog-id"` /
   `data-kb-close`, `data-kb-confirm="question"` (plus `-title`, `-label`,
-  `-danger`) on a button, link or form, `data-kb-copy`, `data-kb="sign-out"`,
-  `form[data-kb-autosubmit]` (selects submit on change), menus closing on
-  Escape and outside clicks with arrow keys, `role="tablist"` tabs. Page
+  `-danger`) on a button, link or form (asked in Basecoat's alert dialog),
+  `data-kb-copy`, `data-kb="sign-out"`, `form[data-kb-autosubmit]` (selects
+  submit on change), `[data-kb-savebar]` (shows unsaved changes and asks
+  before the page is left with them). Dropdown menus and in-page tabs are
+  Basecoat's scripts (`/_kamubase/basecoat.js`): its registry starts every
+  component at load and, by a MutationObserver on the document, any that a
+  partial update swaps in, so a region's menus work with no call. ui.js
+  only pins an open menu inside a table or card to the viewport (Basecoat's
+  popover is absolute and those clip). Never Basecoat's inline `onclick`
+  examples or the toast's `action.onclick`: the CSP forbids them; open a
+  dialog with `data-kb-open` or `commandfor` + `command="show-modal"`. Page
   scripts get `kb.toast(text, tone)`, `kb.toastAfterReload(text, tone)` and
   `await kb.confirm({ text, danger })`; a page script listening for clicks
   runs after a confirm was answered yes.
@@ -1734,37 +1780,41 @@ instance by default). Open it before building a page.
     `prefers-reduced-motion`; browsers without cross-document view
     transitions navigate as before. Do not give another element those
     names.
-- **Tokens** (custom properties on `:root`, light and dark by
-  `prefers-color-scheme`): colour roles `--bg`, `--surface`,
-  `--surface-muted`, `--surface-raised`, `--line`, `--line-strong`,
-  `--line-input`, `--text`, `--muted`, `--subtle`, `--accent`,
-  `--on-accent`, `--accent-text`, `--accent-soft`, `--success`,
-  `--warning`, `--danger` (each with `-soft` and `-line`),
-  `--danger-solid`, `--ring`; type `--font` (system stack only),
-  `--mono`, `--fs-xs` … `--fs-3xl`; space `--sp-1` … `--sp-12` (4px grid);
-  `--radius-sm/--radius/--radius-lg`, `--shadow-xs` … `--shadow-lg`,
-  `--control` heights. Use tokens, never literal colours. `theme.css`
-  derives `--on-accent`, `--accent-text` (4.5:1 on the page) and a dark-mode
-  accent (3:1 on the dark surface) from `KAMUBASE_SITE_ACCENT`, so any brand
-  colour stays readable. A customer's `/site.css` restyles everything by
-  overriding tokens; overriding `--accent` by hand needs `--on-accent` and
-  `--accent-text` too. Vocabulary shared with a Tailwind site theme: a
-  site's `--color-primary` is `--accent`, `--color-primary-dark` ≈
-  `--accent-text`, `--color-surface(-muted)` is `--surface(-muted)`,
-  `--color-ring` is `--ring`, `--font-sans` is `--font`; status pills follow
-  a task list's states (open/progress/done/blocked ≈
-  accent/warning/success/danger).
+- **Tokens** are shadcn/ui's (Basecoat's defaults, oklch): `--background`,
+  `--foreground`, `--card(-foreground)`, `--popover(-foreground)`,
+  `--primary(-foreground)`, `--secondary(-foreground)`,
+  `--muted(-foreground)`, `--accent(-foreground)` (hovered menu items, not
+  the brand), `--destructive`, `--border`, `--input`, `--ring`, `--radius`,
+  `--sidebar-*`, `--chart-1` … `--chart-5`, light on `:root` and dark on
+  `.dark`; kamubase adds `--success`, `--warning` (as Tailwind colours too:
+  `text-success`) and `--kb-primary-text`. Dark mode is the class `dark` on
+  `<html>`, set from the system's scheme by `/_kamubase/theme-mode.js` before
+  the page is drawn (and from `localStorage.themeMode` if set by
+  `basecoat.theme.set()`); never a `prefers-color-scheme` block in page
+  CSS, use `.dark`. Spacing, type and radii are Tailwind's (`--spacing`,
+  `--text-*`, `--radius-*` from `--radius`). Use tokens, never literal
+  colours. The order that decides: Basecoat's defaults in `@layer theme`
+  (patched so), then `/_kamubase/theme.css` (unlayered: `--primary`,
+  `--primary-foreground`, `--ring`, `--sidebar-primary`, `--kb-primary-text`
+  derived from `KAMUBASE_SITE_ACCENT`, text at 4.5:1 and the dark accent at
+  3:1, so any brand colour stays readable), then the customer's `/site.css`
+  (a repo's `src/ui/site.css` theme block, unlayered, loaded last), so one
+  theme block styles the core's pages and the repo's own. A customer repo's
+  `site.css` is Tailwind's theme and utilities (no preflight, which would
+  undo the core's base styles) plus Basecoat's tokens; Basecoat's
+  components come from the core's `ui.css`.
 - **Accessibility rules**: every control has a visible label (the helpers
   write it; icon-only buttons carry a hidden one); hints and errors are tied
   with `aria-describedby`, errors set `aria-invalid` and say what to do;
   errors in `role="alert"`, other messages `role="status"`; never remove a
   focus outline without an equally visible replacement (`--ring`); everything
-  works by keyboard (native buttons, links, `<details>`, `<dialog>`); text
+  works by keyboard (native buttons, links, Basecoat's menus and tabs, `<dialog>`); text
   colours are AA on their surfaces in both schemes; status is never colour
   alone (badges have words); motion is off under `prefers-reduced-motion`.
 - **Pages keep the CSP**: no `style=`, no inline `<script>`, no `on*=`,
-  nothing from another host, no `data:` URLs (img-src forbids them; the
-  select chevron is a CSS gradient). Position things from scripts through
+  nothing from another host, no `data:` URLs (img-src forbids them;
+  Basecoat's select chevron and checkbox mark are same-origin SVG files by a
+  patch). Position things from scripts through
   CSSOM (`el.style.top = ...`), which the CSP allows. Page CSS goes in the
   app's `public/` and is passed in `styles`. `test/ui.test.ts` checks the
   helpers escape and the pages carry nothing inline; the e2e fails on any

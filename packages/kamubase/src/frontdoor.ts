@@ -282,7 +282,7 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
   const next = state.next ? raw(` data-next="${html`${state.next}`}"`) : "";
   const page = (main: Html): PageOptions => ({ main: html`${main}${credit}`, layout: "door", scripts: ["/_kamubase/front.js"] });
   if (!state.userPool) {
-    return page(html`${hero}<section class="kb-card kb-door-card kb-door-staff"><h2 class="kb-card-title">${t.panelTitle}</h2><p class="kb-muted">${t.panelText}</p>${ui.button({ label: t.panelLink, href: "/_/", variant: "primary", block: true, icon: "lock" })}${foot}</section>`);
+    return page(html`${hero}<section class="card kb-card-plain kb-door-card kb-door-staff"><h2 class="kb-card-title">${t.panelTitle}</h2><p class="text-muted-foreground">${t.panelText}</p>${ui.button({ label: t.panelLink, href: "/_/", variant: "primary", block: true, icon: "lock" })}${foot}</section>`);
   }
   if (!state.user) {
     const error = state.linkError
@@ -300,11 +300,11 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
     const codeStep = codes
       ? html`<div class="kb-code-step" hidden>
 <h2 class="kb-card-title kb-door-title">${t.codeTitle}</h2>
-<p class="kb-muted kb-code-to">${t.codeSentTo} <strong data-kb-email></strong></p>
-<form class="kb-form" data-kb="code"${next} ${messages(t, "")} data-wrong="${t.codeWrong}" data-resent="${t.resent}">
+<p class="text-muted-foreground kb-code-to">${t.codeSentTo} <strong data-kb-email></strong></p>
+<form class="grid gap-4" data-kb="code"${next} ${messages(t, "")} data-wrong="${t.codeWrong}" data-resent="${t.resent}">
 <input type="email" name="email" autocomplete="username" hidden>
-<div class="kb-field">
-<label class="kb-label" for="kb-otp">${t.code}</label>
+<div class="field">
+<label for="kb-otp">${t.code}</label>
 <div class="kb-otp">
 <input id="kb-otp" class="kb-otp-input" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" spellcheck="false" required>
 <div class="kb-otp-slots" aria-hidden="true">${raw('<span class="kb-otp-slot"></span>'.repeat(6))}</div>
@@ -320,11 +320,11 @@ ${ui.button({ label: t.resend, variant: "ghost", size: "sm", icon: "mail", class
 </div>`
       : "";
     return page(html`${hero}
-<section class="kb-card kb-door-card kb-signin" aria-labelledby="kb-signin">
+<section class="card kb-card-plain kb-door-card kb-signin" aria-labelledby="kb-signin">
 <div class="kb-email-step">
 <h2 class="kb-card-title kb-door-title" id="kb-signin">${state.inviteOnly ? t.signInTitle : t.signInOrJoin}</h2>
 ${error}
-<form class="kb-form" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
+<form class="grid gap-4" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
 ${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : undefined })}
 ${ui.button({ label: codes ? t.next : t.sendLink, type: "submit", variant: "primary", block: true })}
 ${status}
@@ -339,10 +339,10 @@ ${foot}
   const user = state.user;
   const name = user.name || user.email;
   if (state.termsPending) {
-    return page(html`${hero}<section class="kb-card kb-door-card kb-terms" aria-labelledby="kb-terms">
+    return page(html`${hero}<section class="card kb-card-plain kb-door-card kb-terms" aria-labelledby="kb-terms">
 <h2 class="kb-card-title kb-door-title" id="kb-terms">${lt.termsTitle}</h2>
-<p class="kb-muted kb-code-to">${user.email}</p>
-<form class="kb-form" data-kb="terms"${next} ${messages(t, "")}>
+<p class="text-muted-foreground kb-code-to">${user.email}</p>
+<form class="grid gap-4" data-kb="terms"${next} ${messages(t, "")}>
 <p class="kb-door-notice">${lt.termsText.before}<a href="${links.privacy}" target="_blank" rel="noopener">${lt.privacyFrom}</a>${lt.termsText.after}</p>
 <label class="kb-consent"><input type="checkbox" name="accept" required><span>${lt.termsCheck.before}<a href="${links.terms}" target="_blank" rel="noopener">${lt.termsInSentence}</a>${lt.termsCheck.after}</span></label>
 ${ui.button({ label: lt.termsAccept, type: "submit", variant: "primary", block: true })}
@@ -352,9 +352,9 @@ ${status}
 ${foot}
 </section>`);
   }
-  return page(html`${hero}<section class="kb-card kb-door-card kb-profile">
+  return page(html`${hero}<section class="card kb-card-plain kb-door-card kb-profile">
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
-<div class="kb-profile-who"><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="kb-muted kb-profile-email">${user.email}</p>` : ""}</div></div>
+<div class="kb-profile-who"><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="text-muted-foreground kb-profile-email">${user.email}</p>` : ""}</div></div>
 <div class="kb-profile-actions">
 ${state.hasRole ? ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings", block: true }) : ""}
 ${ui.button({ label: t.myAccount, href: "/profile", icon: "user", block: true })}

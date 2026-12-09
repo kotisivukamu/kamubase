@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { test } from "node:test";
 import { createLms } from "./blueprint-apps.ts";
 import { createTalk } from "./blueprint-apps.ts";
@@ -124,8 +125,17 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   // The stylesheets in order, the customer's last.
   const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
   assert.deepEqual(links, ["/_kamubase/ui.css", "/_kamubase/theme.css", "/site.css"]);
-  assert.match(await (await call("/_kamubase/theme.css")).text(), /--accent: #F0c020;\n  --on-accent: #111111;/);
-  for (const file of ["ui.css", "ui.js", "front.js"]) assert.equal((await call(`/_kamubase/${file}`)).status, 200, file);
+  assert.match(await (await call("/_kamubase/theme.css")).text(), /--primary: #F0c020;\n  --primary-foreground: #111111;/);
+  for (const file of ["ui.css", "ui.js", "basecoat.js", "theme-mode.js", "front.js", "basecoat-chevron-down.svg"]) assert.equal((await call(`/_kamubase/${file}`)).status, 200, file);
+  // The design system's CSS goes gzipped where accepted, the same bytes unpacked.
+  const plain = await call("/_kamubase/ui.css");
+  const packed = await call("/_kamubase/ui.css", { headers: { "accept-encoding": "gzip, br" } });
+  assert.equal(packed.headers.get("content-encoding"), "gzip");
+  assert.match(packed.headers.get("vary")!, /accept-encoding/);
+  const bytes = new Uint8Array(await packed.arrayBuffer());
+  const unpacked = gunzipSync(bytes).toString("utf8");
+  assert.equal(unpacked, await plain.text());
+  assert.ok(bytes.length * 5 < unpacked.length, `${bytes.length} of ${unpacked.length}`);
   assert.equal((await call("/_kamubase/nope.js")).status, 404);
   const site = await call("/site.css");
   assert.equal(site.status, 200);
@@ -170,7 +180,7 @@ test("a customer's route for / and /site.css wins over the defaults, on both app
   const { talk, call } = await talkSetup();
   // What a customer repo's routes.ts does, after the app is made.
   talk.routes.get("/", (c) => c.html("<h1>Oma etusivu</h1>"));
-  talk.routes.get("/site.css", (c) => c.body(":root { --accent: #8a2be2; }", 200, { "content-type": "text/css" }));
+  talk.routes.get("/site.css", (c) => c.body(":root { --primary: #8a2be2; }", 200, { "content-type": "text/css" }));
   assert.equal(await (await call("/")).text(), "<h1>Oma etusivu</h1>");
   assert.match(await (await call("/site.css")).text(), /#8a2be2/);
   // The library's own paths are not replaceable.
@@ -325,12 +335,12 @@ test("the base template's routes serve its own /site.css over the default, with 
   const talk = await createTalk({ config: config(), env: {} });
   await addRoutes(talk);
   const css = await (await client(talk)("/site.css")).text();
-  assert.match(css, /loaded last/);
+  assert.match(css, /tailwindcss v4/, "the template's Tailwind build");
   assert.equal((await client(talk)("/")).status, 200);
   talk.close();
   const lms = await createLms({ config: config(), env: {}, sendEmail: async () => {} });
   await addRoutes(lms);
-  assert.match(await (await client(lms)("/site.css")).text(), /loaded last/);
+  assert.match(await (await client(lms)("/site.css")).text(), /tailwindcss v4/);
   lms.close();
 });
 
