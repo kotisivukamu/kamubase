@@ -6,9 +6,9 @@
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm build && pnpm -r typecheck",
-    "test": "pnpm build && node --test --test-timeout=120000 test/*.test.ts",
+    "test": "pnpm build && node scripts/with-tmpdir.ts node --test --test-timeout=120000 test/*.test.ts",
     "test:e2e": "pnpm build && node --test test/e2e/*.e2e.ts",
-    "test:repo": "pnpm build && node --test --test-timeout=900000 test/repo/*.repo.ts"
+    "test:repo": "pnpm build && node scripts/with-tmpdir.ts node --test --test-timeout=900000 test/repo/*.repo.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
