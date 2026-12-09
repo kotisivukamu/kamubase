@@ -95,6 +95,30 @@ trail), who sent and changed what, usage (messages sent per day), backups.
 A GET never changes anything, so mail scanners that open links do no harm.
 A token that matches nobody gets exactly the same pages.
 
+## Connect your agent
+
+End users never use MCP: editors and subscribers connect no agent. A
+superadmin can run the newsletter from their own agent (Claude Code,
+claude.ai). The agent acts for the superadmin with full access, and every
+change is in the audit trail as theirs, marked "agent: <name>".
+
+    claude mcp add --transport http newsletter https://<this instance's host>/mcp
+
+Then run `/mcp` in Claude Code (or `claude mcp login newsletter`): a
+browser opens this instance's control panel sign-in; sign in and approve.
+claude.ai: Settings, Connectors, Add custom connector, the same URL.
+
+The tools: the library's, and `subscriber_*` (list, get with consent
+details, import with the owners' consent confirmed, unsubscribe, erase),
+`campaign_*` (list, get, create, update the draft, a test to your own
+address only, delete a draft, resume a stopped send) and `sending_status`
+(read only: how mail goes out is changed on the Sending page). Sending to
+every subscriber takes two calls: `campaign_send_prepare` shows the subject,
+the recipient count and a preview and gives a token for ten minutes;
+`campaign_send` with that token sends, once, and refuses if the campaign or
+the subscribers changed in between. Connected agents are listed on
+`/_/account`, where access is removed.
+
 ## Run
 
     pnpm install

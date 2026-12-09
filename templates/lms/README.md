@@ -99,6 +99,30 @@ same code is meant to run in the browser later. Read variables from
   The example `custom_001_certificates.sql` and `GET /api/certificates` show
   how a customer would keep issued certificates of their own on top.
 
+## Connect your agent
+
+End users never use MCP: teachers and students connect no agent. A
+superadmin can run the courses from their own agent (Claude Code,
+claude.ai). The agent acts for the superadmin with full access, and every
+change is in the audit trail as theirs, marked "agent: <name>".
+
+    claude mcp add --transport http courses https://<this instance's host>/mcp
+
+Then run `/mcp` in Claude Code (or `claude mcp login courses`): a browser
+opens this instance's control panel sign-in; sign in and approve.
+claude.ai: Settings, Connectors, Add custom connector, the same URL.
+
+The tools: the library's (`whoami`, the app's tables, users and roles, files,
+the audit log), and the teachers' pages: `course_*` (list, get, create,
+update, delete), `lesson_*` (add, update, move, delete; a video from a
+YouTube or Vimeo link, or uploaded in two steps: `lesson_video_upload_url`
+then `lesson_video_attach`; files the same way), `student_*` (list, add,
+revoke, restore) and `student_status`, which tells why someone cannot see a
+course (no account, address not proven, revoked, a refunded order, not
+enrolled, the course not published). Connected agents are listed on
+`/_/account`, where access is removed. A machine-readable list of the tools
+is public at `/.well-known/oauth-protected-resource/mcp`.
+
 ## Run
 
     pnpm install

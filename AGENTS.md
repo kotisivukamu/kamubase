@@ -1048,8 +1048,18 @@ adds to the server's instructions.
   so. Never prose that mixes our words with theirs.
 - `read` for tools that only look; `write` for anything that changes data,
   `destructive: true` when it cannot be undone. Secrets and mass mail stay
-  out of tools without an owner's decision (kamunews' "send to all
-  subscribers" is not a tool).
+  out of tools without an owner's decision. Decided (2026-12): kamunews
+  sends to all subscribers only in two calls, `campaign_send_prepare` (what
+  would go out and a one-time token bound to the campaign, its content, its
+  recipients and the superadmin) and `campaign_send` (the token); its
+  sending settings and credentials stay out of tools.
+- **Apps' tools so far**: kamutalk (moderation, `apps/kamutalk/README.md`),
+  kamulms (`course_*`, `lesson_*` with videos by link or two-step upload,
+  `student_*` and the read-only `student_status` diagnosis,
+  `apps/kamulms/README.md`), kamunews (`subscriber_*`, `campaign_*`,
+  `sending_status`, `apps/kamunews/README.md`). A tool group is named by
+  its prefix; an upload is a signed URL plus a second call that attaches
+  the key, as `files_upload_url` (no file passes through `/mcp`).
 
 **The public description** (for the platform's dashboard, no secret, no
 personal data): `GET /.well-known/oauth-protected-resource/mcp` (also at

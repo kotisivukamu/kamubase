@@ -23,6 +23,7 @@ import {
   type SendResult,
   sesFeedbackEvents,
   sha256Hex,
+  type ToolSuperadmin,
   type User,
   verifySnsMessage,
 } from "@kamubase/core";
@@ -65,6 +66,7 @@ import {
 import { type Readiness, type SendingRow, sendingMain } from "./sendingpage.ts";
 import { sendingTexts } from "./sendingtext.ts";
 import { adminTexts, DEFAULT_INTRO, FRONT_STAFF, publicTexts } from "./text.ts";
+import { addNewsTools } from "./tools.ts";
 
 /** A confirmation mail to one address at most this often, whatever the form gets. */
 const CONFIRM_EVERY_MINUTES = 10;
@@ -110,6 +112,11 @@ const EMAIL =
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 const TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')";
+
+/** Who does an editor's operation: an editor (a user account) or a superadmin through an agent (/mcp). */
+export type Actor = User | ToolSuperadmin;
+/** The key of an actor's own rate limits: an editor's account id, or the superadmin's address. */
+export const actorKey = (by: Actor): string => (by.pool === "superadmin" ? `superadmin:${by.email}` : by.id);
 
 export const normalizeEmail = (raw: unknown): string | null => {
   if (typeof raw !== "string") return null;
@@ -157,6 +164,9 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     // the editor signs in on the front page by emailed link. The role counts
     // on this instance's own pages only (it mails every subscriber).
     users: "invite-only",
+    appType: "news",
+    agentInstructions:
+      "This is a newsletter (subscribers, campaigns). You act as the superadmin: find and manage subscribers, write campaign drafts, send a test to the superadmin's own address. Sending a campaign to every subscriber is two steps: campaign_send_prepare shows the recipient count and a preview and gives a token; show them to the superadmin and call campaign_send only when they say to send. How mail goes out (the sending account and its credentials) is changed only in the admin pages.",
     roles: [
       {
         name: "editor",
@@ -812,8 +822,8 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
 
   // ------------------------------------------------------------ editors: campaigns
 
-  const campaignOf = (c: Context) => {
-    const id = Number(c.req.param("id"));
+  const campaignOf = (c: Context) => campaignById(Number(c.req.param("id")));
+  const campaignById = (id: number) => {
     const row = Number.isSafeInteger(id)
       ? (db.prepare("SELECT id, subject, status, error, updated_at, started_at, sent_at, document FROM campaigns WHERE id = ?").get(id) as
           | (CampaignRow & { document: string })
@@ -860,11 +870,17 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     });
   });
 
-  routes.post("/admin/campaigns", async (c) => {
-    await requireEditor(c);
+  /** A new draft from the starter document (Heading, Text, Button, Signature). */
+  const createCampaign = (by: Actor): number => {
     const doc = starterDocument(site, pt, app.config.trustedOrigins[0] ?? base);
     const { lastInsertRowid } = db.prepare("INSERT INTO campaigns (subject, document) VALUES (?, ?)").run(subjectOf(doc), JSON.stringify(doc));
-    return c.redirect(`/admin/campaigns/${lastInsertRowid}`, 303);
+    app.audit(by, "campaign.create", `#${lastInsertRowid}`);
+    return Number(lastInsertRowid);
+  };
+
+  routes.post("/admin/campaigns", async (c) => {
+    const editor = await requireEditor(c);
+    return c.redirect(`/admin/campaigns/${createCampaign(editor)}`, 303);
   });
 
   routes.get("/admin/campaigns/:id{[0-9]+}", async (c) => {
@@ -954,11 +970,14 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     return c.json({ id: campaign.id, subject: campaign.subject, status: campaign.status, document: JSON.parse(campaign.document), ...countsOf(campaign.id) });
   });
 
-  routes.put("/admin/api/campaigns/:id{[0-9]+}", async (c) => {
-    await requireEditor(c);
-    const campaign = campaignOf(c);
+  /**
+   * Saves a draft as the editor does: the editor's document (checked and
+   * rendered now, so a document the renderer cannot handle is refused while
+   * it is edited, not at send) and the subject (default the document's own).
+   * Not audited: the editor saves as it goes.
+   */
+  const saveCampaign = (campaign: CampaignRow, input: { document?: unknown; subject?: unknown } | null) => {
     if (campaign.status !== "draft") throw new HTTPException(409, { message: "Only a draft can be edited" });
-    const input = await c.req.json().catch(() => null);
     let doc: EditorDocument;
     try {
       doc = checkDocument(input?.document);
@@ -970,11 +989,16 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     const subject = (typeof input?.subject === "string" ? input.subject : subjectOf(doc)).trim().slice(0, 500);
     if (/[\r\n]/.test(subject)) throw new HTTPException(400, { message: "subject must be one line" });
     db.prepare(`UPDATE campaigns SET document = ?, subject = ?, updated_at = ${NOW} WHERE id = ?`).run(JSON.stringify(doc), subject, campaign.id);
+  };
+
+  routes.put("/admin/api/campaigns/:id{[0-9]+}", async (c) => {
+    await requireEditor(c);
+    saveCampaign(campaignOf(c), await c.req.json().catch(() => null));
     return c.json({ ok: true });
   });
 
   /** A test goes to the signed-in editor only, exactly as a recipient would get it. */
-  const sendTest = async (editor: User, campaign: CampaignRow & { document: string }) => {
+  const sendTest = async (editor: { email: string }, campaign: CampaignRow & { document: string }) => {
     if (!campaign.subject) throw new HTTPException(400, { message: at.needsSubject });
     const own = settings();
     const body = withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), {
@@ -1003,68 +1027,99 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     return c.redirect(`/admin/campaigns/${campaign.id}?done=test`, 303);
   });
 
-  routes.post("/admin/campaigns/:id{[0-9]+}/send", async (c) => {
-    const editor = await requireEditor(c);
-    const campaign = campaignOf(c);
-    if (campaign.status !== "draft") return c.redirect(`/admin/campaigns/${campaign.id}`, 303);
+  /** What a draft must have before it goes to subscribers: the sender's footer, sending set up and tested, a subject. */
+  const sendChecks = async (campaign: CampaignRow) => {
     if (settings().footer_identity.trim() === "") throw new HTTPException(400, { message: at.needsFooter });
     if (!(await readiness()).ready) throw new HTTPException(400, { message: st.needsSending });
     if (!campaign.subject) throw new HTTPException(400, { message: at.needsSubject });
+  };
+
+  /**
+   * Sends a draft to every subscribed address: the recipients are fixed and
+   * the mail rendered in one transaction with the status change, then the
+   * send loop works through them. `guard` runs inside that transaction
+   * before anything changes (the agents' confirmation check); it throws to
+   * refuse. False when the campaign was no longer a draft.
+   */
+  const startCampaign = async (campaign: CampaignRow & { document: string }, by: Actor, guard?: () => void): Promise<boolean> => {
+    if (campaign.status !== "draft") return false;
+    await sendChecks(campaign);
     const { html: body, text } = renderDocument(checkDocument(JSON.parse(campaign.document)));
+    let started = false;
     db.exec("BEGIN IMMEDIATE");
     try {
-      const started = db
+      guard?.();
+      const result = db
         .prepare(
           `UPDATE campaigns SET status = 'sending', html = ?, text = ?, send_key = ?, started_at = ${NOW}, updated_at = ${NOW}
             WHERE id = ? AND status = 'draft'`,
         )
         .run(body, text, randomToken(12), campaign.id);
-      if (started.changes === 1) {
+      if (result.changes === 1) {
         db.prepare("INSERT INTO campaign_sends (campaign_id, subscriber_id) SELECT ?, id FROM subscribers WHERE status = 'subscribed'").run(campaign.id);
+        started = true;
       }
       db.exec("COMMIT");
     } catch (err) {
       db.exec("ROLLBACK");
       throw err;
     }
-    app.audit(editor, "campaign.send", `#${campaign.id}`, campaign.subject);
+    if (!started) return false;
+    app.audit(by, "campaign.send", `#${campaign.id}`, campaign.subject);
     void sendQueued();
+    return true;
+  };
+
+  routes.post("/admin/campaigns/:id{[0-9]+}/send", async (c) => {
+    const editor = await requireEditor(c);
+    const campaign = campaignOf(c);
+    await startCampaign(campaign, editor);
     return c.redirect(`/admin/campaigns/${campaign.id}`, 303);
   });
+
+  /** Clears a stopped send's error and starts the loop again (also a send that was not stopped: the loop is left alone then). */
+  const resumeCampaign = (campaign: CampaignRow, by: Actor) => {
+    db.prepare(`UPDATE campaigns SET error = NULL, updated_at = ${NOW} WHERE id = ? AND status = 'sending'`).run(campaign.id);
+    app.audit(by, "campaign.resume", `#${campaign.id}`, campaign.subject);
+    void sendQueued();
+  };
 
   routes.post("/admin/campaigns/:id{[0-9]+}/resume", async (c) => {
     const editor = await requireEditor(c);
     const campaign = campaignOf(c);
-    db.prepare(`UPDATE campaigns SET error = NULL, updated_at = ${NOW} WHERE id = ? AND status = 'sending'`).run(campaign.id);
-    app.audit(editor, "campaign.resume", `#${campaign.id}`, campaign.subject);
-    void sendQueued();
+    resumeCampaign(campaign, editor);
     return c.redirect(`/admin/campaigns/${campaign.id}`, 303);
   });
 
+  /** Deletes a draft (never one sent or sending); true when it went. */
+  const deleteDraft = (campaign: CampaignRow, by: Actor): boolean => {
+    const gone = db.prepare("DELETE FROM campaigns WHERE id = ? AND status = 'draft'").run(campaign.id);
+    if (gone.changes === 1) app.audit(by, "campaign.delete", `#${campaign.id}`, campaign.subject);
+    return gone.changes === 1;
+  };
+
   routes.post("/admin/campaigns/:id{[0-9]+}/delete", async (c) => {
     const editor = await requireEditor(c);
-    const campaign = campaignOf(c);
-    const gone = db.prepare("DELETE FROM campaigns WHERE id = ? AND status = 'draft'").run(campaign.id);
-    if (gone.changes === 1) app.audit(editor, "campaign.delete", `#${campaign.id}`, campaign.subject);
+    deleteDraft(campaignOf(c), editor);
     return c.redirect("/admin/campaigns", 303);
   });
 
   // ------------------------------------------------------------ editors: subscribers
 
-  routes.get("/admin/subscribers", async (c) => {
-    const editor = await requireEditor(c);
-    await syncQuietly();
-    const requested = c.req.query("status") as SubscriberStatus | undefined;
-    const status = requested && SUBSCRIBER_STATUSES.includes(requested) ? requested : "all";
-    const q = (c.req.query("q") ?? "").trim().toLowerCase().slice(0, 254);
+  /**
+   * The subscribers list: by status and a part of the address, newest
+   * first, `limit` from `offset`, with the total and the count per status
+   * (for the same search).
+   */
+  const searchSubscribers = (status: SubscriberStatus | "all", q: string, limit = 0, offset = 0) => {
     const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
     const where = "(? = 'all' OR status = ?) AND (? = '' OR email LIKE ? ESCAPE '\\')";
     const total = (db.prepare(`SELECT count(*) AS n FROM subscribers WHERE ${where}`).get(status, status, q, like) as { n: number }).n;
-    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
-    const page = Math.min(Math.max(1, Number(c.req.query("page")) || 1), pages);
-    const rows = db
-      .prepare(`SELECT id, email, status, source, created_at, confirmed_at, delivery_event FROM subscribers WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
-      .all(status, status, q, like, PER_PAGE, (page - 1) * PER_PAGE) as unknown as SubscriberRow[];
+    const rows = limit
+      ? (db
+          .prepare(`SELECT id, email, status, source, created_at, confirmed_at, delivery_event FROM subscribers WHERE ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+          .all(status, status, q, like, limit, offset) as unknown as SubscriberRow[])
+      : [];
     const counts = { all: 0, pending: 0, subscribed: 0, unsubscribed: 0, bounced: 0, complained: 0 };
     for (const r of db.prepare("SELECT status, count(*) AS n FROM subscribers WHERE (? = '' OR email LIKE ? ESCAPE '\\') GROUP BY status").all(q, like) as {
       status: SubscriberStatus;
@@ -1073,6 +1128,19 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
       counts[r.status] = r.n;
       counts.all += r.n;
     }
+    return { total, rows, counts };
+  };
+
+  routes.get("/admin/subscribers", async (c) => {
+    const editor = await requireEditor(c);
+    await syncQuietly();
+    const requested = c.req.query("status") as SubscriberStatus | undefined;
+    const status = requested && SUBSCRIBER_STATUSES.includes(requested) ? requested : "all";
+    const q = (c.req.query("q") ?? "").trim().toLowerCase().slice(0, 254);
+    const total = searchSubscribers(status, q).total;
+    const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    const page = Math.min(Math.max(1, Number(c.req.query("page")) || 1), pages);
+    const { rows, counts } = searchSubscribers(status, q, PER_PAGE, (page - 1) * PER_PAGE);
     const href = (p: { status?: SubscriberStatus | "all"; page?: number; q?: string }) => {
       const u = new URLSearchParams();
       const s = p.status ?? status;
@@ -1156,6 +1224,13 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     return result;
   };
 
+  /** An import, audited with how many it subscribed. */
+  const importSubscribers = async (text: string, by: Actor) => {
+    const r = await importAddresses(text, by.email);
+    app.audit(by, "subscriber.import", undefined, String(r.added + r.upgraded));
+    return r;
+  };
+
   routes.post("/admin/subscribers/import", async (c) => {
     const editor = await requireEditor(c);
     const body = await c.req.parseBody();
@@ -1164,13 +1239,12 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
       if (body.file.size > 5_000_000) throw new HTTPException(413, { message: "The file is larger than 5 MB" });
       text += `\n${await body.file.text()}`;
     }
-    const r = await importAddresses(text, editor.email);
-    app.audit(editor, "subscriber.import", undefined, String(r.added + r.upgraded));
+    const r = await importSubscribers(text, editor);
     return c.redirect(`/admin/subscribers?imported=${r.added}.${r.upgraded}.${r.kept}.${r.refused}.${r.invalid}`, 303);
   });
 
-  const subscriberOf = (c: Context): SubscriberDetail => {
-    const id = Number(c.req.param("id"));
+  const subscriberOf = (c: Context): SubscriberDetail => subscriberById(Number(c.req.param("id")));
+  const subscriberById = (id: number): SubscriberDetail => {
     const row = Number.isSafeInteger(id)
       ? (db
           .prepare(
@@ -1195,14 +1269,20 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     });
   });
 
+  /** Unsubscribes a pending or subscribed address (true when it changed); the others stay as they are. */
+  const unsubscribeSubscriber = (s: SubscriberDetail, by: Actor): boolean => {
+    const changed = db.prepare(`UPDATE subscribers SET status = 'unsubscribed', updated_at = ${NOW} WHERE id = ? AND status IN ('pending', 'subscribed')`).run(s.id);
+    if (changed.changes === 1) {
+      app.audit(by, "subscriber.unsubscribe", `#${s.id}`);
+      suppress(s.email);
+    }
+    return changed.changes === 1;
+  };
+
   routes.post("/admin/subscribers/:id{[0-9]+}/unsubscribe", async (c) => {
     const editor = await requireEditor(c);
     const s = subscriberOf(c);
-    const changed = db.prepare(`UPDATE subscribers SET status = 'unsubscribed', updated_at = ${NOW} WHERE id = ? AND status IN ('pending', 'subscribed')`).run(s.id);
-    if (changed.changes === 1) {
-      app.audit(editor, "subscriber.unsubscribe", `#${s.id}`);
-      suppress(s.email);
-    }
+    unsubscribeSubscriber(s, editor);
     return c.redirect(`/admin/subscribers/${s.id}?done=unsubscribed`, 303);
   });
 
@@ -1211,9 +1291,7 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
   // import can never add them again (their objection to mail outlives the
   // data). Editors, like all subscriber work (README: "erase a subscriber on
   // request"); it cannot be undone, so the page asks first.
-  routes.post("/admin/subscribers/:id{[0-9]+}/erase", async (c) => {
-    const editor = await requireEditor(c);
-    const s = subscriberOf(c);
+  const eraseSubscriber = async (s: SubscriberDetail, by: Actor) => {
     const hash = await tombstoneOf(s.email);
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -1226,7 +1304,12 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     }
     suppress(s.email);
     // The id only: the address is what was erased.
-    app.audit(editor, "subscriber.erase", `#${s.id}`);
+    app.audit(by, "subscriber.erase", `#${s.id}`);
+  };
+
+  routes.post("/admin/subscribers/:id{[0-9]+}/erase", async (c) => {
+    const editor = await requireEditor(c);
+    await eraseSubscriber(subscriberOf(c), editor);
     return c.redirect("/admin/subscribers?done=erased", 303);
   });
 
@@ -1404,6 +1487,41 @@ export async function createNews(options: NewsOptions = {}): Promise<News> {
     }
     app.audit(editor, "sending.test", undefined, `${s.transport} ${error === null ? "ok" : "failed"}`);
     return c.redirect(`/admin/sending?done=${error === null ? "tested" : "test-failed"}`, 303);
+  });
+
+  // ------------------------------------------------------------ agents (/mcp, superadmins only)
+
+  addNewsTools(app, {
+    texts: { at, st },
+    settings,
+    sendingRow,
+    readiness,
+    secretsOf: (s) => mailerOf(s)?.secrets() ?? [],
+    sync: syncQuietly,
+    campaignById,
+    countsOf,
+    createCampaign,
+    saveCampaign,
+    sendChecks,
+    startCampaign,
+    resumeCampaign,
+    deleteDraft,
+    sendTest,
+    testMailLimit: (c, by) => limits.testMail.enforce(c, actorKey(by)),
+    previewOf: (campaign) => {
+      const own = settings();
+      return withFooter(renderDocument(checkDocument(JSON.parse(campaign.document))), {
+        identity: own.footer_identity,
+        reason: pt.footerReason(site.name),
+        unsubscribe: pt.footerUnsubscribe,
+        url: `${base}/u/preview-not-a-subscriber`,
+      });
+    },
+    searchSubscribers,
+    subscriberById,
+    importSubscribers,
+    unsubscribeSubscriber,
+    eraseSubscriber,
   });
 
   // A campaign that was sending when the instance stopped goes on now, and a

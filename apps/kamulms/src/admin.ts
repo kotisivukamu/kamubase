@@ -1,5 +1,5 @@
 import { type App, attrs, type Context, HTTPException, type Html, html, raw, type User } from "@kamubase/core";
-import type { CourseRow, EnrollmentRow, LessonFileRow, LessonRow } from "./app.ts";
+import type { Actor, CourseRow, CourseWithCounts, EnrollmentRow, LessonFileRow, LessonRow } from "./app.ts";
 import { type TeacherTexts, teacherTexts } from "./admintext.ts";
 import { embedOf, embedPageUrl, hasVideo } from "./embed.ts";
 import type { Texts } from "./text.ts";
@@ -22,6 +22,8 @@ export interface TeacherDeps {
   lessonById(id: number): LessonRow;
   lessonsOf(courseId: number): LessonRow[];
   enrollmentById(id: number): EnrollmentRow;
+  /** Courses with their lesson and (active) student counts, newest first. */
+  coursesWithCounts(view: "all" | "published" | "drafts"): CourseWithCounts[];
   // The shared operations (app.ts) audit themselves as `by`; the pages do not audit again.
   createCourse(input: Record<string, unknown>, by: User): CourseRow;
   updateCourse(course: CourseRow, input: Record<string, unknown>, by: User): CourseRow;
@@ -30,6 +32,7 @@ export interface TeacherDeps {
   updateLesson(lesson: LessonRow, input: Record<string, unknown>, by: User): LessonRow;
   deleteLesson(lesson: LessonRow, by: User): Promise<void>;
   reorderLessons(course: CourseRow, ids: unknown, by: User): void;
+  moveLesson(course: CourseRow, lesson: LessonRow, position: number, by: Actor): void;
   enrol(c: Context, course: CourseRow, input: Record<string, unknown>, by: User, notify: boolean): Promise<{ row: EnrollmentRow; created: boolean; changed: boolean; notified: boolean }>;
   removeVideo(lesson: LessonRow, by: User): Promise<void>;
   setEmbed(lesson: LessonRow, input: Record<string, unknown>, by: User): Promise<LessonRow>;
@@ -187,13 +190,7 @@ export function addTeacherPages(app: App, d: TeacherDeps): void {
   routes.get("/admin/courses", async (c) => {
     await d.requireTeacher(c);
     const view = (["published", "drafts"] as const).find((v) => v === c.req.query("status")) ?? "all";
-    const rows = db
-      .prepare(
-        `SELECT c.*, (SELECT count(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count,
-                (SELECT count(*) FROM enrollments e WHERE e.course_id = c.id AND e.revoked_at IS NULL) AS student_count
-           FROM courses c WHERE (? = 'all' OR c.published = ?) ORDER BY c.created_at DESC, c.id DESC`,
-      )
-      .all(view, view === "published" ? 1 : 0) as unknown as (CourseRow & { lesson_count: number; student_count: number })[];
+    const rows = d.coursesWithCounts(view);
     const n = { all: count("SELECT count(*) AS n FROM courses"), published: count("SELECT count(*) AS n FROM courses WHERE published = 1") };
     const counts = { all: n.all, published: n.published, drafts: n.all - n.published };
     const empty = t.coursesEmpty[view];
@@ -415,13 +412,9 @@ ${ui.saveBar({
   routes.post("/admin/courses/:id{[0-9]+}/lessons/:lesson{[0-9]+}/move", async (c) => {
     const teacher = await d.requireTeacher(c);
     const { course, lesson } = lessonOf(c);
-    const ids = d.lessonsOf(course.id).map((l) => l.id);
-    const i = ids.indexOf(lesson.id);
-    const j = (await form(c)).dir === "up" ? i - 1 : i + 1;
-    if (j >= 0 && j < ids.length) {
-      [ids[i], ids[j]] = [ids[j]!, ids[i]!];
-      d.reorderLessons(course, ids, teacher);
-    }
+    const lessons = d.lessonsOf(course.id);
+    const to = lessons.findIndex((l) => l.id === lesson.id) + 1 + ((await form(c)).dir === "up" ? -1 : 1);
+    if (to >= 1 && to <= lessons.length) d.moveLesson(course, lesson, to, teacher);
     return back(c, `/admin/courses/${course.id}/lessons`, "moved");
   });
 

@@ -8,6 +8,7 @@ import {
   randomToken,
   readEnv,
   type SendEmailOverride,
+  type ToolSuperadmin,
   type User,
   verifyHmacSha256Hex,
 } from "@kamubase/core";
@@ -19,6 +20,7 @@ import { addCertificate } from "./certificate.ts";
 import { embedOf, hasVideo, parseEmbed } from "./embed.ts";
 import { addPages, playerPage } from "./pages.ts";
 import { texts } from "./text.ts";
+import { addLmsTools, type StudentRow } from "./tools.ts";
 
 export type { SyncResult } from "./commerce.ts";
 
@@ -33,7 +35,9 @@ const FILE_URL_SECONDS = 5 * 60;
 export const DEFAULT_FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_FILES_PER_LESSON = 20;
 const CONTENT_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
-const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+export const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+/** The library's upload limit when KAMUBASE_MAX_UPLOAD_BYTES is not set. */
+const DEFAULT_MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -87,6 +91,9 @@ interface CourseRow {
   buy_url: string | null;
   created_at: string;
 }
+
+/** A course with its lesson count and active (not revoked) student count. */
+export type CourseWithCounts = CourseRow & { lesson_count: number; student_count: number };
 
 interface LessonRow {
   id: number;
@@ -145,6 +152,11 @@ interface EnrollmentRow {
 }
 
 type LockReason = "sign_in" | "not_enrolled" | "previous_lesson";
+
+/** Who does a teacher's operation: a teacher (a user account) or a superadmin through an agent (/mcp). */
+export type Actor = User | ToolSuperadmin;
+/** The key of an actor's own rate limits: a teacher's account id, or the superadmin's address. */
+const actorKey = (by: Actor) => (by.pool === "superadmin" ? `superadmin:${by.email}` : by.id);
 
 /** A student and whether the same account holds the teacher role (as `requireRole` decides for this request). */
 interface Viewer {
@@ -284,6 +296,9 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     ],
     // Name, language, logo and accent come from KAMUBASE_SITE_*, as for every app.
     site: { name: DEFAULT_NAME },
+    appType: "lms",
+    agentInstructions:
+      "This is a course platform (courses, lessons with videos and files, students). You act as the superadmin: write courses and lessons, add videos (a YouTube or Vimeo link, or an upload in two steps), add and revoke students, and find out why a student cannot see a course with student_status before changing anything. A course is shown to students only when published.",
     defaultIntro: { fi: teacherTexts("fi").intro, en: teacherTexts("en").intro },
     config: options.config,
     env,
@@ -522,6 +537,15 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return course;
   };
 
+  const coursesWithCounts = (view: "all" | "published" | "drafts" = "all"): CourseWithCounts[] =>
+    db
+      .prepare(
+        `SELECT c.*, (SELECT count(*) FROM lessons l WHERE l.course_id = c.id) AS lesson_count,
+                (SELECT count(*) FROM enrollments e WHERE e.course_id = c.id AND e.revoked_at IS NULL) AS student_count
+           FROM courses c WHERE (? = 'all' OR c.published = ?) ORDER BY c.created_at DESC, c.id DESC`,
+      )
+      .all(view, view === "published" ? 1 : 0) as unknown as CourseWithCounts[];
+
   const slugTaken = (slug: string, exceptId = 0) =>
     db.prepare("SELECT 1 FROM courses WHERE slug = ? AND id <> ?").get(slug, exceptId) !== undefined;
 
@@ -538,7 +562,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
   // The teacher's operations, shared by the JSON API below and the admin
   // pages (admin.ts). Each validates its input and throws a 400/404/409,
   // and records itself in the audit trail as `by` (once, whichever caller).
-  const createCourse = (input: Record<string, unknown>, by: User): CourseRow => {
+  const createCourse = (input: Record<string, unknown>, by: Actor): CourseRow => {
     const slug = slugOf(input);
     const title = line(input, "title", 1, MAX_TITLE);
     const description = input.description === undefined ? "" : text(input, "description", 0, MAX_DESCRIPTION);
@@ -557,7 +581,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return course;
   };
 
-  const updateCourse = (course: CourseRow, input: Record<string, unknown>, by: User): CourseRow => {
+  const updateCourse = (course: CourseRow, input: Record<string, unknown>, by: Actor): CourseRow => {
     const next = { ...course };
     if (input.slug !== undefined) next.slug = slugOf(input);
     if (input.title !== undefined) next.title = line(input, "title", 1, MAX_TITLE);
@@ -592,7 +616,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return courseById(course.id);
   };
 
-  const deleteCourse = async (course: CourseRow, by: User) => {
+  const deleteCourse = async (course: CourseRow, by: Actor) => {
     const keys = lessonsOf(course.id).map((l) => l.video_key);
     const files = (db.prepare("SELECT f.key FROM lesson_files f JOIN lessons l ON l.id = f.lesson_id WHERE l.course_id = ?").all(course.id) as { key: string }[]).map((f) => f.key);
     // Lessons, their files' rows, enrolments, progress and sync records go with it (ON DELETE CASCADE).
@@ -646,7 +670,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return c.json({ course: courseJson(course), lessons: lessonsOf(course.id).map(lessonJson) });
   });
 
-  const createLesson = (course: CourseRow, input: Record<string, unknown>, by: User): LessonRow => {
+  const createLesson = (course: CourseRow, input: Record<string, unknown>, by: Actor): LessonRow => {
     const title = line(input, "title", 1, MAX_TITLE);
     const body = input.body === undefined ? "" : text(input, "body", 0, MAX_BODY);
     const freePreview = input.free_preview === undefined ? 0 : flag(input, "free_preview");
@@ -659,12 +683,12 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
   };
 
   /** A lesson's change in the audit trail, named by its course. */
-  const auditLesson = (by: User, action: string, lesson: LessonRow, title = lesson.title) => {
+  const auditLesson = (by: Actor, action: string, lesson: LessonRow, title = lesson.title) => {
     const course = db.prepare("SELECT slug FROM courses WHERE id = ?").get(lesson.course_id) as { slug: string } | undefined;
     app.audit(by, action, course?.slug, title);
   };
 
-  const updateLesson = (lesson: LessonRow, input: Record<string, unknown>, by: User): LessonRow => {
+  const updateLesson = (lesson: LessonRow, input: Record<string, unknown>, by: Actor): LessonRow => {
     const title = input.title === undefined ? lesson.title : line(input, "title", 1, MAX_TITLE);
     const body = input.body === undefined ? lesson.body : text(input, "body", 0, MAX_BODY);
     const freePreview = input.free_preview === undefined ? lesson.free_preview : flag(input, "free_preview");
@@ -685,7 +709,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return c.json({ lesson: lessonJson(updateLesson(lesson, await readJson(c), teacher)) });
   });
 
-  const deleteLesson = async (lesson: LessonRow, by: User) => {
+  const deleteLesson = async (lesson: LessonRow, by: Actor) => {
     const files = (db.prepare("SELECT key FROM lesson_files WHERE lesson_id = ?").all(lesson.id) as { key: string }[]).map((f) => f.key);
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -708,7 +732,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return c.json({ ok: true });
   });
 
-  const reorderLessons = (course: CourseRow, ids: unknown, by: User) => {
+  const reorderLessons = (course: CourseRow, ids: unknown, by: Actor) => {
     const current = lessonsOf(course.id).map((l) => l.id);
     const valid =
       Array.isArray(ids) &&
@@ -728,6 +752,18 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     app.audit(by, "lesson.reorder", course.slug, course.title);
   };
 
+  /** Moves one lesson to a position (1 is first), the others shifting; the admin page's up and down. */
+  const moveLesson = (course: CourseRow, lesson: LessonRow, position: number, by: Actor) => {
+    if (lesson.course_id !== course.id) throw new HTTPException(404, { message: "No such lesson" });
+    const ids = lessonsOf(course.id).map((l) => l.id);
+    if (!Number.isSafeInteger(position) || position < 1 || position > ids.length) throw bad(`position must be 1 to ${ids.length}`);
+    const from = ids.indexOf(lesson.id);
+    if (from === position - 1) return;
+    ids.splice(from, 1);
+    ids.splice(position - 1, 0, lesson.id);
+    reorderLessons(course, ids, by);
+  };
+
   routes.put("/api/teacher/courses/:id/lesson-order", async (c) => {
     const teacher = await requireTeacher(c);
     const course = courseById(idParam(c, "id", "course"));
@@ -739,42 +775,56 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
 
   const videoPrefix = (l: LessonRow) => `videos/${l.course_id}/${l.id}/`;
 
-  routes.post("/api/teacher/lessons/:id/video-upload", async (c) => {
-    await requireTeacher(c);
-    const lesson = lessonById(idParam(c, "id", "lesson"));
-    const input = await readJson(c);
-    const contentType = input.content_type;
+  const uploadMaxBytes = app.config.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+
+  /**
+   * Step 1 of an uploaded video: a fresh key under the lesson and a URL
+   * signed for the type (MP4, WebM, MOV) and, when given, the exact size.
+   * Nothing changes until step 2 (attachVideo) names the key.
+   */
+  const videoUploadUrl = async (lesson: LessonRow, contentType: unknown, size?: number) => {
     const ext = typeof contentType === "string" ? VIDEO_TYPES[contentType] : undefined;
     if (!ext) throw bad(`content_type must be one of ${Object.keys(VIDEO_TYPES).join(", ")}`);
+    if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > uploadMaxBytes)) throw bad(`size must be 1 to ${uploadMaxBytes} bytes`);
     const key = `${videoPrefix(lesson)}${randomToken(8, "hex")}.${ext}`;
-    const url = await storage.uploadUrl(key, { contentType: contentType as string, expiresIn: UPLOAD_URL_SECONDS });
-    return c.json({ upload_url: url, key, content_type: contentType, expires_in: UPLOAD_URL_SECONDS });
-  });
+    const url = await storage.uploadUrl(key, { contentType: contentType as string, contentLength: size, expiresIn: UPLOAD_URL_SECONDS });
+    return { url, key, contentType: contentType as string, expiresIn: UPLOAD_URL_SECONDS };
+  };
 
-  routes.put("/api/teacher/lessons/:id/video", async (c) => {
-    const teacher = await requireTeacher(c);
-    const lesson = lessonById(idParam(c, "id", "lesson"));
-    const input = await readJson(c);
-    const key = input.key;
+  /** Step 2: the uploaded file becomes the lesson's video; one uploaded before it, or an embedded one, goes. */
+  const attachVideo = async (lesson: LessonRow, key: unknown, by: Actor): Promise<LessonRow> => {
     // Only a key this lesson was handed out by video-upload.
     const pattern = new RegExp(`^${videoPrefix(lesson)}[0-9a-f]{16}\\.(${Object.values(VIDEO_TYPES).join("|")})$`);
     if (typeof key !== "string" || !pattern.test(key)) throw bad("key must be a key returned by video-upload for this lesson");
     // An uploaded file replaces an embedded video.
     db.prepare("UPDATE lessons SET video_key = ?, embed_provider = NULL, embed_id = NULL, embed_hash = NULL WHERE id = ?").run(key, lesson.id);
-    auditLesson(teacher, "lesson.update", lesson);
+    auditLesson(by, "lesson.update", lesson);
     if (lesson.video_key !== key) await deleteVideo(lesson.video_key);
-    return c.json({ lesson: lessonJson(lessonById(lesson.id)) });
+    return lessonById(lesson.id);
+  };
+
+  routes.post("/api/teacher/lessons/:id/video-upload", async (c) => {
+    await requireTeacher(c);
+    const lesson = lessonById(idParam(c, "id", "lesson"));
+    const r = await videoUploadUrl(lesson, (await readJson(c)).content_type);
+    return c.json({ upload_url: r.url, key: r.key, content_type: r.contentType, expires_in: r.expiresIn });
+  });
+
+  routes.put("/api/teacher/lessons/:id/video", async (c) => {
+    const teacher = await requireTeacher(c);
+    const lesson = lessonById(idParam(c, "id", "lesson"));
+    return c.json({ lesson: lessonJson(await attachVideo(lesson, (await readJson(c)).key, teacher)) });
   });
 
   /** Removes the lesson's video, an uploaded file or an embedded one. */
-  const removeVideo = async (lesson: LessonRow, by: User) => {
+  const removeVideo = async (lesson: LessonRow, by: Actor) => {
     db.prepare("UPDATE lessons SET video_key = NULL, embed_provider = NULL, embed_id = NULL, embed_hash = NULL WHERE id = ?").run(lesson.id);
     auditLesson(by, "lesson.update", lesson);
     await deleteVideo(lesson.video_key);
   };
 
   /** A YouTube or Vimeo link as the lesson's video; an uploaded one is deleted. Anything else is a 400. */
-  const setEmbed = async (lesson: LessonRow, input: Record<string, unknown>, by: User): Promise<LessonRow> => {
+  const setEmbed = async (lesson: LessonRow, input: Record<string, unknown>, by: Actor): Promise<LessonRow> => {
     const embed = typeof input.url === "string" ? parseEmbed(input.url) : null;
     if (!embed) throw bad("url must be a YouTube or Vimeo video link");
     db.prepare("UPDATE lessons SET video_key = NULL, embed_provider = ?, embed_id = ?, embed_hash = ? WHERE id = ?").run(embed.provider, embed.id, embed.hash, lesson.id);
@@ -836,14 +886,14 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
   };
 
   /** Step 3: the upload is done; students see the file from now on. */
-  const finishFile = (file: LessonFileRow, by: User): LessonFileRow => {
+  const finishFile = (file: LessonFileRow, by: Actor): LessonFileRow => {
     if (db.prepare("UPDATE lesson_files SET ready = 1 WHERE id = ? AND ready = 0").run(file.id).changes > 0) {
       auditLesson(by, "lesson.file_add", lessonById(file.lesson_id), file.name);
     }
     return fileById(file.id);
   };
 
-  const deleteFile = async (file: LessonFileRow, by: User) => {
+  const deleteFile = async (file: LessonFileRow, by: Actor) => {
     db.prepare("DELETE FROM lesson_files WHERE id = ?").run(file.id);
     if (file.ready === 1) auditLesson(by, "lesson.file_delete", lessonById(file.lesson_id), file.name);
     await deleteVideo(file.key);
@@ -875,18 +925,26 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return row;
   };
 
+  /** A course's enrolments with the account of the same address (if any) and its progress in the course, oldest first. */
+  const studentsOf = (courseId: number): StudentRow[] =>
+    db
+      .prepare(
+        `SELECT e.*, u.id AS user_id, u.name AS user_name, u.emailVerified AS user_verified,
+                st.last_sign_in_at AS last_sign_in_at, st.disabled_at AS disabled_at,
+                (SELECT count(*) FROM progress p JOIN lessons l ON l.id = p.lesson_id
+                  WHERE p.user_id = u.id AND l.course_id = e.course_id) AS completed_count,
+                (SELECT max(p.completed_at) FROM progress p JOIN lessons l ON l.id = p.lesson_id
+                  WHERE p.user_id = u.id AND l.course_id = e.course_id) AS last_completed_at
+           FROM enrollments e LEFT JOIN user u ON lower(u.email) = e.email
+                LEFT JOIN _kamubase_user_state st ON st.user_id = u.id
+          WHERE e.course_id = ? ORDER BY e.created_at, e.id`,
+      )
+      .all(courseId) as unknown as StudentRow[];
+
   routes.get("/api/teacher/courses/:id/enrollments", async (c) => {
     await requireTeacher(c);
     const course = courseById(idParam(c, "id", "course"));
-    const rows = db
-      .prepare(
-        `SELECT e.*, u.id AS user_id, u.name AS user_name,
-                (SELECT count(*) FROM progress p JOIN lessons l ON l.id = p.lesson_id
-                  WHERE p.user_id = u.id AND l.course_id = e.course_id) AS completed_count
-           FROM enrollments e LEFT JOIN user u ON lower(u.email) = e.email
-          WHERE e.course_id = ? ORDER BY e.created_at, e.id`,
-      )
-      .all(course.id) as unknown as (EnrollmentRow & { user_id: string | null; user_name: string | null; completed_count: number })[];
+    const rows = studentsOf(course.id);
     const { n } = db.prepare("SELECT count(*) AS n FROM lessons WHERE course_id = ?").get(course.id) as { n: number };
     return c.json({
       lesson_count: n,
@@ -914,13 +972,13 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     c: Context,
     course: CourseRow,
     input: Record<string, unknown>,
-    by: User,
+    by: Actor,
     notify: boolean,
   ): Promise<{ row: EnrollmentRow; created: boolean; changed: boolean; notified: boolean }> => {
     const email = emailOf(input);
     const existing = db.prepare("SELECT * FROM enrollments WHERE course_id = ? AND email = ?").get(course.id, email) as EnrollmentRow | undefined;
     // A mail would go: count it against the teacher first, so nothing changes when over.
-    if (notify && (!existing || existing.revoked_at !== null) && (existing?.notified_at ?? null) === null) inviteLimit.enforce(c, by.id);
+    if (notify && (!existing || existing.revoked_at !== null) && (existing?.notified_at ?? null) === null) inviteLimit.enforce(c, actorKey(by));
     let row: EnrollmentRow;
     let changed = true;
     if (!existing) {
@@ -944,7 +1002,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return { row: enrollmentById(row.id), created: !existing, changed, notified };
   };
 
-  const setEnrollment = (row: EnrollmentRow, action: "revoke" | "restore", by: User) => {
+  const setEnrollment = (row: EnrollmentRow, action: "revoke" | "restore", by: Actor) => {
     const changed =
       action === "revoke"
         ? db.prepare("UPDATE enrollments SET revoked_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ? AND revoked_at IS NULL").run(row.id).changes
@@ -1009,12 +1067,47 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     return c.json({ ok: true, synced: result.ok });
   });
 
+  // ---------- Agents (/mcp, superadmins only) ----------
+
+  addLmsTools(app, {
+    copy,
+    coursesWithCounts,
+    courseById,
+    lessonById,
+    lessonsOf,
+    enrollmentById,
+    createCourse,
+    updateCourse,
+    deleteCourse,
+    createLesson,
+    updateLesson,
+    deleteLesson,
+    moveLesson,
+    enrol,
+    setEnrollment,
+    removeVideo,
+    setEmbed,
+    videoUploadUrl,
+    attachVideo,
+    readyFiles,
+    fileById,
+    startFile,
+    finishFile,
+    deleteFile,
+    studentsOf,
+    courseLock,
+    completedIn,
+    commerceOn: () => commerce() !== null,
+    limits: { fileMaxBytes, filesPerLesson, uploadMaxBytes, uploadSeconds: UPLOAD_URL_SECONDS },
+  });
+
   // ---------- Pages ----------
 
   // The teachers' pages in the admin shell, and the students' certificate.
   addTeacherPages(app, {
     copy,
     requireTeacher,
+    coursesWithCounts,
     courseById,
     lessonById,
     lessonsOf,
@@ -1026,6 +1119,7 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     updateLesson,
     deleteLesson,
     reorderLessons,
+    moveLesson,
     enrol,
     setEnrollment,
     removeVideo,

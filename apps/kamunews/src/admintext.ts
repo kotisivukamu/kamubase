@@ -309,6 +309,9 @@ const FI: AdminTexts = {
   exportSubscribers: { title: "Tilaajat", text: "Osoitteet, tilat ja suostumustiedot." },
   exportCampaigns: { title: "Uutiskirjeet", text: "Aiheet, tilat ja lähetysmäärät." },
   audit: {
+    "campaign.create": "loi luonnoksen",
+    "campaign.update": "muokkasi luonnosta",
+    "campaign.test": "lähetti testiviestin",
     "campaign.send": "lähetti uutiskirjeen",
     "campaign.resume": "jatkoi lähetystä",
     "campaign.delete": "poisti luonnoksen",
@@ -486,6 +489,9 @@ const EN: AdminTexts = {
   exportSubscribers: { title: "Subscribers", text: "Addresses, statuses and consent details." },
   exportCampaigns: { title: "Newsletters", text: "Subjects, statuses and send counts." },
   audit: {
+    "campaign.create": "created a draft",
+    "campaign.update": "edited a draft",
+    "campaign.test": "sent a test",
     "campaign.send": "sent a newsletter",
     "campaign.resume": "continued sending",
     "campaign.delete": "deleted a draft",

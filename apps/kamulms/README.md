@@ -407,6 +407,40 @@ Enrolments are by email and can exist before the person has an account. In
 an open course (`sku: null`) nobody needs an enrolment, so this list shows
 only those added by hand or by orders.
 
+## Agents (MCP)
+
+Every instance serves `/mcp` (the library's, see AGENTS.md "Agents (MCP)"):
+for superadmins only, never for teachers or students. `src/tools.ts` adds,
+on top of the library's tools, the teachers' pages as tools. Each calls the
+same operation as the page and the JSON API (`src/app.ts`: `createCourse`,
+`moveLesson`, `setEmbed`, `videoUploadUrl` / `attachVideo`, `startFile` /
+`finishFile`, `enrol`, `setEnrollment`, `studentsOf`, `courseLock`, ...), so
+the rules and audit actions are the same; rows are the superadmin's with
+`via` = `agent: <name>`.
+
+| Tool | Scope | Does |
+| --- | --- | --- |
+| `course_list` | read | courses with lesson and active student counts, published, restricted, sku, buy_url |
+| `course_get` | read | a course and its lessons in order: text, free preview, video (upload key or embed link), files |
+| `course_create` / `course_update` | write | `createCourse` / `updateCourse` (slug, title, description, published, sequential, restricted, sku, buy_url) |
+| `course_delete` | write, destructive | `deleteCourse`: lessons, videos, files, enrolments and progress go |
+| `lesson_add` / `lesson_update` | write | `createLesson` / `updateLesson` (title, Markdown body, free preview) |
+| `lesson_move` | write | `moveLesson` to a position (the page's up and down use it too) |
+| `lesson_delete` | write, destructive | `deleteLesson` |
+| `lesson_video_set_link` | write | `setEmbed`: a YouTube or Vimeo link, the page's rules |
+| `lesson_video_upload_url` | write | `videoUploadUrl`: a signed PUT for MP4, WebM or MOV of an exact size (at most the instance's upload limit), an hour |
+| `lesson_video_attach` | write | `attachVideo`: the uploaded key becomes the lesson's video |
+| `lesson_video_remove` | write, destructive | `removeVideo` (an uploaded file is deleted) |
+| `lesson_file_upload_url` / `lesson_file_attach` | write | `startFile` / `finishFile`: the page's file limits |
+| `lesson_file_delete` | write, destructive | `deleteFile` |
+| `student_list` | read | a course's enrolments: state, source (invite or purchase), order id, account (verified, disabled, last sign-in), progress (completed of lessons, last activity) |
+| `student_add` | write | `enrol` by address, with the course mail by default (the invite limits) |
+| `student_revoke` / `student_restore` | write | `setEnrollment` |
+| `student_status` | read | "X can't see the videos": the account, what the order sync recorded for the address (`commerce_orders`, never the shop's API), and per course the enrolment, progress, access and the reason when refused (`course_unpublished`, `no_account`, `account_disabled`, `email_not_verified`, `revoked`, `not_enrolled`) and the lesson a sequential course still keeps shut |
+
+Results are JSON; titles, lesson texts, file names, names and addresses are
+what people wrote. Tests: `test/kamulms-mcp.test.ts`.
+
 ## Pages
 
 The instance serves its own pages on its own hostname. One HTML shell plus

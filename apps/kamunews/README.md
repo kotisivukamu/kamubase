@@ -176,6 +176,48 @@ suppression endpoint.
 looks up SPF, DMARC and DKIM (a given selector, or common ones) of the From
 domain over DNS-over-HTTPS when asked.
 
+## Agents (MCP)
+
+Every instance serves `/mcp` (the library's, see AGENTS.md "Agents (MCP)"):
+for superadmins only, never for editors or subscribers. `src/tools.ts` adds,
+on top of the library's tools, the editors' pages as tools, each on the same
+operation as the page (`src/app.ts`: `searchSubscribers`,
+`importSubscribers`, `unsubscribeSubscriber`, `eraseSubscriber`,
+`createCampaign`, `saveCampaign`, `sendTest`, `sendChecks`,
+`startCampaign`, `resumeCampaign`, `deleteDraft`), audited as the superadmin
+with `via` = `agent: <name>`.
+
+| Tool | Scope | Does |
+| --- | --- | --- |
+| `subscriber_list` | read | by status and a part of the address, newest first, counts per status |
+| `subscriber_get` | read | one subscriber with consent (source, sign-up page and IP, confirmation time and IP, added by), delivery event, campaigns received |
+| `subscriber_import` | write | `importSubscribers`, only with `consent_confirmed: true` (the owners agreed); never resubscribes; about 60 000 characters a call |
+| `subscriber_unsubscribe` | write | `unsubscribeSubscriber` |
+| `subscriber_erase` | write, destructive | `eraseSubscriber` (GDPR erasure, the salted hash stays) |
+| `campaign_list` / `campaign_get` | read | campaigns with send counts; one with its document and a plain-text preview |
+| `campaign_create` | write | `createCampaign` (audited `campaign.create`, also from the page), then `saveCampaign` if content is given |
+| `campaign_update` | write | `saveCampaign`: the editor's document and/or subject; audited `campaign.update` (the editor's autosave is not) |
+| `campaign_test_send` | write | `sendTest` to the superadmin's own address only (no recipient argument), the test mail limit; `campaign.test` |
+| `campaign_delete` | write, destructive | `deleteDraft` (a draft only) |
+| `campaign_resume` | write | `resumeCampaign` (a send that stopped) |
+| `campaign_send_prepare` | write | `sendChecks`, then the subject, recipient count, preview and a one-time token (10 minutes) |
+| `campaign_send` | write, destructive | `startCampaign` with the token: the Send button's path, throttle and send loop |
+| `sending_status` | read | the Sending page as data (provider, From, secret names and whether set, ready and why not, the last test, throttle); no changes |
+
+**Sending is two calls.** `campaign_send_prepare` stores a row in
+`send_confirmations` (migration 002): the SHA-256 of a random token, the
+campaign, the superadmin, SHA-256 of the content (subject, document, footer
+identity, From name, Reply-To) and of the recipients (the subscribed ids)
+and the expiry. `campaign_send` refuses an unknown, expired or used token,
+another superadmin's or another campaign's, and a content or recipient hash
+that changed; then `startCampaign` reads both again inside its transaction
+(they must be what was hashed) and deletes the token there, so it sends at
+most once. A new prepare of the same campaign by the same superadmin
+replaces the older token. How mail goes out (provider, credentials,
+throttle) has no tool.
+
+Tests: `test/kamunews-mcp.test.ts`.
+
 ## The editor
 
 `scripts/bundle.ts` (run by `pnpm build`) bundles with esbuild:
