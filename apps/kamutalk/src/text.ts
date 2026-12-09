@@ -103,6 +103,7 @@ const FI: TalkTexts = {
     "comment.approve": "hyväksyi kommentin",
     "comment.hide": "piilotti kommentin",
     "comment.delete": "poisti kommentin",
+    "comment.reply": "vastasi kommenttiin",
   },
 
   digest: (n, site) => ({
@@ -167,6 +168,7 @@ const EN: TalkTexts = {
     "comment.approve": "approved a comment",
     "comment.hide": "hid a comment",
     "comment.delete": "deleted a comment",
+    "comment.reply": "replied to a comment",
   },
 
   digest: (n, site) => ({

@@ -177,9 +177,9 @@ export interface AgentConnection {
   accessToken: string;
   refreshToken: string;
   scope: string;
-  /** The person's browser session after the approval. */
+  /** The superadmin's browser session after the approval. */
   cookie: string;
-  /** The approval page as the person saw it. */
+  /** The approval page as the superadmin saw it. */
   approvePage: string;
 }
 
@@ -190,42 +190,50 @@ const pkce = async () => {
   return { verifier, challenge };
 };
 
+/** What an MCP client does first: registers itself (RFC 7591) at the superadmin pool's authorization server. */
+export async function registerAgent(call: Call, clientName = "Claude Code"): Promise<string> {
+  const reg = await call("/_/auth/oauth2/register", {
+    origin: null,
+    json: { client_name: clientName, redirect_uris: ["http://localhost/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+  });
+  assert.equal(reg.status, 201, await reg.clone().text());
+  return ((await reg.json()) as { client_id: string }).client_id;
+}
+
 /**
- * What Claude Code does to connect: registers itself (RFC 7591) with a
- * loopback redirect, sends the person's browser to authorize with PKCE and
- * the resource, the person signs in by link and approves, then the code is
- * exchanged. `access` is what the person picks on the approval page.
+ * What Claude Code does to connect: registers itself with a loopback
+ * redirect, sends the browser to authorize with PKCE and the resource; a
+ * superadmin signs in at the control plane's door (by link) and approves;
+ * then the code is exchanged. `cookie`: a superadmin session already there.
  */
 export async function connectAgent(
   call: Call,
   mail: Mail[],
   base: string,
   email: string,
-  opts: { access?: "read" | "write"; scope?: string; cookie?: string; clientName?: string; resource?: string } = {},
+  opts: { scope?: string; cookie?: string; clientName?: string; resource?: string } = {},
 ): Promise<AgentConnection> {
   const redirect = "http://localhost:43117/callback";
-  const reg = await call("/auth/oauth2/register", {
-    origin: null,
-    json: { client_name: opts.clientName ?? "Claude Code", redirect_uris: ["http://localhost/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
-  });
-  assert.equal(reg.status, 201, await reg.clone().text());
-  const clientId = ((await reg.json()) as { client_id: string }).client_id;
+  const clientId = await registerAgent(call, opts.clientName);
   const { verifier, challenge } = await pkce();
   const resource = opts.resource ?? `${base}/mcp`;
   const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, scope: opts.scope ?? "read write offline_access", state: "s1", code_challenge: challenge, code_challenge_method: "S256", resource });
   let jar = opts.cookie ?? "";
-  let res = await call(`/auth/oauth2/authorize?${q}`, { origin: null, cookie: jar });
+  let res = await call(`/_/auth/oauth2/authorize?${q}`, { origin: null, cookie: jar });
   assert.equal(res.status, 302, await res.clone().text());
   let location = res.headers.get("location")!;
   if (location.startsWith("/mcp/sign-in")) {
     res = await call(location, { origin: null, cookie: jar });
     assert.equal(res.status, 303);
     jar = mergeCookies(jar, res);
-    assert.equal(res.headers.get("location"), "/sign-in?next=%2Fmcp%2Fcontinue");
+    assert.equal(res.headers.get("location"), "/_/?next=%2Fmcp%2Fcontinue");
+    // The control plane's door, as its script asks: a link whose callback is the door's next.
     const before = mail.length;
-    const ask = await call("/auth/sign-in/magic-link", { json: { email, callbackURL: "/mcp/continue", errorCallbackURL: "/" }, cookie: jar });
-    assert.equal(ask.status, 200);
-    const link = linkIn(mail.slice(before).find((m) => m.to === email.toLowerCase())!.text);
+    const ask = await call("/_/auth/sign-in/magic-link", { json: { email, callbackURL: "/mcp/continue", errorCallbackURL: "/_/" }, cookie: jar });
+    assert.equal(ask.status, 200, await ask.clone().text());
+    const sent = mail.slice(before).find((m) => m.to === email.toLowerCase() && /\/_\/auth\/magic-link\/verify/.test(m.text));
+    assert.ok(sent, `a control panel link for ${email}`);
+    const link = linkIn(sent.text);
     res = await call(link.pathname + link.search, { origin: null, cookie: jar });
     assert.equal(res.status, 302);
     jar = mergeCookies(jar, res);
@@ -239,15 +247,15 @@ export async function connectAgent(
   }
   assert.match(location, /^\/mcp\/approve\?/);
   const page = await call(location, { origin: null, cookie: jar });
-  assert.equal(page.status, 200);
+  assert.equal(page.status, 200, await page.clone().text());
   assert.match(page.headers.get("content-security-policy") ?? "", /form-action 'self' http:\/\/localhost:43117/);
   const approvePage = await page.text();
-  res = await call("/mcp/approve", { cookie: jar, form: { oauth_query: location.slice("/mcp/approve?".length), decision: "approve", access: opts.access ?? "write" } });
+  res = await call("/mcp/approve", { cookie: jar, form: { oauth_query: location.slice("/mcp/approve?".length), decision: "approve" } });
   assert.equal(res.status, 303, await res.clone().text());
   const back = new URL(res.headers.get("location")!);
   assert.equal(back.origin + back.pathname, redirect);
   assert.equal(back.searchParams.get("state"), "s1");
-  assert.equal(back.searchParams.get("iss"), `${base}/auth`);
+  assert.equal(back.searchParams.get("iss"), `${base}/_/auth`);
   const exchange = await tokenRequest(call, { grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: redirect, client_id: clientId, code_verifier: verifier, resource });
   assert.equal(exchange.status, 200, JSON.stringify(exchange.body));
   const body = exchange.body as { access_token: string; refresh_token: string; scope: string };
@@ -256,7 +264,7 @@ export async function connectAgent(
 
 /** A form-encoded request to the token endpoint, as agents send it. */
 export async function tokenRequest(call: Call, form: Record<string, string>): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await call("/auth/oauth2/token", { origin: null, form });
+  const res = await call("/_/auth/oauth2/token", { origin: null, form });
   return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> };
 }
 

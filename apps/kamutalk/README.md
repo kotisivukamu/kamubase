@@ -14,8 +14,9 @@ tools (`src/tools.ts`) all call these, so a rule changes in one place.
 
 ## Agents (MCP)
 
-Every instance serves `/mcp` (the library's, see AGENTS.md "Agents (MCP)").
-kamutalk adds, all for the `moderator` role:
+Every instance serves `/mcp` (the library's, see AGENTS.md "Agents (MCP)"):
+for superadmins only, never for commenters or moderators. kamutalk adds,
+on top of the library's tools, all audited as the superadmin through the agent:
 
 | Tool | Scope | Does |
 | --- | --- | --- |
@@ -24,7 +25,7 @@ kamutalk adds, all for the `moderator` role:
 | `approve_comment` | write | `moderate(..., "approve")` |
 | `hide_comment` | write | `moderate(..., "hide")` |
 | `delete_comment` | write | `moderate(..., "delete")`: `placeholder` when replies stay |
-| `reply_to_comment` | write | `postComment` as the moderator, same rules and limits as the widget |
+| `reply_to_comment` | write | `postComment` as the user-pool account with the superadmin's verified address, same rules and limits as the widget; 409 without one |
 
 Results are JSON; `text` and `author` are what people wrote. Commenters'
 addresses are never in a result. Tests: `test/kamutalk-mcp.test.ts`.

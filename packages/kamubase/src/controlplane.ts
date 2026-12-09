@@ -13,20 +13,22 @@ import { describeTables, quote, type TableInfo } from "./tables.ts";
 import type { Audit, AuditPool } from "./audit.ts";
 import type { Config } from "./config.ts";
 import { type CpTexts, cpTexts } from "./cptext.ts";
+import type { Agents } from "./mcp.ts";
 import { csvChunks, type DataExport, toCsv } from "./datapages.ts";
 import { listMigrations, type SchemaSources } from "./db.ts";
 import type { SendEmail } from "./email.ts";
 import type { MailServers } from "./mailservers.ts";
 import { type Content, html, type Html, type IconName, raw } from "./html.ts";
 import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
-import { roleText, type RoleStore } from "./roles.ts";
-import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS } from "./sql.ts";
+import { type InviteResult, roleText, type RoleStore } from "./roles.ts";
+import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS, type SqlResult } from "./sql.ts";
 import type { Site } from "./site.ts";
 import type { FileEntry } from "./storage.ts";
 import type { RateLimit } from "./index.ts";
 import { qrSvg } from "./qr.ts";
 import type { Cron, CronStatus } from "./cron.ts";
 import { describeSchedule } from "./schedule.ts";
+import { AGENT_TABLES } from "./agentauth.ts";
 import { SECOND_FACTOR_TABLE, SUPERADMIN_FRESH_SECONDS, SUPERADMIN_MIN_PASSWORD, SUPERADMIN_TABLES, type SuperadminIdentity, type SuperadminPool } from "./superadmin.ts";
 import type { Ui } from "./ui.ts";
 import { METRICS, type Usage } from "./usage.ts";
@@ -49,7 +51,7 @@ import { METRICS, type Usage } from "./usage.ts";
 //   /_/cron        scheduled jobs: schedule, next and last run, history, run now
 //   /_/backup      a consistent snapshot, the CSV exports
 //   /_/settings    site settings and where each is set, secret names, superadmins, migrations, test mail
-//   /_/account     the superadmin's own password, two-step sign-in and sessions
+//   /_/account     the superadmin's own password, two-step sign-in, sessions and agents
 //   /_/two-factor  the sign-in step that asks for the code
 //   /_/api/describe  the instance as JSON for an agent
 
@@ -113,6 +115,66 @@ export interface CpDeps {
   requireSuperadmin(c: Context): Promise<SuperadminIdentity>;
   /** A session from this instance's own pages that is signed in but still owes its second factor, or null. */
   pendingSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
+  /** The superadmin's connected agents (mcp.ts): the account page lists them, with revoke. */
+  agents: Pick<Agents, "accountCards" | "revoke">;
+}
+
+/** Who did it: a superadmin, in the control plane or through an agent (`via` "agent: <name>"). */
+export interface CpActor {
+  email: string;
+  via?: string | null;
+}
+
+/** A table's structure as the Data page's Structure tab shows it. */
+export interface TableStructure {
+  name: string;
+  /** False for WITHOUT ROWID tables: read-only here. */
+  editable: boolean;
+  /** The migration file that made it, or null. */
+  definedIn: string | null;
+  columns: { name: string; type: string; notNull: boolean; default: string | null; primaryKey: boolean; definedIn: string | null }[];
+  indexes: { name: string; unique: boolean; columns: string[] }[];
+  foreignKeys: { column: string; table: string; references: string }[];
+}
+
+export interface CpUser {
+  id: string;
+  email: string;
+  name: string;
+  roles: string[];
+  verified: boolean;
+  created_at: string;
+  last_sign_in_at: string | null;
+  disabled: boolean;
+}
+
+/**
+ * The control plane's operations, the same code its pages run (checks,
+ * hidden tables, audit), for the agents' library tools (agenttools.ts).
+ * Each audits as `actor`; SQLite's own errors (a constraint) are thrown
+ * as they are, for the caller to show.
+ */
+export interface CpOps {
+  tables(): TableInfo[];
+  /** 404 for a hidden or missing table. */
+  structure(name: string): TableStructure;
+  /** One read-only query (the SQL page's rules and limits); 429 while another runs. */
+  sql(actor: CpActor, sql: string): Promise<SqlResult>;
+  /** Answers the new row's rowid. 404 hidden, 409 WITHOUT ROWID. */
+  insert(actor: CpActor, table: string, columns: string[], values: SQLInputValue[]): number;
+  /** 404 hidden or no such row, 409 WITHOUT ROWID. */
+  update(actor: CpActor, table: string, rowid: number, columns: string[], values: SQLInputValue[]): void;
+  remove(actor: CpActor, table: string, rowid: number): void;
+  /** Null without a user pool. */
+  users: null | {
+    find(q: string, role: string, limit: number, offset: number): { total: number; users: CpUser[] };
+    /** 404 for no such user. */
+    get(id: string): CpUser & { has_password: boolean; sessions: number };
+    /** As /_/users/invite: a role for an address (granted at once for a proven one, else an invite by mail). */
+    grant(c: Context, actor: CpActor, email: string, role: string): InviteResult;
+    /** As a user page's Revoke. Answers whether the account held it. */
+    revoke(actor: CpActor, userId: string, role: string): boolean;
+  };
 }
 
 const PER_PAGE = 50;
@@ -175,7 +237,7 @@ const fileSize = (path: string) => {
   }
 };
 
-export function mountControlPlane(root: Hono, d: CpDeps): void {
+export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
   const { db, ui, site, pool, audit, usage } = d;
   const t = cpTexts(site.lang);
   const locale = { fi: "fi-FI", en: "en-GB", sv: "sv-FI" }[site.lang];
@@ -184,6 +246,7 @@ export function mountControlPlane(root: Hono, d: CpDeps): void {
   const when = (iso: string | null | undefined) => (iso ? fmt.format(new Date(iso.includes("T") || iso.includes(" ") ? iso.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z") : iso)) : "");
   const time = (iso: string | null | undefined) => (iso ? html`<time datetime="${iso}">${when(iso)}</time>` : "");
   const sa = (pool_: AuditPool, actor: string, action: string, target?: string | null, detail?: string | null) => audit.record(pool_, actor, action, target, detail);
+  const act = (actor: CpActor, action: string, target?: string | null, detail?: string | null) => audit.record("superadmin", actor.email, action, target ?? null, detail ?? null, actor.via ?? null);
 
   const flash = (c: Context): Content => {
     const done = c.req.query("done");
@@ -443,8 +506,15 @@ ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", bloc
       description: t.account.description,
       width: "narrow",
       current: "/_/account",
-      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${sessions}</div>`,
+      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
     });
+  });
+
+  root.post("/_/account/agents/revoke", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const name = d.agents.revoke(s.id, (await form(c)).client_id ?? "");
+    if (name !== null) sa("superadmin", s.email, "agent.revoke", name);
+    return back(c, "/_/account", { done: "agentRevoked" });
   });
 
   /** A plugin refusal as the account page's error key. */
@@ -793,18 +863,41 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const { columns, values } = columnsFrom(table, await form(c), true);
     const base = `/_/data/${encodeURIComponent(table.name)}`;
     try {
-      const sql = columns.length
-        ? `INSERT INTO ${quote(table.name)} (${columns.map(quote).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
-        : `INSERT INTO ${quote(table.name)} DEFAULT VALUES`;
-      const r = db.prepare(sql).run(...values);
-      sa("superadmin", s.email, "data.insert", `${table.name}#${r.lastInsertRowid}`, columns.join(" "));
-      return back(c, `${base}/row/${r.lastInsertRowid}`, { done: "inserted" });
+      const rowid = insertRow({ email: s.email }, table.name, columns, values);
+      return back(c, `${base}/row/${rowid}`, { done: "inserted" });
     } catch (err) {
       const message = sqlError(err);
       if (!message) throw err;
       return sqlBack(c, `${base}/new`, message);
     }
   });
+
+  /** A new row (the New row form, db_insert): only the columns given; none, the defaults. */
+  const insertRow = (actor: CpActor, name: string, columns: string[], values: SQLInputValue[]): number => {
+    const table = tableOf(name);
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const sql = columns.length
+      ? `INSERT INTO ${quote(table.name)} (${columns.map(quote).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+      : `INSERT INTO ${quote(table.name)} DEFAULT VALUES`;
+    const r = db.prepare(sql).run(...values);
+    act(actor, "data.insert", `${table.name}#${r.lastInsertRowid}`, columns.join(" "));
+    return Number(r.lastInsertRowid);
+  };
+  /** A change to a row by rowid: the columns given (audited by name). */
+  const updateRow = (actor: CpActor, name: string, id: number, columns: string[], values: SQLInputValue[]): void => {
+    const table = tableOf(name);
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const r = db.prepare(`UPDATE ${quote(table.name)} SET ${columns.map((x) => `${quote(x)} = ?`).join(", ")} WHERE rowid = ?`).run(...values, id);
+    if (r.changes === 0) throw new HTTPException(404, { message: "No such row" });
+    act(actor, "data.update", `${table.name}#${id}`, columns.join(" "));
+  };
+  const deleteRow = (actor: CpActor, name: string, id: number): void => {
+    const table = tableOf(name);
+    if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
+    const r = db.prepare(`DELETE FROM ${quote(table.name)} WHERE rowid = ?`).run(id);
+    if (r.changes === 0) throw new HTTPException(404, { message: "No such row" });
+    act(actor, "data.delete", `${table.name}#${id}`);
+  };
 
   const rowId = (raw_: string): number => {
     const id = Number(raw_);
@@ -857,13 +950,12 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const action = `/_/data/${encodeURIComponent(table.name)}/row/${id}`;
     if (columns.length === 0) return back(c, action, { done: "unchanged" });
     try {
-      db.prepare(`UPDATE ${quote(table.name)} SET ${columns.map((x) => `${quote(x)} = ?`).join(", ")} WHERE rowid = ?`).run(...values, id);
+      updateRow({ email: s.email }, table.name, id, columns, values);
     } catch (err) {
       const message = sqlError(err);
       if (!message) throw err;
       return sqlBack(c, action, message);
     }
-    sa("superadmin", s.email, "data.update", `${table.name}#${id}`, columns.join(" "));
     return back(c, action, { done: "saved" });
   });
 
@@ -874,14 +966,12 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const id = rowId(c.req.param("rowid"));
     const base = `/_/data/${encodeURIComponent(table.name)}`;
     try {
-      const r = db.prepare(`DELETE FROM ${quote(table.name)} WHERE rowid = ?`).run(id);
-      if (r.changes === 0) throw new HTTPException(404, { message: "No such row" });
+      deleteRow({ email: s.email }, table.name, id);
     } catch (err) {
       const message = sqlError(err);
       if (!message) throw err;
       return sqlBack(c, `${base}/row/${id}`, message);
     }
-    sa("superadmin", s.email, "data.delete", `${table.name}#${id}`);
     return back(c, base, { done: "deleted" });
   });
 
@@ -906,19 +996,26 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       (SELECT group_concat(role, ' ') FROM _kamubase_roles r WHERE r.user_id = u.id) AS roles
     FROM "user" u LEFT JOIN _kamubase_user_state s ON s.user_id = u.id`;
 
+  /** The users page's search: by address or name, and a role; role-holders first, then the newest. */
+  const searchUsers = (q: string, roleFilter: string, limit: number, offset: number): { total: number; rows: UserRow[] } => {
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    const w = `WHERE (? = '' OR u.email LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\') AND (? = '' OR EXISTS (SELECT 1 FROM _kamubase_roles r WHERE r.user_id = u.id AND r.role = ?))`;
+    const args = [q, like, like, roleFilter, roleFilter];
+    const total = (db.prepare(`SELECT count(*) AS n FROM "user" u ${w}`).get(...args) as { n: number }).n;
+    const rows = limit > 0 ? (db.prepare(`${userSelect} ${w} ORDER BY roles IS NULL, u.createdAt DESC LIMIT ? OFFSET ?`).all(...args, limit, offset) as unknown as UserRow[]) : [];
+    return { total, rows };
+  };
+
   root.get("/_/users", async (c) => {
     const s = await d.requireSuperadmin(c);
     const roles = d.roles;
     if (!roles) return page(c, s, { title: t.nav.users, main: ui.empty({ icon: "users", title: t.users.noPool, text: t.users.noPoolText }) });
     const q = (c.req.query("q") ?? "").trim().slice(0, 200);
     const roleFilter = roles.isRole(c.req.query("role") ?? "") ? c.req.query("role")! : "";
-    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-    const w = `WHERE (? = '' OR u.email LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\') AND (? = '' OR EXISTS (SELECT 1 FROM _kamubase_roles r WHERE r.user_id = u.id AND r.role = ?))`;
-    const args = [q, like, like, roleFilter, roleFilter];
-    const total = (db.prepare(`SELECT count(*) AS n FROM "user" u ${w}`).get(...args) as { n: number }).n;
+    const total = searchUsers(q, roleFilter, 0, 0).total;
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     const pageNo = Math.min(Math.max(1, Number(c.req.query("page")) || 1), pages);
-    const rows = db.prepare(`${userSelect} ${w} ORDER BY roles IS NULL, u.createdAt DESC LIMIT ? OFFSET ?`).all(...args, PER_PAGE, (pageNo - 1) * PER_PAGE) as unknown as UserRow[];
+    const rows = searchUsers(q, roleFilter, PER_PAGE, (pageNo - 1) * PER_PAGE).rows;
     const ok = isFresh(s);
     const defs = roles.definitions();
     const invite = defs.length
@@ -994,18 +1091,25 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     return u;
   };
 
+  /** A role for an address: granted at once to a proven one, else an invite; the address is told by mail. */
+  const giveRole = (c: Context, roles: RoleStore, actor: CpActor, rawEmail: string, role: string): InviteResult => {
+    d.limits.mail(c, actor.email);
+    const result = roles.invite(rawEmail, role, actor.email);
+    if (result === "badEmail" || result === "badRole" || result === "already") return result;
+    const email = rawEmail.trim().toLowerCase();
+    act(actor, "role.invite", email, role);
+    if (result === "granted") sa("system", "system", "role.grant", email, role);
+    pool.send(email, t.mailRoleInvite(site.name, roleLabel(role), d.config.baseUrl.replace(/\/+$/, "") + "/admin", result === "granted"));
+    return result;
+  };
+
   root.post("/_/users/invite", async (c) => {
     const roles = needRoles();
     const s = await fresh(c, "/_/users");
     if (s instanceof Response) return s;
     const f = await form(c);
-    d.limits.mail(c, s.email);
-    const result = roles.invite(f.email ?? "", f.role ?? "", s.email);
+    const result = giveRole(c, roles, { email: s.email }, f.email ?? "", f.role ?? "");
     if (result === "badEmail" || result === "badRole" || result === "already") return back(c, "/_/users", { error: result });
-    const email = (f.email ?? "").trim().toLowerCase();
-    sa("superadmin", s.email, "role.invite", email, f.role);
-    if (result === "granted") sa("system", "system", "role.grant", email, f.role);
-    pool.send(email, t.mailRoleInvite(site.name, roleLabel(f.role!), d.config.baseUrl.replace(/\/+$/, "") + "/admin", result === "granted"));
     return back(c, "/_/users", { done: result });
   });
 
@@ -1158,19 +1262,23 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
   root.get("/_/sql", async (c) => sqlPage(c, await d.requireSuperadmin(c), c.req.query("sql") ?? ""));
   // One query at a time per instance (R10): each runs in a process of its own until it answers or is killed.
   let sqlRunning = false;
-  const runSql = async (c: Context) => {
-    const s = await d.requireSuperadmin(c);
-    const f = await form(c);
-    const sql = (f.sql ?? "").slice(0, 10_000);
+  const querySql = async (actor: CpActor, sql: string): Promise<SqlResult> => {
     if (sqlRunning) d.limits.refuse(SQL_TIMEOUT_MS / 1000);
     sqlRunning = true;
-    let r: Awaited<ReturnType<typeof runReadOnlySql>>;
+    let r: SqlResult;
     try {
       r = await runReadOnlySql(d.config.dataDir, sql, d.hiddenTables);
     } finally {
       sqlRunning = false;
     }
-    sa("superadmin", s.email, "sql.query", null, `${r.ok ? "ok" : "refused"} ${sql.replace(/\s+/g, " ").slice(0, 200)}`);
+    act(actor, "sql.query", null, `${r.ok ? "ok" : "refused"} ${sql.replace(/\s+/g, " ").slice(0, 200)}`);
+    return r;
+  };
+  const runSql = async (c: Context) => {
+    const s = await d.requireSuperadmin(c);
+    const f = await form(c);
+    const sql = (f.sql ?? "").slice(0, 10_000);
+    const r = await querySql({ email: s.email }, sql);
     return { s, sql, f, r };
   };
   root.post("/_/sql", async (c) => {
@@ -1470,10 +1578,11 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       try {
         const has = (table: string) => copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
         // Agents' tokens too (stored hashed, but live): a restored copy makes every agent connect again.
-        for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, "oauthAccessToken", "oauthRefreshToken", "oauthClientAssertion"]) {
+        // (The user pool's old agent tables too, in databases made before agents moved to the superadmin pool.)
+        for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, AGENT_TABLES.accessToken, AGENT_TABLES.refreshToken, AGENT_TABLES.clientAssertion, "oauthAccessToken", "oauthRefreshToken", "oauthClientAssertion"]) {
           if (has(table)) copy.exec(`DELETE FROM "${table}"`);
         }
-        if (has("oauthClient")) copy.exec(`UPDATE "oauthClient" SET "clientSecret" = NULL`);
+        for (const table of [AGENT_TABLES.client, "oauthClient"]) if (has(table)) copy.exec(`UPDATE "${table}" SET "clientSecret" = NULL`);
         for (const table of ["account", SUPERADMIN_TABLES.account]) {
           if (!has(table)) continue;
           const columns = new Set((copy.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name));
@@ -1730,4 +1839,62 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       migrations: listMigrations(db),
     });
   });
+
+  // ---------- The same operations, for the agents' tools ----------
+
+  const toCpUser = (u: UserRow): CpUser => ({
+    id: u.id,
+    email: u.email,
+    name: u.name,
+    roles: u.roles ? u.roles.split(" ") : [],
+    verified: u.emailVerified === 1,
+    created_at: u.createdAt,
+    last_sign_in_at: u.last,
+    disabled: u.disabled !== null,
+  });
+  return {
+    tables,
+    structure(name) {
+      const table = tableOf(name);
+      const cols = db.prepare(`SELECT name, type, "notnull" AS nn, dflt_value AS def, pk FROM pragma_table_info(?)`).all(name) as { name: string; type: string; nn: number; def: string | null; pk: number }[];
+      const indexes = db.prepare(`SELECT name, "unique" AS u FROM pragma_index_list(?)`).all(name) as { name: string; u: number }[];
+      return {
+        name,
+        editable: table.editable,
+        definedIn: definedIn(name) || null,
+        columns: cols.map((col) => ({ name: col.name, type: col.type, notNull: col.nn === 1, default: col.def, primaryKey: col.pk > 0, definedIn: definedIn(name, col.name) || null })),
+        indexes: indexes.map((i) => ({
+          name: i.name,
+          unique: i.u === 1,
+          columns: (db.prepare("SELECT name FROM pragma_index_info(?) ORDER BY seqno").all(i.name) as { name: string | null }[]).map((x) => x.name ?? "(expression)"),
+        })),
+        foreignKeys: fks(name).map((f) => ({ column: f.col, table: f.ref, references: f.refcol ?? "rowid" })),
+      };
+    },
+    sql: querySql,
+    insert: insertRow,
+    update: updateRow,
+    remove: deleteRow,
+    users: d.roles
+      ? {
+          find: (q, role, limit, offset) => {
+            const r = searchUsers(q.trim().slice(0, 200), needRoles().isRole(role) ? role : "", limit, offset);
+            return { total: r.total, users: r.rows.map(toCpUser) };
+          },
+          get: (id) => {
+            const u = userById(id);
+            const sessions = (db.prepare(`SELECT count(*) AS n FROM "session" WHERE userId = ? AND expiresAt > ?`).get(u.id, new Date().toISOString()) as { n: number }).n;
+            const hasPassword = db.prepare(`SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(u.id) !== undefined;
+            return { ...toCpUser(u), has_password: hasPassword, sessions };
+          },
+          grant: (c, actor, email, role) => giveRole(c, needRoles(), actor, email, role),
+          revoke: (actor, userId, role) => {
+            const u = userById(userId);
+            const done = needRoles().revoke(u.id, role);
+            act(actor, "role.revoke", u.email, done ? role : null);
+            return done;
+          },
+        }
+      : null,
+  };
 }

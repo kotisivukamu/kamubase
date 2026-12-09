@@ -9,7 +9,8 @@ with one SQLite database, and comes with:
 - an admin panel at `/_/`: data, users and roles, read-only SQL, audit,
   usage, files, scheduled jobs, backups and settings
 - mail, file storage (local or S3), scheduled jobs and rate limits
-- an MCP endpoint at `/mcp`, so people can use the app from their own agents
+- an MCP endpoint at `/mcp`, so superadmins can run the app from their own
+  agents with full access, every change audited (end users never use it)
 
 ```ts
 import { createApp } from "@kamubase/core";

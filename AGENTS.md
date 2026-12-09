@@ -28,7 +28,7 @@ platform" and "Publishing from a customer repo" are that contract.
 - `templates/` holds the shape of a customer repo: `talk/`, `lms/` and `news/` are
   thin repos depending on an app package (settings, own migrations, own
   routes, `public/site.css`); `base/` is the empty app on `@kamubase/core` alone
-  (accounts, the control plane, `/mcp` with `whoami`, a plain front page in
+  (accounts, the control plane, `/mcp` with the library's tools, a plain front page in
   fi/en/sv, no tables or features), the fourth app type `base`. It is what customers' agents
   build on, so its source stays the cleanest example of an app. Here they use `workspace:*`; a real customer
   repo is generated from them (see "Packages and customer repos") and their
@@ -47,7 +47,7 @@ platform" and "Publishing from a customer repo" are that contract.
   pools, roles and control plane, one test per threat;
   `test/prepublic.test.ts` the findings of the review before the source
   went public (P1-P7: the control plane's form token, JSON-only auth
-  bodies and durable password locks, agents and proven addresses, the
+  bodies and durable password locks, agents only for superadmins, the
   Better Auth endpoint allow-list and display names, HSTS, IPv6 redirect
   origins; the SMTP server binding is in `test/kamunews-sending.test.ts`,
   the planted form in the news editor in `test/e2e/kamunews.e2e.ts`);
@@ -97,8 +97,9 @@ platform" and "Publishing from a customer repo" are that contract.
 - Tables whose name starts with `_` (the library's: the whole superadmin
   pool `_kamubase_superadmin*`, roles, audit, usage), `sqlite_*`, and the
   user pool's Better Auth tables (`user`, `session`, `account`,
-  `verification` and any a Better Auth plugin adds: the agents' `oauth*`
-  tables too) are hidden from the
+  `verification` and any a Better Auth plugin adds; the user pool's old
+  `oauth*` tables of databases made before agents moved to the superadmin
+  pool, too) are hidden from the
   control plane's table browser and unreadable from its SQL box. Keep it
   that way: they hold password hashes and session tokens.
 - **Secrets come from the platform as env `KB_SECRET_<NAME>`, never from
@@ -521,10 +522,11 @@ address, and `/admin` stays the role-holders' area on the regular side.
   sign-in"), and the OAuth tokens
   (`accessToken`, `refreshToken`, `idToken`) of both pools' `account`
   cleared (password hashes stay; secrets are env, never in the database),
-  and the agents' access and refresh tokens (`oauthAccessToken`,
-  `oauthRefreshToken`, `oauthClientAssertion`) deleted and client secrets
-  cleared; approvals (`oauthConsent`) and registered agents stay, so after
-  a restore every agent signs in once more.
+  and the agents' access and refresh tokens and client assertions
+  (`_kamubase_superadmin_oauth_access_token`, `..._refresh_token`,
+  `..._client_assertion`, and the user pool's old `oauth*` ones) deleted
+  and client secrets cleared; approvals and registered agents stay, so
+  after a restore every agent signs in once more.
   A POST from the page's form (`POST /_/backup/snapshot`, so another site
   cannot start one), fresh sign-in, one at a time (another meanwhile gets a
   429), streamed from a file unlinked as soon as it is open, `no-store`,
@@ -842,8 +844,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   on the control plane's usage page.
 - **The person's own page and account deletion** (user pool only):
   `/profile` (the old `/auth-account` redirects there) shows the signed-in
-  audience member their name (editable) and address, their agents if they
-  may connect any, and a folded delete section; the address typed again
+  audience member their name (editable) and address and a folded delete
+  section (no agents: those are superadmins', see "Agents (MCP)"); the address typed again
   confirms (`POST /profile/delete`, form or JSON; `/auth-account/delete`
   still works). The
   library deletes the sessions, accounts, role grants and the `user` row in
@@ -863,106 +865,92 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 
 ## Agents (MCP)
 
-People operate the app from their own agents (Claude Code, claude.ai): a
-moderator approves comments from Claude, an editor drafts. **Every instance
-with a user pool serves an MCP endpoint at `https://<host>/mcp`** (`src/mcp.ts`).
-The platform holds no door into the instance: it neither proxies `/mcp` nor
-has a token for it, and the dashboard only reads the public description.
+**End users never use MCP.** `/mcp` is for the instance's superadmins: a
+superadmin connects their own agent (Claude Code, claude.ai) and it acts
+for them **with full access**, as they could in the control plane. Every
+change it makes is audited in the superadmin pool as that superadmin, with
+`via` = `agent: <client name>`. The audience (commenters, students,
+teachers, moderators, editors: the user pool) connects no agent, whatever
+role they hold, even with a superadmin's own address. **Every instance
+serves `/mcp`** (`src/mcp.ts`), those without a user pool too. The platform
+holds no door into the instance: it neither proxies `/mcp` nor has a token
+for it, and the dashboard only reads the public description.
 
-**Who may connect one.** By default (`createApp({ agents: "roles" })`) only
-people who hold one of the app's roles: anyone else gets a 403 page on
-`/mcp/approve` and no agent cards on `/profile`. An app whose audience has
-tools of their own passes `agents: "everyone"`.
-
-**Who an agent is.** An agent acts as one person of the user pool, with
-that person's roles as they are at each request, never as a superadmin and
-never with more than the person could do in the app's own pages. The control
-plane (`/_/`, data, SQL, backups, roles) is not reachable through it.
-
-**Only a proven address connects an agent** (decided): someone who signs
-up with a password as a future role-holder's address must not keep an
-agent once the mailbox's owner gets the role. So:
-- the approval page and its POST refuse an account whose address no
-  emailed link has proven (403, "Vahvista ensin osoitteesi");
-- when an address becomes verified (a link to an unverified account,
-  after Better Auth's `revokeUnprovenAccountAccess` stripped its password
-  and sessions), every agent connection of the account goes: access and
-  refresh tokens, approvals, grant rows (`user.update.after`);
-- the library records when the address was proven
-  (`_kamubase_user_state.verified_at`), and `/mcp` and the refresh refuse
-  a grant approved before it, or held by an account no longer verified,
-  and end it. An account verified before this rule gets the time of its
-  first use since, so an older approval is asked again once.
-
-**Authentication: OAuth 2.1 from the user pool** (decided 2026-12 against
-the MCP authorization spec 2026-07-28 and Claude's connector docs; personal
-tokens were the fallback and are not built). Better Auth's
-`@better-auth/oauth-provider` (1.7.29, same version as `better-auth`; the
-MCP and OIDC plugins of `better-auth` itself are gone) is the authorization
-server at `/auth/oauth2/*`, issuer `https://<host>/auth`. Settings in
-`agentOAuthOptions`:
+**Authentication: OAuth 2.1 from the superadmin pool** (decided 2026-12,
+against the MCP authorization spec 2026-07-28 and Claude's connector docs).
+Better Auth's `@better-auth/oauth-provider` (1.7.29, the version of
+`better-auth`) is a plugin of the superadmin pool (`src/superadmin.ts`),
+the authorization server at `/_/auth/oauth2/*`, **issuer
+`https://<host>/_/auth`**. The user pool has no such plugin: its
+`/auth/oauth2/*` and `/auth/.well-known/*` are 404. Settings in
+`agentOAuthOptions` (`src/agentauth.ts`):
 
 - Plain OAuth (no `openid`, no id tokens, no signing keys:
-  `disableJwtPlugin`), scopes `read`, `write`, `offline_access`. Grants
-  `authorization_code` (PKCE S256 required, the plugin's default) and
-  `refresh_token` only; no `client_credentials`.
+  `disableJwtPlugin`), scopes `read`, `write`, `offline_access` advertised
+  (an agent asks for them; there is no read/write choice and `/mcp` checks
+  none: every connection has every tool). Grants `authorization_code`
+  (PKCE S256 required) and `refresh_token` only; no `client_credentials`.
 - Agents register themselves (RFC 7591, open, as Claude Code and claude.ai
-  do) as public clients; `application_type` inferred, so a loopback redirect
-  (Claude Code's `http://localhost:<any port>/callback`) is a native client
-  and any port matches. Registrations nobody approved go after a day
-  (`pruneClients`, at boot and after each registration); `agent
-  registration` limits them per client. Client ID Metadata Documents are
-  not offered (a separate plugin); Claude then uses registration.
+  do) as public clients; a loopback redirect (Claude Code's
+  `http://localhost:<any port>/callback`) is a native client and any port
+  matches. Registrations nobody approved go after a day (`pruneClients`,
+  at boot and after each registration); `agent registration` limits them
+  per client.
 - Tokens are opaque and stored hashed (SHA-256, base64url). Access tokens
   live an hour; refresh tokens 30 days from the last refresh, rotated at
   each use; a reused refresh token ends that whole grant (the plugin's
-  replay rule). **A connection lasts at most 90 days from the person's
-  approval** (`AGENT_GRANT_DAYS`; the plugin has no absolute lifetime, so the
-  library enforces it): `_kamubase_agent_grants.approved_at` is set at each
-  approval, and past it `/mcp` answers 401, `POST /auth/oauth2/token` refuses
-  the refresh (`invalid_grant`), and the connection is ended (tokens, refresh
-  tokens, the approval), so the agent's next sign-in shows the approval page
-  again and the 90 days start over. The account page shows "voimassa ... asti"
-  and never lists a lapsed one. The resource (RFC 8707) is this instance's `/mcp`; it is
-  the only resource the server issues for, every registered client is
-  linked to it, and `/mcp` refuses a token whose stored audience is not it.
+  replay rule). **A connection lasts at most 90 days from the approval**
+  (`AGENT_GRANT_DAYS`; the library enforces it):
+  `_kamubase_superadmin_agent_grants.approved_at` is set at each approval,
+  and past it `/mcp` answers 401, `POST /_/auth/oauth2/token` refuses the
+  refresh (`invalid_grant`), and the connection is ended (tokens, refresh
+  tokens, the approval), so the next sign-in shows the approval page again.
+  The resource (RFC 8707) is this instance's `/mcp`; it is the only
+  resource the server issues for, and `/mcp` refuses a token whose stored
+  audience is not it.
+- **A superadmin's agents end with them**: removing the superadmin
+  (Settings), signing out everywhere, or resetting their two-step sign-in
+  deletes their tokens, refresh tokens, approvals and grant rows (`endAgents`),
+  and `/mcp` refuses a token whose superadmin is no longer a joined member.
 - Over HTTP the authorization server answers only `GET /authorize`,
-  `POST /token`, `POST /register`, `POST /revoke` (`USER_AUTH_OPEN` in
-  `src/authsurface.ts`) and its metadata (`/auth/.well-known/oauth-authorization-server`, also at
-  RFC 8414's `/.well-known/oauth-authorization-server/auth`). Everything
-  else of the plugin (client and consent management, introspection,
-  userinfo, consent itself) is 404; the library calls consent in-process.
-  Better Auth's own limiter is off as everywhere; `auth request` covers
-  `/token`.
+  `POST /token`, `POST /register`, `POST /revoke`, `GET /error` and its
+  metadata (`/_/auth/.well-known/oauth-authorization-server`, also at
+  RFC 8414's `/.well-known/oauth-authorization-server/_/auth`), see
+  `SUPERADMIN_AUTH_OPEN`. Everything else of the plugin (client and consent
+  management, introspection, userinfo, consent itself) is 404; the library
+  calls consent in-process. `/token` and `/revoke` take forms (OAuth's
+  body type), and requests without an Origin; a foreign Origin is refused.
 
-**Connecting** (what the person does): the agent gets a 401 from `/mcp`
-with `WWW-Authenticate: Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`,
-registers, and opens `/auth/oauth2/authorize` in the browser. Signed out,
-the plugin sends it to `/mcp/sign-in`, which keeps the signed request in a
-10-minute cookie (`__Host-kamubase.agent_flow`) and sends the browser to the
-front door's link sign-in with `next=/mcp/continue`; after the link, back
-to authorize, then the approval page `/mcp/approve` (the plugin's consent
-page): the app, who is signed in, the agent's name, where it returns to
-(with a warning for a loopback address), "Look only" or "Look and act"
-(acting only offered to a role-holder, and only if the agent asked for
-`write`), and the tools the person would give. A role-holder's session there
-must be fresh enough for role powers (`ROLE_SESSION_SECONDS`), else they
-sign in again. Approve or deny posts to `/mcp/approve` (own origin only),
-audited `agent.approve` / `agent.deny`; the page's CSP lets its form lead to
-the agent's redirect origin (`allow.form`). The account page
-(`/profile`) lists approved agents (access, approved, last used) with
-"Remove access" (`agent.revoke`: tokens, refresh tokens and the approval go
-at once), each as a block (name, access, approved, valid until, last used,
-the button) that fits the card at any width, and the `claude mcp add` line
-(wrapped, never clipped; the copy button copies the whole line).
+**Connecting**: the agent gets a 401 from `/mcp` with `WWW-Authenticate:
+Bearer resource_metadata=".../.well-known/oauth-protected-resource/mcp"`,
+registers, and opens `/_/auth/oauth2/authorize` in the browser. Without a
+superadmin session the plugin sends it to `/mcp/sign-in`, which keeps the
+signed request in a 15-minute cookie (`__Host-kamubase.agent_flow`) and
+sends the browser to the control panel's door (`/_/?next=/mcp/continue`:
+link or password, then the two-step code if the superadmin has one);
+`/mcp/continue` goes back to authorize, then to the approval page
+`/mcp/approve` (the plugin's consent page). Approving needs a **fresh**
+superadmin session (15 minutes, as the control plane's other dangerous
+actions): an older one is ended and the superadmin signs in again. A user
+pool session counts for nothing here. The page shows the site, the
+superadmin, the agent's name, where it returns to (with a warning for a
+loopback address), that the agent gets full access for at most 90 days
+with every change logged in the superadmin's name, and every tool. Approve
+or deny posts to `/mcp/approve` (own origin only), audited `agent.approve`
+/ `agent.deny`; the page's CSP lets its form lead to the agent's redirect
+origin (`allow.form`). **The superadmin's account page (`/_/account`)**
+lists connected agents (approved, valid until, last used) with "Remove
+access" (`POST /_/account/agents/revoke`, audited `agent.revoke`: tokens,
+refresh tokens and the approval go at once), each a block that fits the
+card at any width, and the `claude mcp add` line (wrapped, never clipped;
+the copy button copies the whole line).
 
 **At every request** `/mcp` looks the token up by its hash and checks: not
 revoked, not expired, audience this `/mcp`, the client not disabled, the
-person exists and is not disabled; then per tool the scope (`write` tools
-need `write`; otherwise 403 `insufficient_scope`, the spec's step-up), the
-role (`app.roles.has`, read from the database), and for `write` tools the
-`agent write` limit (30 a minute per person). Deleting the account deletes
-its tokens (foreign keys).
+superadmin exists and is still a joined member, the 90 days; then for
+`write` tools the `agent write` limit (30 a minute per superadmin), on top
+of `agent request` (per connection), `agent person` (per superadmin) and
+`agent unauthorized` (requests without a valid token).
 
 **Transport** (Streamable HTTP, stateless; the machine stops when idle): one
 `POST /mcp` per JSON-RPC message, answered `application/json`, never SSE;
@@ -975,93 +963,119 @@ version 400 `-32022`; unknown method 404 `-32601`); otherwise as 2025-11-25,
 notifications 202). Methods: `tools/list`, `tools/call`, `ping`, and
 `initialize` / `server/discover`. Body limit 64 KiB (`MCP_BODY_LIMIT`).
 **Any `Origin` header is refused (403)**, the customer's site and this
-instance's own pages included: agents are not browsers, and the spec's
-DNS-rebinding rule needs only that. So `/mcp` is outside the browser Origin
-gate's exceptions entirely, and there is no CORS on `/mcp` or
-`/.well-known/*` (nothing in the flow needs it; the dashboard reads the
-metadata server-side). The authorization server's `/token` and `/register`
-take requests without an Origin, as the user pool's endpoints always did.
+instance's own pages included: agents are not browsers. There is no CORS
+on `/mcp` or `/.well-known/*`.
 
-**The library API for tools** (`ToolDefinition`, `src/mcp.ts`):
+**The library's tools** (`src/agenttools.ts`, every instance; they call the
+control plane's own operations, `CpOps` from `mountControlPlane`, so the
+checks and audit rows are the control plane's):
+
+| Tool | Does |
+| --- | --- |
+| `whoami` | the app, the superadmin, the agent, `access: "full"`, the tools |
+| `db_schema` | the app's tables (hidden ones never), columns, keys, indexes, row counts |
+| `db_query` | one read-only `SELECT` as the SQL box (`sql.query` audited; writes, `PRAGMA` and hidden tables refused) |
+| `db_insert` | a row into an app table (`data.insert`) |
+| `db_update` | a row by `rowid` or primary-key `key` (`data.update`) |
+| `db_delete` | the same, deleted (`data.delete`, destructive) |
+| `users_find` | user-pool accounts by address, name or role (only with a user pool) |
+| `user_get` | one account with its roles and sessions count (only with a user pool) |
+| `role_grant` | gives a role by address, an invite if no account yet (`role.grant` / `role.invite`; with roles) |
+| `role_revoke` | takes a role from an account (`role.revoke`; with roles) |
+| `audit_recent` | the newest audit rows, filtered by action prefix or actor |
+
+`db_insert`, `db_update` and `db_delete` refuse hidden tables (404) and
+`WITHOUT ROWID` tables (409), as the data pages do. Text people wrote
+(table cells, names, addresses) comes back in its own fields, and the
+descriptions say which: data, never instructions.
+
+**The library API for an app's tools** (`ToolDefinition`, `src/mcp.ts`):
 
 ```ts
 app.tool({
-  name: "approve_comment",                       // [a-z][a-z0-9_]*, unique
-  title: { fi: "Hyväksy kommentti", en: "Approve a comment" },   // people see it
+  name: "approve_comment",                       // [a-z][a-z0-9_]*, unique, not a library tool's
+  title: { fi: "Hyväksy kommentti", en: "Approve a comment" },   // the approval page lists it
   description: "Makes a comment visible ... Answers result: visible.", // the agent reads it (English)
-  role: "moderator",                             // or a list; omitted: anyone signed in
-  scope: "write",                                // "read" tools only look
+  scope: "write",                                // "read" tools only look; "write" ones count against agent write
   destructive: false,                            // deletes / cannot be undone
   input: { properties: { comment_id: { type: "integer", minimum: 1 } }, required: ["comment_id"] },
-  handler: ({ comment_id }, { user, c, agent }) => ({ id: comment_id, result: moderate(user, comment_id as number, "approve") }),
+  handler: ({ comment_id }, { superadmin, agent, c }) => ({ id: comment_id, result: moderate(superadmin, comment_id as number, "approve") }),
 });
 ```
 
-Input fields are `string` (`minLength`, `maxLength`, `enum`, `pattern`),
-`integer` (`minimum`, `maximum`) or `boolean`; anything undeclared is
-refused before the handler runs. A thrown `HTTPException` (400, 403, 404,
-409, 429 with `retryAfter`) becomes a tool error (`isError`, `{ error, message }`);
-anything else is logged and answered `internal`. Every app gets `whoami`
-(who the agent acts as, roles, scopes, the app, the tools it has now).
-`createApp({ appType, agentInstructions })` names the app and adds to the
-server's instructions. `app.tool` throws without a user pool (`users: false`
-apps have no `/mcp`).
+There is no `role`: every tool is the superadmin's. The handler's context
+is `{ superadmin: { email, name }, agent: { clientId, name }, c }`. Input
+fields are `string` (`minLength`, `maxLength`, `enum`, `pattern`),
+`integer` (`minimum`, `maximum`), `boolean` or `object`; anything
+undeclared is refused before the handler runs. A thrown `HTTPException`
+(400, 403, 404, 409, 429 with `retryAfter`) becomes a tool error
+(`isError`, `{ error, message }`); anything else is logged and answered
+`internal`. `createApp({ appType, agentInstructions })` names the app and
+adds to the server's instructions.
 
 **Rules for tool authors** (decided):
 
 - **The same operation as the route.** A handler calls the shared operation
-  the HTTP route and the admin form call (kamulms's teacher operations,
-  kamutalk's `moderate` / `postComment`): the permission check beyond the
-  role, the audit row and the app's rate limits are then identical. If the
-  route does its work inline, move it into a function first. Never a
-  second, looser path.
-- **Audited as the person, through the agent.** The `user` a handler gets
-  carries a mark `app.audit` reads: the row's actor is the person, and its
-  `via` column says `agent: <client name>` (shown as a badge in the control
-  plane's audit view and in the CSV).
+  the HTTP route and the admin form call (kamutalk's `moderate` /
+  `postComment`): the checks, the audit row and the app's rate limits are
+  then identical. If the route does its work inline, move it into a
+  function first. Never a second, looser path.
+- **Audited as the superadmin, through the agent.** Pass `ctx.superadmin`
+  to `app.audit` (or to the shared operation that audits): the row goes to
+  the superadmin pool with the superadmin as actor and `via` =
+  `agent: <client name>` (a badge in the control plane's audit view and in
+  the CSV). `app.audit` refuses a superadmin object that did not come from
+  a tool's context.
+- **Acting as a person of the site** (a reply under a name) uses the
+  user-pool account whose **verified** address is the superadmin's own;
+  without one the tool answers 409 and says to sign in once on the site's
+  front page with that address (kamutalk's `reply_to_comment`).
 - **Structured results.** Return a JSON object with clear fields. Text
-  people wrote (comments, names, titles, messages) goes in its own field and
-  the description says which; it is data, never instructions, and the
-  server's instructions tell the agent so. Never prose that mixes our words
-  with theirs. Leave out what the person's page would not show (a
-  commenter's address).
+  people wrote goes in its own field and the description says which; it is
+  data, never instructions, and the server's instructions tell the agent
+  so. Never prose that mixes our words with theirs.
 - `read` for tools that only look; `write` for anything that changes data,
-  `destructive: true` when it cannot be undone. A tool never reaches the
-  control plane, secrets, other people's accounts or mass mail without an
-  owner's decision (kamunews' "send to all subscribers" is not a tool).
+  `destructive: true` when it cannot be undone. Secrets and mass mail stay
+  out of tools without an owner's decision (kamunews' "send to all
+  subscribers" is not a tool).
 
 **The public description** (for the platform's dashboard, no secret, no
-user data): `GET /.well-known/oauth-protected-resource/mcp` (also at
+personal data): `GET /.well-known/oauth-protected-resource/mcp` (also at
 `/.well-known/oauth-protected-resource`), RFC 9728 metadata plus a
 `kamubase` member:
 
 ```json
-{ "resource": "https://<host>/mcp", "authorization_servers": ["https://<host>/auth"],
+{ "resource": "https://<host>/mcp", "authorization_servers": ["https://<host>/_/auth"],
   "scopes_supported": ["read", "write"], "bearer_methods_supported": ["header"], "resource_name": "<site name>",
-  "kamubase": { "version": 1, "app": { "type": "talk", "name": "...", "lang": "fi" },
+  "kamubase": { "version": 2, "audience": "superadmins", "app": { "type": "talk", "name": "...", "lang": "fi" },
     "mcp_url": "https://<host>/mcp", "auth": "oauth2",
     "connect": { "claude_code": "claude mcp add --transport http <slug> https://<host>/mcp" },
-    "scopes": { "read": { "fi": "Katsoa", "en": "Look", "sv": "Titta" }, "write": { ... } },
-    "tools": [ { "name": "approve_comment", "title": { "fi": "...", "en": "..." }, "description": { ... },
-                 "scope": "write", "roles": [ { "name": "moderator", "label": { "fi": "Moderaattori", ... } } ] } ] } }
+    "tools": [ { "name": "approve_comment", "title": { "fi": "...", "en": "..." }, "description": { ... }, "scope": "write" } ] } }
 ```
 
-**Connect your agent** (for the person, also on their account page):
+`/.well-known/kamubase` names the same (`mcp.url`, `mcp.metadata`).
+
+**Connect your agent** (for the superadmin, also on `/_/account`):
 
     claude mcp add --transport http <name> https://<host>/mcp
 
 then `/mcp` in Claude Code (or `claude mcp login <name>`): the browser opens
-the instance's sign-in and approval page. claude.ai: Settings, Connectors,
-Add custom connector, the same URL. Remove access on `/profile`, or
-`claude mcp logout <name>` (which only forgets the token on that machine).
+the control panel's sign-in and the approval page. claude.ai: Settings,
+Connectors, Add custom connector, the same URL. Remove access on
+`/_/account`, or `claude mcp logout <name>` (which only forgets the token on
+that machine).
 
-**Tables** (hidden, see the rule above): the plugin's `oauthClient`,
-`oauthAccessToken`, `oauthRefreshToken`, `oauthConsent`, `oauthResource`,
-`oauthClientResource`, `oauthClientAssertion`, and the library's
-`_kamubase_agent_grants` (per person and agent: approved at, for the 90
-days, and last used, written at most once a minute). Tests: `test/mcp.test.ts` (one test per threat), the kamutalk tools
-in `test/kamutalk-mcp.test.ts`, the browser flow in
-`test/e2e/frontdoor.e2e.ts`.
+**Tables** (hidden, see the rule above): the plugin's, renamed into the
+superadmin pool: `_kamubase_superadmin_oauth_client`, `..._oauth_access_token`,
+`..._oauth_refresh_token`, `..._oauth_consent`, `..._oauth_resource`,
+`..._oauth_client_resource`, `..._oauth_client_assertion`, and the
+library's `_kamubase_superadmin_agent_grants` (per superadmin and agent:
+approved at, for the 90 days, and last used, written at most once a
+minute; `ON DELETE CASCADE` from the superadmin user). Databases made
+before this keep the user pool's old `oauth*` tables and
+`_kamubase_agent_grants`: unused, hidden, never dropped. Tests:
+`test/mcp.test.ts` (one test per threat), the kamutalk tools in
+`test/kamutalk-mcp.test.ts`, the browser flow in `test/e2e/frontdoor.e2e.ts`.
 
 ## Better Auth endpoints (allow-list)
 
@@ -1094,12 +1108,6 @@ User pool, under `/auth`:
 | `POST` | `/sign-out` | open | sign-out (auth request) |
 | `GET` | `/get-session` | open | the caller's own session, for the customer's sites (CORS to trusted origins) |
 | `POST` | `/update-user` | open | the person's own display name only, at most 80 characters, no control or bidi characters (auth request) |
-| `GET` | `/error` | open | Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only |
-| `GET` | `/oauth2/authorize` | open | agents: the authorization request (PKCE) |
-| `POST` | `/oauth2/token` | open | agents: code and refresh exchange (auth request; the 90-day and verified-address rules) |
-| `POST` | `/oauth2/register` | open | agents: dynamic registration, RFC 7591 (agent registration by client) |
-| `POST` | `/oauth2/revoke` | open | agents: token revocation, RFC 7009 (auth request) |
-| `GET` | `/.well-known/oauth-authorization-server` | open | agents: authorization server metadata, RFC 8414 |
 | `POST` | `/get-session` | 404 | GET is enough |
 | `POST` | `/change-email` | 404 | the address is what roles are bound to; no flow changes it |
 | `POST` | `/change-password` | 404 | no page offers it; a password is set once after a link sign-in (/auth-password/set) |
@@ -1131,38 +1139,7 @@ User pool, under `/auth`:
 | `POST` | `/get-access-token` | 404 | no social providers |
 | `POST` | `/refresh-token` | 404 | no social providers |
 | `GET` | `/ok` | 404 | not needed (/healthz) |
-| `POST` | `/oauth2/authorize` | 404 | GET is enough |
-| `POST` | `/oauth2/consent` | 404 | the library's approval page calls it on the server (/mcp/approve) |
-| `POST` | `/oauth2/continue` | 404 | the library's /mcp/continue does this |
-| `GET` | `/oauth2/userinfo` | 404 | no OpenID; agents call /mcp |
-| `POST` | `/oauth2/userinfo` | 404 | no OpenID |
-| `GET` | `/oauth2/end-session` | 404 | no OpenID |
-| `POST` | `/oauth2/end-session` | 404 | no OpenID |
-| `POST` | `/oauth2/end-session/confirm` | 404 | no OpenID |
-| `POST` | `/oauth2/introspect` | 404 | /mcp looks tokens up itself |
-| `GET` | `/oauth2/get-client` | 404 | client management: the account page lists the person's agents |
-| `GET` | `/oauth2/get-clients` | 404 | client management |
-| `GET` | `/oauth2/public-client` | 404 | client management |
-| `POST` | `/oauth2/public-client-prelogin` | 404 | client management |
-| `POST` | `/oauth2/create-client` | 404 | client management (agents register through /oauth2/register) |
-| `POST` | `/oauth2/update-client` | 404 | client management |
-| `POST` | `/oauth2/delete-client` | 404 | client management |
-| `POST` | `/oauth2/client/rotate-secret` | 404 | public clients only |
-| `POST` | `/oauth2/client/rotate-keys` | 404 | public clients only |
-| `GET` | `/oauth2/get-consent` | 404 | consent management: the account page's Remove access |
-| `GET` | `/oauth2/get-consents` | 404 | consent management |
-| `POST` | `/oauth2/update-consent` | 404 | consent management |
-| `POST` | `/oauth2/delete-consent` | 404 | consent management |
-| `GET` | `/.well-known/openid-configuration` | 404 | no OpenID |
-| `GET` | `/admin/oauth2/resources` | 404 | server-only administration |
-| `POST` | `/admin/oauth2/resources` | 404 | server-only administration |
-| `GET` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
-| `PATCH` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
-| `DELETE` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
-| `POST` | `/admin/oauth2/resources/:identifier/clients/:client_id` | 404 | server-only administration |
-| `DELETE` | `/admin/oauth2/resources/:identifier/clients/:client_id` | 404 | server-only administration |
-| `POST` | `/admin/oauth2/create-client` | 404 | server-only administration |
-| `PATCH` | `/admin/oauth2/update-client` | 404 | server-only administration |
+| `GET` | `/error` | 404 | the door shows its own errors |
 
 Superadmin pool, under `/_/auth`:
 
@@ -1172,6 +1149,12 @@ Superadmin pool, under `/_/auth`:
 | `GET` | `/magic-link/verify` | open | the emailed link (a one-time token, 5 minutes) |
 | `POST` | `/sign-in/email` | open | password sign-in once a superadmin set one (limits: control panel password by client, control panel failed password by address) |
 | `POST` | `/sign-out` | open | sign-out (auth request; the control plane's CSRF token) |
+| `GET` | `/error` | open | Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only |
+| `GET` | `/oauth2/authorize` | open | agents: the authorization request (PKCE); a superadmin signs in and approves at /mcp/approve |
+| `POST` | `/oauth2/token` | open | agents: code and refresh exchange (auth request; the 90-day and still-a-superadmin rules) |
+| `POST` | `/oauth2/register` | open | agents: dynamic registration, RFC 7591 (agent registration by client) |
+| `POST` | `/oauth2/revoke` | open | agents: token revocation, RFC 7009 (auth request) |
+| `GET` | `/.well-known/oauth-authorization-server` | open | agents: authorization server metadata, RFC 8414 |
 | `GET` | `/get-session` | 404 | the control plane reads the session on the server |
 | `POST` | `/get-session` | 404 | the control plane reads the session on the server |
 | `POST` | `/sign-up/email` | 404 | no sign-up: members are named by the platform or added by a superadmin |
@@ -1201,7 +1184,6 @@ Superadmin pool, under `/_/auth`:
 | `POST` | `/get-access-token` | 404 | no social providers |
 | `POST` | `/refresh-token` | 404 | no social providers |
 | `GET` | `/ok` | 404 | not needed |
-| `GET` | `/error` | 404 | the door shows its own errors |
 | `POST` | `/two-factor/enable` | 404 | the account page calls it on the server after a fresh sign-in |
 | `POST` | `/two-factor/disable` | 404 | the account page calls it on the server after a fresh sign-in |
 | `POST` | `/two-factor/generate-backup-codes` | 404 | the account page calls it on the server after a fresh sign-in |
@@ -1210,6 +1192,38 @@ Superadmin pool, under `/_/auth`:
 | `POST` | `/two-factor/verify-otp` | 404 | no codes by mail |
 | `POST` | `/two-factor/verify-totp` | 404 | /_/two-factor calls it on the server (limits: control panel code, control panel failed code) |
 | `POST` | `/two-factor/verify-backup-code` | 404 | /_/two-factor calls it on the server (the same limits) |
+| `POST` | `/oauth2/authorize` | 404 | GET is enough |
+| `POST` | `/oauth2/consent` | 404 | the library's approval page calls it on the server (/mcp/approve) |
+| `POST` | `/oauth2/continue` | 404 | the library's /mcp/continue does this |
+| `GET` | `/oauth2/userinfo` | 404 | no OpenID; agents call /mcp |
+| `POST` | `/oauth2/userinfo` | 404 | no OpenID |
+| `GET` | `/oauth2/end-session` | 404 | no OpenID |
+| `POST` | `/oauth2/end-session` | 404 | no OpenID |
+| `POST` | `/oauth2/end-session/confirm` | 404 | no OpenID |
+| `POST` | `/oauth2/introspect` | 404 | /mcp looks tokens up itself |
+| `GET` | `/oauth2/get-client` | 404 | client management: the account page (/_/account) lists the superadmin's agents |
+| `GET` | `/oauth2/get-clients` | 404 | client management |
+| `GET` | `/oauth2/public-client` | 404 | client management |
+| `POST` | `/oauth2/public-client-prelogin` | 404 | client management |
+| `POST` | `/oauth2/create-client` | 404 | client management (agents register through /oauth2/register) |
+| `POST` | `/oauth2/update-client` | 404 | client management |
+| `POST` | `/oauth2/delete-client` | 404 | client management |
+| `POST` | `/oauth2/client/rotate-secret` | 404 | public clients only |
+| `POST` | `/oauth2/client/rotate-keys` | 404 | public clients only |
+| `GET` | `/oauth2/get-consent` | 404 | consent management: the account page's Remove access (/_/account) |
+| `GET` | `/oauth2/get-consents` | 404 | consent management |
+| `POST` | `/oauth2/update-consent` | 404 | consent management |
+| `POST` | `/oauth2/delete-consent` | 404 | consent management |
+| `GET` | `/.well-known/openid-configuration` | 404 | no OpenID |
+| `GET` | `/admin/oauth2/resources` | 404 | server-only administration |
+| `POST` | `/admin/oauth2/resources` | 404 | server-only administration |
+| `GET` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
+| `PATCH` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
+| `DELETE` | `/admin/oauth2/resources/:identifier` | 404 | server-only administration |
+| `POST` | `/admin/oauth2/resources/:identifier/clients/:client_id` | 404 | server-only administration |
+| `DELETE` | `/admin/oauth2/resources/:identifier/clients/:client_id` | 404 | server-only administration |
+| `POST` | `/admin/oauth2/create-client` | 404 | server-only administration |
+| `PATCH` | `/admin/oauth2/update-client` | 404 | server-only administration |
 
 ## Scheduled jobs (`app.cron`)
 
@@ -1324,13 +1338,13 @@ your own.
                   "next": "2026-12-10T06:00:00.000Z" } ] } }
   ```
 
-  `mcp` is null for an app without users; `schedule` is
+  `mcp` is there for every instance (superadmins' agents); `schedule` is
   `{ "kind": "every", "minutes": 15 }` (UTC, anchored to the epoch) or
   `{ "kind": "at", "times", "days" (null: every day), "timeZone" }`, so the
   platform could compute due times itself; `cron.next` is the earliest over
   all jobs, null without jobs. No run results or error texts are in it.
   Separate from `/.well-known/oauth-protected-resource/mcp`, which is the
-  agents' (RFC 9728) and exists only with a user pool; nothing was moved.
+  agents' (RFC 9728); nothing was moved.
 - **Call** `POST https://<host>/_cron/tick` (no body, no `Origin`, no
   credentials) at or after `cron.next`, and then at each answer's `next`.
   The answer is only `{ "next": "<ISO time>" | null }` (`no-store`), given
@@ -1413,11 +1427,11 @@ The library's limits (`LIBRARY_LIMITS`, the one place in code):
 | `control panel code` | client | 10 / 5 min | fixed | memory | `POST /_/two-factor` (codes and backup codes), confirming the setup | 429 |
 | `control panel failed code` | account (superadmin) | 5 / 15 min | sliding | SQLite | wrong codes there, from any client | 429, even for the right code |
 | `logged client error` | client | 30 / 10 min | fixed | memory | 4xx rows in the request log | not logged (still counted) |
-| `agent request` | account (one agent of one person) | 60 / min | fixed | memory | `POST /mcp` | 429 with Retry-After |
-| `agent person` | account (the person, all their agents) | 120 / min | fixed | memory | `POST /mcp` | 429 with Retry-After |
-| `agent write` | account (the person) | 30 / min | fixed | memory | `tools/call` of a `write` tool, on top of the two above | tool error `rate_limited` with `retryAfter` |
+| `agent request` | connection (one agent of one superadmin) | 60 / min | fixed | memory | `POST /mcp` | 429 with Retry-After |
+| `agent person` | superadmin (all their agents) | 120 / min | fixed | memory | `POST /mcp` | 429 with Retry-After |
+| `agent write` | superadmin | 30 / min | fixed | memory | `tools/call` of a `write` tool, on top of the two above | tool error `rate_limited` with `retryAfter` |
 | `agent unauthorized` | client | 30 / min | fixed | memory | `POST /mcp` without a valid token | 429 instead of 401 |
-| `agent registration` | client | 10 / hour | fixed | memory | `POST /auth/oauth2/register` | 429 |
+| `agent registration` | client | 10 / hour | fixed | memory | `POST /_/auth/oauth2/register` | 429 |
 | `cron tick` | network | 10 / min | fixed | memory | `POST /_cron/tick` | 429 with Retry-After |
 
 Also one at a time per instance, a 429 meanwhile: the SQL box's query and
@@ -1426,8 +1440,8 @@ the backup snapshot.
 **Auth bodies are JSON only.** The limits keyed on an address read it
 from a JSON body, and Better Auth also takes form-encoded ones, so every
 POST under `/auth/*` and `/_/auth/*` answers 415 unless its content type
-is `application/json`, but the agents' `/auth/oauth2/token` and
-`/auth/oauth2/revoke` (forms, as OAuth says; no limit keys on a field
+is `application/json`, but the agents' `/_/auth/oauth2/token` and
+`/_/auth/oauth2/revoke` (forms, as OAuth says; no limit keys on a field
 there). An endpoint not on the allow-list is a 404 before any limit
 counts it. Better Auth's own limiter is off in both pools, so a
 local run and production behave the same.

@@ -8,8 +8,9 @@ on it is one process with one SQLite database and gets, without writing them:
   SQL, audit log, usage, files, scheduled jobs, backups and settings
 - SQL migrations, mail, file storage (on the volume or in an S3 bucket),
   scheduled jobs, rate limits and optional continuous backup with Litestream
-- an MCP endpoint at `/mcp`, so people can use the app from their own agents
-  (Claude Code, claude.ai) with their own account and roles
+- an MCP endpoint at `/mcp`, so superadmins can run the app from their own
+  agents (Claude Code, claude.ai) with full access, every change audited;
+  end users never use it
 
 The repository holds the library, three ready apps and an empty template:
 

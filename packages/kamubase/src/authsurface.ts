@@ -11,7 +11,7 @@ import { APIError } from "better-auth/api";
 /** "METHOD /path" under the pool's base path, and why it is open or closed. */
 export type EndpointTable = Readonly<Record<string, string>>;
 
-/** The user pool (/auth): what the front door, the apps' widgets, customer sites and agents call. */
+/** The user pool (/auth): what the front door, the apps' widgets and customer sites call. No OAuth: agents are the superadmin pool's. */
 export const USER_AUTH_OPEN: EndpointTable = {
   "POST /sign-in/magic-link": "the front door's link sign-in (limits: sign-in link request by client, sign-in link by address)",
   "GET /magic-link/verify": "the emailed link (a one-time token, 5 minutes)",
@@ -21,12 +21,6 @@ export const USER_AUTH_OPEN: EndpointTable = {
   "POST /sign-out": "sign-out (auth request)",
   "GET /get-session": "the caller's own session, for the customer's sites (CORS to trusted origins)",
   "POST /update-user": "the person's own display name only, at most 80 characters, no control or bidi characters (auth request)",
-  "GET /error": "Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only",
-  "GET /oauth2/authorize": "agents: the authorization request (PKCE)",
-  "POST /oauth2/token": "agents: code and refresh exchange (auth request; the 90-day and verified-address rules)",
-  "POST /oauth2/register": "agents: dynamic registration, RFC 7591 (agent registration by client)",
-  "POST /oauth2/revoke": "agents: token revocation, RFC 7009 (auth request)",
-  "GET /.well-known/oauth-authorization-server": "agents: authorization server metadata, RFC 8414",
 };
 
 /** The user pool's endpoints that answer 404, and why each is not needed over HTTP. */
@@ -65,46 +59,21 @@ export const USER_AUTH_CLOSED: EndpointTable = {
   "POST /get-access-token": "no social providers",
   "POST /refresh-token": "no social providers",
   "GET /ok": "not needed (/healthz)",
-  "POST /oauth2/authorize": "GET is enough",
-  "POST /oauth2/consent": "the library's approval page calls it on the server (/mcp/approve)",
-  "POST /oauth2/continue": "the library's /mcp/continue does this",
-  "GET /oauth2/userinfo": "no OpenID; agents call /mcp",
-  "POST /oauth2/userinfo": "no OpenID",
-  "GET /oauth2/end-session": "no OpenID",
-  "POST /oauth2/end-session": "no OpenID",
-  "POST /oauth2/end-session/confirm": "no OpenID",
-  "POST /oauth2/introspect": "/mcp looks tokens up itself",
-  "GET /oauth2/get-client": "client management: the account page lists the person's agents",
-  "GET /oauth2/get-clients": "client management",
-  "GET /oauth2/public-client": "client management",
-  "POST /oauth2/public-client-prelogin": "client management",
-  "POST /oauth2/create-client": "client management (agents register through /oauth2/register)",
-  "POST /oauth2/update-client": "client management",
-  "POST /oauth2/delete-client": "client management",
-  "POST /oauth2/client/rotate-secret": "public clients only",
-  "POST /oauth2/client/rotate-keys": "public clients only",
-  "GET /oauth2/get-consent": "consent management: the account page's Remove access",
-  "GET /oauth2/get-consents": "consent management",
-  "POST /oauth2/update-consent": "consent management",
-  "POST /oauth2/delete-consent": "consent management",
-  "GET /.well-known/openid-configuration": "no OpenID",
-  "GET /admin/oauth2/resources": "server-only administration",
-  "POST /admin/oauth2/resources": "server-only administration",
-  "GET /admin/oauth2/resources/:identifier": "server-only administration",
-  "PATCH /admin/oauth2/resources/:identifier": "server-only administration",
-  "DELETE /admin/oauth2/resources/:identifier": "server-only administration",
-  "POST /admin/oauth2/resources/:identifier/clients/:client_id": "server-only administration",
-  "DELETE /admin/oauth2/resources/:identifier/clients/:client_id": "server-only administration",
-  "POST /admin/oauth2/create-client": "server-only administration",
-  "PATCH /admin/oauth2/update-client": "server-only administration",
+  "GET /error": "the door shows its own errors",
 };
 
-/** The superadmin pool (/_/auth): only what the control plane's own pages call. */
+/** The superadmin pool (/_/auth): what the control plane's own pages call, and the agents' authorization server (agentauth.ts). */
 export const SUPERADMIN_AUTH_OPEN: EndpointTable = {
   "POST /sign-in/magic-link": "the door's link (limits: control panel link request by client, control panel link by address; members only)",
   "GET /magic-link/verify": "the emailed link (a one-time token, 5 minutes)",
   "POST /sign-in/email": "password sign-in once a superadmin set one (limits: control panel password by client, control panel failed password by address)",
   "POST /sign-out": "sign-out (auth request; the control plane's CSRF token)",
+  "GET /error": "Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only",
+  "GET /oauth2/authorize": "agents: the authorization request (PKCE); a superadmin signs in and approves at /mcp/approve",
+  "POST /oauth2/token": "agents: code and refresh exchange (auth request; the 90-day and still-a-superadmin rules)",
+  "POST /oauth2/register": "agents: dynamic registration, RFC 7591 (agent registration by client)",
+  "POST /oauth2/revoke": "agents: token revocation, RFC 7009 (auth request)",
+  "GET /.well-known/oauth-authorization-server": "agents: authorization server metadata, RFC 8414",
 };
 
 /** Everything else of the superadmin pool: 404, the library calls what it needs on the server after its own checks. */
@@ -138,7 +107,6 @@ export const SUPERADMIN_AUTH_CLOSED: EndpointTable = {
   "POST /get-access-token": "no social providers",
   "POST /refresh-token": "no social providers",
   "GET /ok": "not needed",
-  "GET /error": "the door shows its own errors",
   "POST /two-factor/enable": "the account page calls it on the server after a fresh sign-in",
   "POST /two-factor/disable": "the account page calls it on the server after a fresh sign-in",
   "POST /two-factor/generate-backup-codes": "the account page calls it on the server after a fresh sign-in",
@@ -147,6 +115,38 @@ export const SUPERADMIN_AUTH_CLOSED: EndpointTable = {
   "POST /two-factor/verify-otp": "no codes by mail",
   "POST /two-factor/verify-totp": "/_/two-factor calls it on the server (limits: control panel code, control panel failed code)",
   "POST /two-factor/verify-backup-code": "/_/two-factor calls it on the server (the same limits)",
+  "POST /oauth2/authorize": "GET is enough",
+  "POST /oauth2/consent": "the library's approval page calls it on the server (/mcp/approve)",
+  "POST /oauth2/continue": "the library's /mcp/continue does this",
+  "GET /oauth2/userinfo": "no OpenID; agents call /mcp",
+  "POST /oauth2/userinfo": "no OpenID",
+  "GET /oauth2/end-session": "no OpenID",
+  "POST /oauth2/end-session": "no OpenID",
+  "POST /oauth2/end-session/confirm": "no OpenID",
+  "POST /oauth2/introspect": "/mcp looks tokens up itself",
+  "GET /oauth2/get-client": "client management: the account page (/_/account) lists the superadmin's agents",
+  "GET /oauth2/get-clients": "client management",
+  "GET /oauth2/public-client": "client management",
+  "POST /oauth2/public-client-prelogin": "client management",
+  "POST /oauth2/create-client": "client management (agents register through /oauth2/register)",
+  "POST /oauth2/update-client": "client management",
+  "POST /oauth2/delete-client": "client management",
+  "POST /oauth2/client/rotate-secret": "public clients only",
+  "POST /oauth2/client/rotate-keys": "public clients only",
+  "GET /oauth2/get-consent": "consent management: the account page's Remove access (/_/account)",
+  "GET /oauth2/get-consents": "consent management",
+  "POST /oauth2/update-consent": "consent management",
+  "POST /oauth2/delete-consent": "consent management",
+  "GET /.well-known/openid-configuration": "no OpenID",
+  "GET /admin/oauth2/resources": "server-only administration",
+  "POST /admin/oauth2/resources": "server-only administration",
+  "GET /admin/oauth2/resources/:identifier": "server-only administration",
+  "PATCH /admin/oauth2/resources/:identifier": "server-only administration",
+  "DELETE /admin/oauth2/resources/:identifier": "server-only administration",
+  "POST /admin/oauth2/resources/:identifier/clients/:client_id": "server-only administration",
+  "DELETE /admin/oauth2/resources/:identifier/clients/:client_id": "server-only administration",
+  "POST /admin/oauth2/create-client": "server-only administration",
+  "PATCH /admin/oauth2/update-client": "server-only administration",
 };
 
 /** "METHOD /path" of every endpoint of a Better Auth instance's `api`, one per method. */

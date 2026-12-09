@@ -10,7 +10,6 @@ import { APIError, isAPIError } from "better-auth/api";
 import { getSchema } from "better-auth/db";
 import { getMigrations } from "better-auth/db/migration";
 import { emailOTP, magicLink } from "better-auth/plugins";
-import { oauthProvider } from "@better-auth/oauth-provider";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -47,7 +46,9 @@ import { createLocalStorage, createS3Storage, type Storage } from "./storage.ts"
 import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
 import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
 import { createUi, type Ui } from "./ui.ts";
-import { type Agents, agentOAuthOptions, agentOf, MCP_BODY_LIMIT, mountAgents, type ToolDefinition } from "./mcp.ts";
+import { LEGACY_USER_OAUTH_TABLES } from "./agentauth.ts";
+import { addLibraryTools } from "./agenttools.ts";
+import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
 
 export { HTTPException } from "hono/http-exception";
@@ -74,7 +75,7 @@ export {
 } from "./feedback.ts";
 export { csvChunks, type DataExport, type SetupStep, toCsv, type UserDeleteHook } from "./datapages.ts";
 export type { UsageSeries } from "./controlplane.ts";
-export { AGENT_SCOPES, type AgentScope, agentOf, checkToolInput, LEGACY_VERSIONS, type Localized, MCP_BODY_LIMIT, MODERN_VERSIONS, type ToolContext, type ToolDefinition, type ToolField, type ToolInput } from "./mcp.ts";
+export { AGENT_GRANT_DAYS, AGENT_SCOPES, type AgentScope, agentOf, checkToolInput, LEGACY_VERSIONS, type Localized, MCP_BODY_LIMIT, MODERN_VERSIONS, type ToolContext, type ToolDefinition, type ToolField, type ToolInput, type ToolSuperadmin } from "./mcp.ts";
 export { iconLinks } from "./icons.ts";
 export {
   CRON_DEFAULT_TIMEOUT_SECONDS,
@@ -193,15 +194,8 @@ export interface CreateAppOptions {
   defaultIntro?: Partial<Record<SiteLang, string>>;
   /** The app's kind, for agents and the platform's dashboard (`talk`, `lms`, `news`). Default `base`. */
   appType?: string;
-  /** More for the agents' instructions (the MCP server's `instructions`), after the library's. English. */
+  /** More for the agents' instructions (the MCP server's `instructions`, for superadmins' agents), after the library's. English. */
   agentInstructions?: string;
-  /**
-   * Who may connect an agent (MCP) to their account: `roles` (default), the
-   * people who hold one of the app's roles (moderators, teachers, editors);
-   * `everyone`, any signed-in person, for apps whose audience has tools of
-   * their own.
-   */
-  agents?: "roles" | "everyone";
   /** Time and timers of the scheduled jobs (`app.cron`); tests pass a fake clock. */
   clock?: CronClock;
   /** Overrides the environment; meant for tests. */
@@ -260,8 +254,12 @@ export interface App {
   requireRole(c: Context, role: string | readonly string[]): Promise<User>;
   /** `requireRole`'s nullable form. */
   getUserWithRole(c: Context, role: string | readonly string[]): Promise<User | null>;
-  /** Records what a role-holder did in the audit trail (the control plane's Audit). Never a secret. */
-  audit(user: User, action: string, target?: string, detail?: string): void;
+  /**
+   * Records what a role-holder did in the audit trail (the control plane's
+   * Audit), or what a superadmin did through an agent (a tool's
+   * `ctx.superadmin`: written as the superadmin, `via` the agent). Never a secret.
+   */
+  audit(actor: User | ToolSuperadmin, action: string, target?: string, detail?: string): void;
   sendEmail: SendEmail;
   sendEmailBatch: SendEmailBatch;
   mailEvents: MailEvents;
@@ -303,9 +301,10 @@ export interface App {
   /** Words for the app's own audit actions (`{ "comment.approve": "approved a comment" }`). */
   addAuditLabels(labels: Record<string, string>): void;
   /**
-   * A tool agents may call at `/mcp` (see AGENTS.md, "Agents (MCP)"): acts
-   * as the person who connected the agent, with their role. The handler
-   * calls the same shared operation the app's route calls. User pool only.
+   * A tool for agents at `/mcp` (see AGENTS.md, "Agents (MCP)"). Agents are
+   * superadmins' only and have full access: the handler gets the superadmin
+   * (`ctx.superadmin`) and calls the same shared operation the app's route
+   * calls, with that superadmin as the actor (audited "via agent").
    */
   tool<I = Record<string, unknown>>(def: ToolDefinition<I>): void;
   /**
@@ -393,11 +392,17 @@ const CP_FORBIDDEN = Symbol("kamubase.cp-forbidden");
 
 const isAreaPath = (p: string) => p === "/admin" || p.startsWith("/admin/");
 const isCpPath = (p: string) => p === CP || p.startsWith(`${CP}/`);
+/**
+ * The agents' authorization server (the superadmin pool's OAuth endpoints):
+ * agents call registration, token and revocation from their own process,
+ * with no Origin. A browser's Origin other than this instance's is refused.
+ */
+const isAgentAuthPath = (p: string) => p.startsWith(`${SUPERADMIN_BASE_PATH}/oauth2/`);
 /** Paths that answer this instance's own pages only: no CORS, writes need the exact Origin. */
 const isOwnOnlyPath = (p: string) => isAreaPath(p) || isCpPath(p) || p === "/mcp/approve";
 /** Agents' paths: no CORS at all (agents are not browsers; the dashboard reads the metadata server-side). */
 const isAgentPath = (p: string) => p === "/mcp" || p.startsWith("/.well-known/");
-/** User-pool Better Auth endpoints that take a form body (OAuth's token and revocation requests); every other POST under /auth and /_/auth takes JSON only. */
+/** Superadmin-pool endpoints that take a form body (OAuth's token and revocation requests); every other POST under /auth and /_/auth takes JSON only. */
 const FORM_OAUTH = new Set(["/oauth2/token", "/oauth2/revoke"]);
 const isJson = (type: string | undefined) => (type ?? "").split(";")[0]!.trim().toLowerCase() === "application/json";
 
@@ -487,9 +492,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         sendVerificationOTP: async () => {},
       });
   let createCode: (email: string) => Promise<string | null> = async () => null;
-  // Agents (the MCP endpoint at /mcp) get OAuth 2.1 access tokens from the
-  // user pool: see mcp.ts and AGENTS.md, "Agents (MCP)".
-  const agentAuth = oauthProvider(agentOAuthOptions(base));
   const authOptions: BetterAuthOptions = {
     // The library's own rate limits apply in front of the pool (LIBRARY_LIMITS, ratelimit.ts).
     rateLimit: { enabled: false },
@@ -499,7 +501,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // tell anyone which addresses have accounts. The client signs in with
     // the password next (kamutalk's widget does).
     emailAndPassword: { ...(inviteOnly ? { enabled: false } : { enabled: true }), ...extraAuth?.emailAndPassword, autoSignIn: false },
-    plugins: [...(extraAuth?.plugins ?? []), ...(ownMagicLink ? [] : [linkPlugin]), ...(codePlugin ? [codePlugin] : []), agentAuth],
+    plugins: [...(extraAuth?.plugins ?? []), ...(ownMagicLink ? [] : [linkPlugin]), ...(codePlugin ? [codePlugin] : [])],
     databaseHooks: {
       user: {
         create: {
@@ -509,10 +511,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
             // A link sign-up has no name; the address's local part stands in.
             return { data: { ...user, name: user.name || defaultName(user.email) } };
           },
-          after: async (user) => {
+          after: async () => {
             usage.count("sign_ups");
-            // Made by a link: the address is proven from the start.
-            if (user.emailVerified) markVerified(user.id);
           },
         },
         update: {
@@ -525,15 +525,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
             }
             if ("name" in data) refuseName(data.name);
             return { data };
-          },
-          // The address just proven (a link to an unverified account, after
-          // Better Auth stripped its password and sessions): every agent
-          // connected to the account before goes too, refresh tokens and
-          // approvals with it; whoever pre-registered the address keeps nothing.
-          after: async (user) => {
-            if (!user.emailVerified || verifiedAtOf(user.id) !== null) return;
-            markVerified(user.id);
-            agents?.endAll(user.id);
           },
         },
       },
@@ -587,7 +578,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
          disabled_at TEXT
        )`,
     );
-    // When the address was proven (by the library's clock), for the agents' rule (mcp.ts, grantHolds).
+    // When the address was proven: written by the user pool's agents, which are gone (agents are superadmins'). Kept, unused.
     if (!(db.prepare("SELECT 1 FROM pragma_table_info('_kamubase_user_state') WHERE name = 'verified_at'").get())) {
       db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN verified_at TEXT");
     }
@@ -600,13 +591,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const termsVersion = site.termsUrl ?? "kamubase-default-1";
   const termsAccepted = (userId: string): boolean =>
     userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND terms_accepted_at IS NOT NULL AND terms_version = ?").get(userId, termsVersion) !== undefined;
-  const verifiedAtOf = (userId: string): string | null =>
-    (db.prepare("SELECT verified_at FROM _kamubase_user_state WHERE user_id = ?").get(userId) as { verified_at: string | null } | undefined)?.verified_at ?? null;
-  const markVerified = (userId: string): string => {
-    const now = new Date().toISOString();
-    db.prepare("INSERT INTO _kamubase_user_state (user_id, verified_at) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET verified_at = excluded.verified_at").run(userId, now);
-    return now;
-  };
   const isDisabled = (userId: string) =>
     userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND disabled_at IS NOT NULL").get(userId) !== undefined;
   if (auth) roleStore = createRoleStore(db, roleDefs);
@@ -638,7 +622,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const mailServers = createMailServers(db);
   const superadmins = await createSuperadminPool({ db, baseUrl: config.baseUrl, secret, site, sendEmail, audit, ipHeader: CLIENT_IP_HEADER });
   superadmins.syncPlatform(config.ownerEmails ?? []);
-  const hiddenTables = new Set([...(userPool ? Object.keys(getSchema(authOptions)) : []), ...Object.keys(getSchema(superadmins.options))]);
+  // The pools' tables (the agents' OAuth tables are the superadmin pool's), and what the user pool's agents left in older databases.
+  const hiddenTables = new Set([...(userPool ? Object.keys(getSchema(authOptions)) : []), ...Object.keys(getSchema(superadmins.options)), ...LEGACY_USER_OAUTH_TABLES]);
 
   // ---------- Rate limits ----------
 
@@ -814,7 +799,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     const origin = c.req.header("origin");
     const safe = c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS";
     if (!safe) {
-      if (isOwnOnlyPath(c.req.path) ? origin !== ownOrigin : origin && origin !== ownOrigin && !config.trustedOrigins.includes(origin)) {
+      if (isAgentAuthPath(c.req.path) ? origin !== undefined && origin !== ownOrigin : isOwnOnlyPath(c.req.path) ? origin !== ownOrigin : origin && origin !== ownOrigin && !config.trustedOrigins.includes(origin)) {
         throw new HTTPException(403, { message: "Origin not allowed" });
       }
     }
@@ -883,7 +868,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // also takes form-encoded ones: a body of another type would be a guess
     // nobody counts. So JSON only, but for the agents' token and revocation
     // endpoints, which OAuth says take forms (and which no limit keys on a field).
-    if (!(!cp && FORM_OAUTH.has(sub)) && !isJson(c.req.header("content-type"))) {
+    if (!(cp && FORM_OAUTH.has(sub)) && !isJson(c.req.header("content-type"))) {
       return c.json({ error: "Send JSON (content-type: application/json)", code: "UNSUPPORTED_MEDIA_TYPE" }, 415);
     }
     if (sub === "/sign-in/magic-link") {
@@ -919,31 +904,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   };
   if (auth) {
     root.use("/auth/*", poolLimits(false));
-    root.on(["GET", "POST"], "/auth/*", async (c) => {
-      // Only the endpoints authsurface.ts opens get here (poolLimits): the
-      // agents' authorization server answers what an agent calls, never
-      // client or consent management.
-      if (c.req.path.startsWith("/auth/oauth2/")) {
-        // A connection past its 90 days refreshes no more: the person approves again.
-        if (c.req.path === "/auth/oauth2/token" && agents) {
-          const form = await c.req.raw
-            .clone()
-            .formData()
-            .catch(() => null);
-          const refresh = form?.get("grant_type") === "refresh_token" ? form.get("refresh_token") : null;
-          if (typeof refresh === "string" && !(await agents.refreshAllowed(refresh))) {
-            return c.json({ error: "invalid_grant", error_description: "The approval has expired; approve the agent again" }, 400, { "cache-control": "no-store" });
-          }
-        }
-        if (c.req.path === "/auth/oauth2/register") {
-          limits.agentRegistration.enforce(c);
-          const res = await auth.handler(withClientIp(c));
-          agents?.pruneClients();
-          return res;
-        }
-      }
-      return auth.handler(withClientIp(c));
-    });
+    root.on(["GET", "POST"], "/auth/*", (c) => auth.handler(withClientIp(c)));
   }
   // The superadmin pool answers over HTTP only what the control plane's own
   // pages call (SUPERADMIN_AUTH_OPEN, checked in poolLimits). The rest of
@@ -952,8 +913,30 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // server after its own checks (fresh sign-in, rate limits, audit), so a
   // session that still owes its second factor, or a stolen one, cannot
   // reach them directly.
+  // It is also the agents' authorization server: it answers what an agent
+  // calls (authorize, token, registration, revocation, metadata), never
+  // client or consent management (the approval is /mcp/approve's).
   root.use(`${SUPERADMIN_BASE_PATH}/*`, poolLimits(true));
-  root.on(["GET", "POST"], `${SUPERADMIN_BASE_PATH}/*`, (c) => superadmins.auth.handler(withClientIp(c)));
+  root.on(["GET", "POST"], `${SUPERADMIN_BASE_PATH}/*`, async (c) => {
+    // A connection past its 90 days, or of someone no longer a superadmin, refreshes no more.
+    if (c.req.path === `${SUPERADMIN_BASE_PATH}/oauth2/token`) {
+      const form = await c.req.raw
+        .clone()
+        .formData()
+        .catch(() => null);
+      const refresh = form?.get("grant_type") === "refresh_token" ? form.get("refresh_token") : null;
+      if (typeof refresh === "string" && !(await agents.refreshAllowed(refresh))) {
+        return c.json({ error: "invalid_grant", error_description: "The approval has expired; approve the agent again" }, 400, { "cache-control": "no-store" });
+      }
+    }
+    if (c.req.path === `${SUPERADMIN_BASE_PATH}/oauth2/register`) {
+      limits.agentRegistration.enforce(c);
+      const res = await superadmins.auth.handler(withClientIp(c));
+      agents.pruneClients();
+      return res;
+    }
+    return superadmins.auth.handler(withClientIp(c));
+  });
   if (local) root.on(["GET", "PUT"], "/_files/*", (c) => local.handle(c));
 
   // The platform's wake-up call (AGENTS.md, "Scheduled jobs"): runs what is
@@ -974,7 +957,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       {
         version: 1,
         app: { type: options.appType ?? "base", name: site.name, lang: site.lang },
-        mcp: agents ? { url: `${base}/mcp`, metadata: `${base}/.well-known/oauth-protected-resource/mcp` } : null,
+        mcp: { url: `${base}/mcp`, metadata: `${base}/.well-known/oauth-protected-resource/mcp` },
         cron: {
           tick: `${base}${CRON_TICK_PATH}`,
           next: ((n) => (n === null ? null : new Date(n).toISOString()))(cron.next()),
@@ -1065,59 +1048,40 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   };
   const allRoles = roleDefs.map((r) => r.name);
 
-  // ---------- Agents (MCP at /mcp) ----------
-
-  const viaOf = (user: User): string | null => {
-    const agent = agentOf(user);
-    return agent ? `agent: ${agent.name}` : null;
-  };
-  const agents: Agents | null =
-    auth && roleStore
-      ? mountAgents({
-          root,
-          db,
-          site,
-          ui,
-          base,
-          version,
-          appType: options.appType ?? "base",
-          instructions: options.agentInstructions,
-          audience: options.agents ?? "roles",
-          secret,
-          roleDefs,
-          roles: roleStore,
-          isDisabled,
-          verifiedSince: (userId) => {
-            const verified = (db.prepare(`SELECT emailVerified FROM "user" WHERE id = ?`).get(userId) as { emailVerified: number } | undefined)?.emailVerified === 1;
-            if (!verified) {
-              // Not (or no longer) proven: a later proof starts afresh.
-              db.prepare("UPDATE _kamubase_user_state SET verified_at = NULL WHERE user_id = ?").run(userId);
-              return null;
-            }
-            // Verified before the library kept the time: from now, so no older approval counts.
-            return verifiedAtOf(userId) ?? markVerified(userId);
-          },
-          session: sessionOf,
-          roleSessionSeconds: ROLE_SESSION_SECONDS,
-          consent: async (c, body) => (await (auth.api as unknown as { oauth2Consent(o: unknown): Promise<{ url: string }> }).oauth2Consent({ body, headers: c.req.raw.headers })),
-          authServerMetadata: (c) => auth.handler(new Request(`${base}/auth/.well-known/oauth-authorization-server`, { headers: c.req.raw.headers })),
-          record: (user, action, target, detail) => audit.record("users", user.email, action, target ?? null, detail ?? null, viaOf(user)),
-          limits: {
-            request: (c, key) => limits.agentRequest.check(c, key),
-            person: (c, key) => limits.agentPerson.check(c, key),
-            unauthorized: (c) => limits.agentUnauthorized.check(c),
-            write: (c, key) => limits.agentWrite.check(c, key),
-          },
-          renderPage,
-        })
-      : null;
-
   const getSuperadmin = async (c: Context): Promise<SuperadminIdentity | null> => (fromOwnPages(c) ? superadmins.identify(c.req.raw.headers) : null);
   const requireSuperadmin = async (c: Context): Promise<SuperadminIdentity> => {
     const s = await getSuperadmin(c);
     if (!s) throw new HTTPException(401, { message: "Superadmin sign-in required", cause: CP_SIGN_IN });
     return s;
   };
+
+  // ---------- Agents (MCP at /mcp, superadmins only) ----------
+
+  /** What an agent did is written as the superadmin, "via agent: <name>" (mcp.ts marks a tool's superadmin). */
+  const viaOf = (actor: unknown): string | null => {
+    const agent = agentOf(actor);
+    return agent ? `agent: ${agent.name}` : null;
+  };
+  const agents = mountAgents({
+    root,
+    db,
+    site,
+    ui,
+    base,
+    version,
+    appType: options.appType ?? "base",
+    instructions: options.agentInstructions,
+    pool: superadmins,
+    getSuperadmin,
+    record: (email, action, target, detail, via) => audit.record("superadmin", email, action, target ?? null, detail ?? null, via ?? null),
+    limits: {
+      request: (c, key) => limits.agentRequest.check(c, key),
+      person: (c, key) => limits.agentPerson.check(c, key),
+      unauthorized: (c) => limits.agentUnauthorized.check(c),
+      write: (c, key) => limits.agentWrite.check(c, key),
+    },
+    renderPage,
+  });
 
   // After a link sign-in the front door offers a password; Better Auth's setPassword is server-only.
   const passwords = userPool && authOptions.emailAndPassword?.enabled === true;
@@ -1245,7 +1209,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     renderPage,
     getUser,
     https: new URL(config.baseUrl).protocol === "https:",
-    accountCards: (c, user) => agents?.accountCards(c, user) ?? [],
   });
 
   const settings = (): SettingSource[] => {
@@ -1270,7 +1233,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     for (const [name, value] of listed) out.push({ name, value, source: from(name, "default") });
     return out;
   };
-  mountControlPlane(root, {
+  const cpOps = mountControlPlane(root, {
     db,
     config,
     site,
@@ -1322,7 +1285,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     getSuperadmin,
     requireSuperadmin,
     pendingSuperadmin: async (c) => (fromOwnPages(c) ? superadmins.twoFactor.pending(c.req.raw.headers) : null),
+    agents,
   });
+  // The library's tools (the control plane's own operations), before the app's.
+  addLibraryTools(agents, { db, ops: cpOps, audit, roles: allRoles });
 
   // A living style guide of every component and blueprint, for whoever
   // builds an app: on for a local base URL or with KAMUBASE_STYLEGUIDE=1.
@@ -1423,14 +1389,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     requireUser,
     requireRole,
     getUserWithRole,
-    audit: (user, action, target, detail) => {
-      if (user.pool !== "users") throw new Error("app.audit: records what a user (a role-holder) did");
-      audit.record("users", user.email, action, target ?? null, detail ?? null, viaOf(user));
+    audit: (actor, action, target, detail) => {
+      if (actor.pool === "users") return audit.record("users", actor.email, action, target ?? null, detail ?? null);
+      // A superadmin only as a tool's ctx.superadmin: the library made it, for one agent's call.
+      const via = viaOf(actor);
+      if (actor.pool !== "superadmin" || !via) throw new Error("app.audit: records what a user (a role-holder) did, or a tool's ctx.superadmin");
+      audit.record("superadmin", actor.email, action, target ?? null, detail ?? null, via);
     },
-    tool: (def) => {
-      if (!agents) throw new Error("app.tool: an agent acts as a person of the user pool, and this app has none (users: false).");
-      agents.tool(def);
-    },
+    tool: (def) => agents.tool(def),
     cron: (job) => cron.define(job),
     sendEmail,
     sendEmailBatch: mailer.sendBatch,

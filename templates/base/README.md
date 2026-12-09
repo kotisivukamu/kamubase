@@ -1,7 +1,7 @@
 # Customer backend: the empty app (`@kamubase/core`)
 
 A customer's own repo for a backend built directly on the library: user
-accounts, the control panel, the agents' MCP endpoint and a front page, and
+accounts, the control panel, the superadmins' MCP endpoint and a front page, and
 no features of its own yet. Everything else is added here, by the rules in
 `AGENTS.md`.
 
@@ -21,7 +21,7 @@ no features of its own yet. Everything else is added here, by the rules in
 - **Front page** (`/`, `src/routes.ts`): the site's name and intro, whether
   the visitor is signed in, a link to sign in (`/sign-in`, the library's
   page: emailed link or password) and, signed in, to the account page
-  (`/profile`: address, connected agents, delete the account) and to
+  (`/profile`: address, delete the account) and to
   `/admin` for anyone holding a role. In Finnish, English or Swedish after
   `KAMUBASE_SITE_LANG`.
 - **Accounts** (`/auth`): anyone may sign up; `app.requireUser(c)` in a
@@ -32,8 +32,14 @@ no features of its own yet. Everything else is added here, by the rules in
 - **Control panel** (`/_/`, superadmins named by the platform): data, users
   and roles, read-only SQL, audit, usage, logs, files, scheduled jobs,
   backups, settings.
-- **Agents** (`/mcp`): people connect their own agent; it has `whoami` until
-  the repo adds tools (`app.tool`).
+- **Agents** (`/mcp`): for superadmins only, never for end users. A
+  superadmin connects their own agent (`claude mcp add --transport http
+  <name> https://<host>/mcp`, then sign in to the control panel and
+  approve); it acts for them with full access: the app's tables
+  (`db_schema`, `db_query`, `db_insert`, `db_update`, `db_delete`), users and
+  roles, the audit log, and any tools the repo adds (`app.tool`). Every
+  change is audited as the superadmin, marked "agent: <name>". Connected
+  agents are listed on `/_/account`, where access is removed.
 - **Scheduled jobs**: none yet; `app.cron` (see `AGENTS.md`).
 
 ## Settings

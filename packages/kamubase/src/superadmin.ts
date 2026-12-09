@@ -4,6 +4,8 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { magicLink, twoFactor } from "better-auth/plugins";
+import { oauthProvider, verifyOAuthQueryParams } from "@better-auth/oauth-provider";
+import { agentOAuthOptions, endAgents, ensureAgentGrants } from "./agentauth.ts";
 import type { Audit } from "./audit.ts";
 import { defaultName, endpointsOf, refuseName } from "./authsurface.ts";
 import { cpTexts } from "./cptext.ts";
@@ -26,6 +28,9 @@ import type { Site } from "./site.ts";
 //     superadmin added, and only an emailed link (which proves the address)
 //     creates one.
 // One level. App roles (moderator, teacher, editor) are never here.
+// The pool is also the agents' authorization server (Better Auth's
+// oauth-provider plugin, see agentauth.ts and mcp.ts): an agent at /mcp
+// acts for the superadmin who approved it.
 
 export const SUPERADMIN_BASE_PATH = "/_/auth";
 /** A superadmin session ends this long after sign-in. */
@@ -154,6 +159,10 @@ export function superadminSecret(instanceSecret: string): string {
 
 export interface SuperadminAuth {
   handler(request: Request): Promise<Response>;
+  /** The agents' approval: Better Auth's consent call, made on the server with the superadmin's cookies. */
+  consent(headers: Headers, body: { accept: boolean; scope?: string; oauth_query: string }): Promise<{ url: string }>;
+  /** Whether a login or consent page's query is the authorization server's own (signed, not expired). */
+  verifyOAuthQuery(query: string): Promise<boolean>;
   signInMagicLink(email: string, callbackURL: string, headers: Headers): Promise<void>;
   changePassword(currentPassword: string, newPassword: string, headers: Headers): Promise<Headers>;
   setPassword(newPassword: string, headers: Headers): Promise<void>;
@@ -174,6 +183,7 @@ export interface SuperadminPool {
   remove(by: string, email: unknown): SuperadminError | null;
   syncPlatform(emails: readonly string[]): void;
   hasPassword(userId: string): boolean;
+  /** Ends every session of the superadmin, and every agent connected for them. */
   endSessions(userId: string): void;
   twoFactor: SuperadminTwoFactor;
   count(): number;
@@ -271,10 +281,11 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
   const userEmailOf = (userId: string) =>
     (db.prepare(`SELECT email FROM "${SUPERADMIN_TABLES.user}" WHERE id = ?`).get(userId) as { email: string } | undefined)?.email;
 
+  const poolSecret = superadminSecret(o.secret);
   const options = {
     appName: site.name,
     database: db,
-    secret: superadminSecret(o.secret),
+    secret: poolSecret,
     baseURL: o.baseUrl,
     basePath: SUPERADMIN_BASE_PATH,
     // This instance's own origin only (Better Auth always trusts baseURL's).
@@ -313,6 +324,8 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
         backupCodeOptions: { storeBackupCodes: "encrypted", amount: 10, length: 10 },
         twoFactorCookieMaxAge: 600,
       }),
+      // The agents' authorization server (agentauth.ts): its endpoints open over HTTP are in authsurface.ts.
+      oauthProvider(agentOAuthOptions(base)),
     ],
     // The library's own rate limits apply in front of this pool (LIBRARY_LIMITS, ratelimit.ts).
     rateLimit: { enabled: false },
@@ -374,8 +387,11 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
   } satisfies BetterAuthOptions;
   const ba = betterAuth(options);
   await (await getMigrations(options)).runMigrations();
+  ensureAgentGrants(db, SUPERADMIN_TABLES.user);
   const auth: SuperadminAuth = {
     handler: (request) => ba.handler(request),
+    consent: async (headers, body) => (await (ba.api as unknown as { oauth2Consent(o: unknown): Promise<{ url: string }> }).oauth2Consent({ body, headers })),
+    verifyOAuthQuery: async (query) => Boolean(await verifyOAuthQueryParams(query, poolSecret)),
     async signInMagicLink(email, callbackURL, headers) {
       await ba.api.signInMagicLink({ body: { email, callbackURL, errorCallbackURL: "/_/" }, headers });
     },
@@ -395,6 +411,7 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
       db.prepare(`DELETE FROM ${SUPERADMINS_TABLE} WHERE email = ?`).run(email);
       const user = db.prepare(`SELECT id FROM "${SUPERADMIN_TABLES.user}" WHERE lower(email) = ?`).get(email) as { id: string } | undefined;
       if (user) {
+        endAgents(db, user.id);
         for (const table of [SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.account, SUPERADMIN_TABLES.twoFactor]) db.prepare(`DELETE FROM "${table}" WHERE userId = ?`).run(user.id);
         db.prepare(`DELETE FROM ${SECOND_FACTOR_TABLE} WHERE user_id = ?`).run(user.id);
         db.prepare(`DELETE FROM "${SUPERADMIN_TABLES.user}" WHERE id = ?`).run(user.id);
@@ -566,6 +583,7 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
         db.prepare(`UPDATE "${SUPERADMIN_TABLES.user}" SET twoFactorEnabled = 0 WHERE id = ?`).run(user.id);
         db.prepare(`DELETE FROM "${SUPERADMIN_TABLES.session}" WHERE userId = ?`).run(user.id);
         db.prepare(`DELETE FROM ${SECOND_FACTOR_TABLE} WHERE user_id = ?`).run(user.id);
+        endAgents(db, user.id);
         db.exec("RELEASE kamubase_two_factor_reset");
       } catch (err) {
         db.exec("ROLLBACK TO kamubase_two_factor_reset");
@@ -656,7 +674,11 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
 
     hasPassword: (userId) =>
       db.prepare(`SELECT 1 FROM "${SUPERADMIN_TABLES.account}" WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(userId) !== undefined,
-    endSessions: (userId) => void db.prepare(`DELETE FROM "${SUPERADMIN_TABLES.session}" WHERE userId = ?`).run(userId),
+    endSessions: (userId) => {
+      db.prepare(`DELETE FROM "${SUPERADMIN_TABLES.session}" WHERE userId = ?`).run(userId);
+      // Agents act for the superadmin's sessions: they end with them.
+      endAgents(db, userId);
+    },
     twoFactor: twoFactorApi,
     count,
     doorUrl,

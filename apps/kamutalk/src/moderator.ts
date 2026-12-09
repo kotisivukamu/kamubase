@@ -1,4 +1,4 @@
-import { type App, type Context, html, type SiteLang, type User } from "@kamubase/core";
+import { type App, type Context, html, type SiteLang, type ToolSuperadmin, type User } from "@kamubase/core";
 
 // The moderators' view at /admin/comments, on the design system's list
 // blueprint: status tabs with counts, a search, the comments as a table with
@@ -148,7 +148,7 @@ export type ModerateAction = "approve" | "hide" | "delete";
 export function addModeratorPage(
   app: App,
   requireModerator: (c: Context) => Promise<User>,
-  moderate: (moderator: User, id: number, action: ModerateAction) => void,
+  moderate: (moderator: User | ToolSuperadmin, id: number, action: ModerateAction) => void,
 ): void {
   const { db, ui, site } = app;
   const t = TEXTS[site.lang];

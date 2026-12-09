@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { authSurface, SUPERADMIN_AUTH_CLOSED, SUPERADMIN_AUTH_OPEN, USER_AUTH_CLOSED, USER_AUTH_OPEN } from "../packages/kamubase/dist/authsurface.js";
 import { pageHeaders } from "../packages/kamubase/dist/layout.js";
 import { type Config, createApp, type EmailMessage, loadSite } from "../packages/kamubase/dist/index.js";
-import { browser, callTool, pageCsrf, connectAgent, inviteRole, mergeCookies, superadminSignIn, tokenRequest, userSignIn, userSignUp } from "./helpers.ts";
+import { browser, pageCsrf, inviteRole, superadminSignIn, userSignIn, userSignUp } from "./helpers.ts";
 
 const HOST = "base.example.fi";
 const BASE = `https://${HOST}`;
@@ -68,11 +68,9 @@ test("P7 an agent returning to http://[::1]: the approval page answers 200 with 
   assert.match(pageHeaders(site, { form: ["http://[::1]:43117"] })["content-security-policy"], /form-action 'self' http:\/\/\[::1\]:43117/);
   assert.throws(() => pageHeaders(site, { form: ["http://[::1]:43117/path"] }));
   assert.throws(() => pageHeaders(site, { form: ["http://[::1;script-src *]"] }));
-  const { app, mail, call } = await setup({}, { roles: [{ name: "editor", label: { fi: "Toimittaja", en: "Editor" } }] });
-  const sa = await superadminSignIn(call, mail, OWNER);
-  await inviteRole(call, sa, "toimittaja@example.fi", "editor");
-  const cookie = await userSignIn(call, mail, "toimittaja@example.fi");
-  const reg = await call("/auth/oauth2/register", {
+  const { app, mail, call } = await setup();
+  const cookie = await superadminSignIn(call, mail, OWNER);
+  const reg = await call("/_/auth/oauth2/register", {
     origin: null,
     json: { client_name: "IPv6 agent", redirect_uris: ["http://[::1]/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
   });
@@ -88,7 +86,7 @@ test("P7 an agent returning to http://[::1]: the approval page answers 200 with 
     code_challenge_method: "S256",
     resource: `${BASE}/mcp`,
   });
-  const authorize = await call(`/auth/oauth2/authorize?${q}`, { origin: null, cookie });
+  const authorize = await call(`/_/auth/oauth2/authorize?${q}`, { origin: null, cookie });
   assert.equal(authorize.status, 302, await authorize.clone().text());
   const location = authorize.headers.get("location")!;
   assert.match(location, /^\/mcp\/approve\?/);
@@ -120,7 +118,7 @@ test("P2 form-encoded sign-ins: the address-keyed limits cannot be walked around
     assert.equal((await asForm(path, { email: OWNER, password: "x", callbackURL: "/" })).status, 415, path);
   }
   // The agents' token endpoint takes forms, as OAuth says.
-  assert.notEqual((await call("/auth/oauth2/token", { origin: null, form: { grant_type: "refresh_token", refresh_token: "x", client_id: "y" } })).status, 415);
+  assert.notEqual((await call("/_/auth/oauth2/token", { origin: null, form: { grant_type: "refresh_token", refresh_token: "x", client_id: "y" } })).status, 415);
   app.close();
 });
 
@@ -194,86 +192,28 @@ test("P5 display names: at most 80 characters, no control or text-direction char
 
 // ---------- P3 ----------
 
-const EDITOR = "toimittaja@example.fi";
-/** An app with an editor role and a role-gated read tool, as in test/mcp.test.ts. */
-async function agentApp() {
-  const s = await setup({}, { agents: "everyone", roles: [{ name: "editor", label: { fi: "Toimittaja", en: "Editor" } }] });
-  s.app.db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
-  s.app.db.exec("INSERT INTO notes (body) VALUES ('the editors only')");
-  s.app.tool({ name: "list_notes", title: { fi: "Muistiinpanot", en: "Notes" }, description: "The notes.", role: "editor", scope: "read", handler: () => ({ notes: s.app.db.prepare("SELECT body FROM notes").all() }) });
-  return s;
-}
-/** Registers an agent and opens authorize with the person's cookie: the approval page's address. */
-async function authorizeWith(call: ReturnType<typeof browser>, cookie: string) {
-  const reg = await call("/auth/oauth2/register", {
-    origin: null,
-    json: { client_name: "Attacker's agent", redirect_uris: ["http://localhost/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
-  });
-  const clientId = ((await reg.json()) as { client_id: string }).client_id;
-  const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: "http://localhost:43117/callback", scope: "read offline_access", state: "s", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", resource: `${BASE}/mcp` });
-  const res = await call(`/auth/oauth2/authorize?${q}`, { origin: null, cookie });
-  assert.equal(res.status, 302, await res.clone().text());
-  return res.headers.get("location")!;
-}
-
-test("P3 pre-registered address: an unverified account cannot approve an agent, and the approval page says why", async () => {
-  const { app, call } = await agentApp();
-  // The attacker signs up with the future editor's address and a password: unverified.
-  const attacker = await userSignUp(call, EDITOR);
-  const location = await authorizeWith(call, attacker);
-  assert.match(location, /^\/mcp\/approve\?/);
-  const page = await call(location, { origin: null, cookie: attacker });
-  assert.equal(page.status, 403);
-  assert.match(await page.text(), /Vahvista ensin osoitteesi/);
-  const post = await call("/mcp/approve", { cookie: attacker, form: { oauth_query: location.slice("/mcp/approve?".length), decision: "approve", access: "read" } });
-  assert.equal(post.status, 403);
-  for (const table of ["oauthConsent", "oauthAccessToken", "oauthRefreshToken", "_kamubase_agent_grants"]) {
+test("P3 pre-registered address: a user-pool account with the superadmin's address, proven or not, approves no agent", async () => {
+  const { app, mail, call } = await setup();
+  // The attacker signs up with the superadmin's address and a password (unverified); the real owner signs in by link (verified).
+  const attacker = await userSignUp(call, OWNER);
+  const proven = await userSignIn(call, mail, OWNER);
+  for (const cookie of [attacker, proven]) {
+    const reg = await call("/_/auth/oauth2/register", {
+      origin: null,
+      json: { client_name: "Attacker's agent", redirect_uris: ["http://localhost/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] },
+    });
+    const clientId = ((await reg.json()) as { client_id: string }).client_id;
+    const q = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: "http://localhost:43117/callback", scope: "read offline_access", state: "s", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", resource: `${BASE}/mcp` });
+    const res = await call(`/_/auth/oauth2/authorize?${q}`, { origin: null, cookie });
+    const location = res.headers.get("location")!;
+    assert.match(location, /^\/mcp\/sign-in\?/, "the user pool's session is not the superadmin's");
+    const query = location.slice("/mcp/sign-in?".length);
+    assert.equal((await call(`/mcp/approve?${query}`, { cookie })).status, 303);
+    assert.equal((await call("/mcp/approve", { cookie, form: { oauth_query: query, decision: "approve" } })).status, 401);
+  }
+  for (const table of ["_kamubase_superadmin_oauth_consent", "_kamubase_superadmin_oauth_access_token", "_kamubase_superadmin_oauth_refresh_token", "_kamubase_superadmin_agent_grants"]) {
     assert.equal((app.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n, 0, table);
   }
-  app.close();
-});
-
-test("P3 pre-registered address: an agent approved before the address was proven stops when the owner proves it (refresh, tokens, approval)", async () => {
-  const { app, mail, call } = await agentApp();
-  const attacker = await userSignUp(call, EDITOR);
-  // An approval an older version let an unverified account make: simulated
-  // by approving while the row says verified, then putting the row back as
-  // that version left it (unverified, no proof time recorded).
-  app.db.prepare(`UPDATE "user" SET emailVerified = 1 WHERE email = ?`).run(EDITOR);
-  const agent = await connectAgent(call, [], BASE, EDITOR, { cookie: attacker, access: "read", scope: "read offline_access" });
-  app.db.prepare(`UPDATE "user" SET emailVerified = 0 WHERE email = ?`).run(EDITOR);
-  app.db.exec("UPDATE _kamubase_user_state SET verified_at = NULL");
-  // A superadmin invites the address; the mailbox's owner signs in by link.
-  const sa = await superadminSignIn(call, mail, OWNER);
-  assert.equal(await inviteRole(call, sa, EDITOR, "editor"), "invited");
-  await userSignIn(call, mail, EDITOR);
-  const userId = (app.db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(EDITOR) as { id: string }).id;
-  for (const table of ["oauthConsent", "oauthAccessToken", "oauthRefreshToken"]) {
-    assert.equal((app.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE userId = ?`).get(userId) as { n: number }).n, 0, table);
-  }
-  assert.equal(app.db.prepare("SELECT 1 FROM _kamubase_agent_grants WHERE user_id = ?").get(userId), undefined);
-  // The refresh token yields nothing, and the old access token reads nothing.
-  const refreshed = await tokenRequest(call, { grant_type: "refresh_token", refresh_token: agent.refreshToken, client_id: agent.clientId });
-  assert.notEqual(refreshed.status, 200, JSON.stringify(refreshed.body));
-  const read = await callTool(call, agent.accessToken, "list_notes");
-  assert.equal(read.status, 401);
-  app.close();
-});
-
-test("P3 a grant approved before the account's address was verified is refused at /mcp and at refresh, whatever made it", async () => {
-  const { app, mail, call } = await agentApp();
-  const sa = await superadminSignIn(call, mail, OWNER);
-  await inviteRole(call, sa, EDITOR, "editor");
-  const cookie = await userSignIn(call, mail, EDITOR);
-  const agent = await connectAgent(call, [], BASE, EDITOR, { cookie, access: "read", scope: "read offline_access" });
-  assert.equal((await callTool(call, agent.accessToken, "list_notes")).result.notes[0].body, "the editors only");
-  // The address's proof is later than the approval (a row of an older version, or a race).
-  const userId = (app.db.prepare(`SELECT id FROM "user" WHERE email = ?`).get(EDITOR) as { id: string }).id;
-  app.db.prepare("UPDATE _kamubase_agent_grants SET approved_at = ? WHERE user_id = ?").run(new Date(Date.now() - 60_000).toISOString(), userId);
-  app.db.prepare("UPDATE _kamubase_user_state SET verified_at = ? WHERE user_id = ?").run(new Date().toISOString(), userId);
-  assert.equal((await callTool(call, agent.accessToken, "list_notes")).status, 401);
-  const refreshed = await tokenRequest(call, { grant_type: "refresh_token", refresh_token: agent.refreshToken, client_id: agent.clientId });
-  assert.notEqual(refreshed.status, 200);
   app.close();
 });
 

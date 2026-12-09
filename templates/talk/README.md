@@ -135,26 +135,29 @@ same code is meant to run in the browser later. Read variables from
 
 ## Connect your agent
 
-A moderator can moderate from their own agent (Claude Code, claude.ai). The
-agent acts as the moderator: it sees and does what they could in the
-moderator page, nothing more, and every change is in the audit trail as
-theirs, marked "agent: <name>".
+End users never use MCP: commenters and moderators connect no agent. A
+superadmin can moderate from their own agent (Claude Code, claude.ai). The
+agent acts for the superadmin with full access, and every change is in the
+audit trail as theirs, marked "agent: <name>".
 
 Claude Code:
 
     claude mcp add --transport http comments https://<this instance's host>/mcp
 
 Then run `/mcp` in Claude Code (or `claude mcp login comments`). A browser
-opens this instance's sign-in; sign in with the emailed link, choose "Look
-only" or "Look and act", and approve. claude.ai: Settings, Connectors, Add
+opens this instance's control panel sign-in; sign in (link or password, and
+the two-step code if you use one) and approve. claude.ai: Settings, Connectors, Add
 custom connector, the same URL; it signs in the same way.
 
-The tools: `whoami`, `list_pending_comments`, `list_comments` (a page, a
-thread or the whole site), `approve_comment`, `hide_comment`,
-`delete_comment` (a comment with replies stays as a "deleted" placeholder)
-and `reply_to_comment` (in the moderator's own name, waiting for approval
-like anyone's first comment). Connected agents are listed on the account
-page (`/profile`), where access is removed. A machine-readable list of
+The tools: the library's (`whoami`, the app's tables, users and roles, the
+audit log), and `list_pending_comments`, `list_comments` (a page, a thread
+or the whole site), `approve_comment`, `hide_comment`, `delete_comment` (a
+comment with replies stays as a "deleted" placeholder) and
+`reply_to_comment`. A reply goes out under your own account on the site:
+sign in once on the front page with your superadmin address first (a reply
+waits for approval like anyone's first comment). Connected agents are
+listed on the control panel's account page (`/_/account`), where access is
+removed. A machine-readable list of
 the tools is public at `/.well-known/oauth-protected-resource/mcp`.
 
 ## Run

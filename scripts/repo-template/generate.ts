@@ -39,7 +39,7 @@ export const APPS = {
   talk: { pkg: "@kamubase/comments", factory: "createTalk", handle: "talk", role: "moderator", what: "comments (kamutalk)", rolesNote: "" },
   lms: { pkg: "@kamubase/courses", factory: "createLms", handle: "lms", role: "teacher", what: "courses (kamulms)", rolesNote: "" },
   news: { pkg: "@kamubase/newsletter", factory: "createNews", handle: "news", role: "editor", what: "a newsletter (kamunews)", rolesNote: "" },
-  // The empty app: accounts, the control panel, /mcp; no roles until the repo declares one.
+  // The empty app: accounts, the control panel, the superadmins' /mcp; no roles until the repo declares one.
   base: {
     pkg: "@kamubase/core",
     factory: "createApp",

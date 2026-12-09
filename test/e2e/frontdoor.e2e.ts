@@ -482,10 +482,7 @@ test("the widget: a deleted comment with replies shows as a placeholder; a long 
   assert.deepEqual(problems, []);
 });
 
-test("an agent: a moderator connects it in the browser (link sign-in, approval), it moderates, and the account page removes it", { timeout: 90_000 }, async () => {
-  const email = "agentti.moderaattori@example.fi";
-  // As a superadmin's invite would: the role lands at this address's first link sign-in.
-  app.db.prepare("INSERT OR REPLACE INTO _kamubase_role_invites (email, role, invited_by) VALUES (?, 'moderator', ?)").run(email, OWNER);
+test("an agent: a superadmin connects it in the browser (the control panel's sign-in, approval), it moderates, and the account page removes it", { timeout: 90_000 }, async () => {
   // The agent's loopback redirect (Claude Code listens on a port of its own).
   const seen: string[] = [];
   const callback = createHttpServer((req, res) => {
@@ -496,7 +493,7 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
   await new Promise<void>((resolve) => callback.listen(cbPort, "127.0.0.1", resolve));
   try {
     const reg = (await (
-      await fetch(`${base}/auth/oauth2/register`, {
+      await fetch(`${base}/_/auth/oauth2/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ client_name: "Claude Code", redirect_uris: ["http://127.0.0.1/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }),
@@ -509,23 +506,24 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
 
     const context = await newContext();
     const page = await context.newPage();
-    await page.goto(`/auth/oauth2/authorize?${q}`);
-    await page.waitForURL(`${base}/sign-in?next=%2Fmcp%2Fcontinue`);
-    await page.getByLabel("Sähköpostiosoite").first().fill(email);
-    await page.getByRole("button", { name: "Jatka" }).click();
-    await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
-    await page.goto(linkFor(email, "/auth/magic-link/verify"));
+    await page.goto(`/_/auth/oauth2/authorize?${q}`);
+    await page.waitForURL(`${base}/_/?next=%2Fmcp%2Fcontinue`);
+    await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
+    await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
+    await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+    await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
     await page.waitForURL(/\/mcp\/approve\?/);
-    await page.getByText("Claude Code pyytää pääsyä").waitFor();
+    await page.getByText("Claude Code pyytää täyttä pääsyä").waitFor();
+    await page.getByText("Agentti saa täyden pääsyn").waitFor();
     await page.getByText("Hyväksy kommentti").waitFor();
+    await page.getByText("SQL-kysely").waitFor();
     await shoot(page, "agent-approve");
-    await page.getByLabel("Katsoa ja toimia").check();
     await page.getByRole("button", { name: "Hyväksy" }).click();
     await page.waitForURL((u) => u.href.startsWith(redirect));
     const back = new URL(seen.at(-1)!, redirect);
     assert.equal(back.searchParams.get("state"), "e2e");
     const token = (await (
-      await fetch(`${base}/auth/oauth2/token`, {
+      await fetch(`${base}/_/auth/oauth2/token`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: redirect, client_id: reg.client_id, code_verifier: verifier, resource: `${base}/mcp` }),
@@ -540,12 +538,13 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
       });
     const tools = (await (await mcp("tools/list")).json()) as { result: { tools: { name: string }[] } };
     assert.ok(tools.result.tools.some((t) => t.name === "approve_comment"));
-    const who = (await (await mcp("tools/call", { name: "whoami", arguments: {} })).json()) as { result: { structuredContent: { person: { email: string } } } };
-    assert.equal(who.result.structuredContent.person.email, email);
+    assert.ok(tools.result.tools.some((t) => t.name === "db_query"));
+    const who = (await (await mcp("tools/call", { name: "whoami", arguments: {} })).json()) as { result: { structuredContent: { superadmin: { email: string } } } };
+    assert.equal(who.result.structuredContent.superadmin.email, OWNER);
 
-    await page.goto("/profile");
+    await page.goto("/_/account");
     const row = page.locator(".kb-agent", { hasText: "Claude Code" });
-    await row.getByText("Katsoo ja toimii").waitFor();
+    await row.getByText("Täysi pääsy").waitFor();
     await row.getByText(/asti$/).waitFor();
     // The row fits the card: nothing to scroll sideways, the remove button inside the card.
     for (const width of [1280, 390]) {
@@ -567,7 +566,7 @@ test("an agent: a moderator connects it in the browser (link sign-in, approval),
     await shoot(page, "agent-account");
     await page.getByRole("button", { name: "Poista pääsy" }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Poista pääsy" }).click();
-    await page.getByText("Agentin pääsy poistettu.").waitFor();
+    await page.getByText("Agentin pääsy on poistettu.").waitFor();
     assert.equal((await mcp("tools/list")).status, 401);
     await context.close();
   } finally {

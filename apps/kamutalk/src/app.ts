@@ -1,4 +1,4 @@
-import { type App, type Config, type Context, createApp, type Env, HTTPException, loadAssets, type SendEmailOverride, type User } from "@kamubase/core";
+import { type App, type Config, type Context, createApp, type Env, HTTPException, loadAssets, type SendEmailOverride, type ToolSuperadmin, type User } from "@kamubase/core";
 import { addModeratorPage, type ModerateAction } from "./moderator.ts";
 import { DEFAULT_INTRO, talkTexts } from "./text.ts";
 import { addTalkTools } from "./tools.ts";
@@ -94,7 +94,7 @@ export async function createTalk(options: TalkOptions = {}): Promise<Talk> {
     adminRole: "moderator",
     appType: "talk",
     agentInstructions:
-      "This is a comment section for a website. Moderators approve, hide and delete comments and may reply in the person's own name. Before deleting, prefer hiding when unsure: a hidden comment can be approved again.",
+      "This is a comment section for a website. You moderate as the superadmin: approve, hide and delete comments, and reply under the superadmin's own account on the site (the one with the same address). Before deleting, prefer hiding when unsure: a hidden comment can be approved again.",
     defaultIntro: DEFAULT_INTRO,
     migrations: [new URL("../migrations", import.meta.url), ...extra],
   });
@@ -152,10 +152,11 @@ export async function createTalk(options: TalkOptions = {}): Promise<Talk> {
   // The moderators' and commenters' operations, shared by the widget's API,
   // the moderator pages and the agents' tools (tools.ts). Each checks its
   // input, throws a 400/404/429, and audits itself as `by` (once, whichever
-  // caller). Callers check access first (requireModerator / requireUser).
+  // caller). Callers check access first (requireModerator / requireUser);
+  // an agent's tool acts as a superadmin (tools.ts), audited as one.
 
-  /** A moderator's approve, hide or delete (audited). A delete answers whether a placeholder stayed for the replies. */
-  const moderate = (moderator: User, id: number, action: ModerateAction): "visible" | "hidden" | "deleted" | "placeholder" => {
+  /** A moderator's or a superadmin's (through an agent) approve, hide or delete (audited). A delete answers whether a placeholder stayed for the replies. */
+  const moderate = (moderator: User | ToolSuperadmin, id: number, action: ModerateAction): "visible" | "hidden" | "deleted" | "placeholder" => {
     let done: "visible" | "hidden" | "deleted" | "placeholder" | false;
     if (action === "delete") done = removeComment(id);
     else {

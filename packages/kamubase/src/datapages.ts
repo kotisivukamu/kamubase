@@ -10,7 +10,7 @@ import type { Ui } from "./ui.ts";
 
 // What every app gets for its data, from the library (the CSV exports
 // themselves are downloaded in the control plane, /_/backup):
-//   GET  /profile                 the audience member's own account: name, address, agents, delete
+//   GET  /profile                 the audience member's own account: name, address, delete
 //   POST /profile/delete          deletes it (the address typed again to confirm), then back to / with ?deleted
 //   /auth-account(/delete)        the old paths: a redirect, and the same delete
 
@@ -163,8 +163,6 @@ interface Deps {
   https: boolean;
   renderPage(c: Context, page: PageOptions): Response;
   getUser(c: Context): Promise<User | null>;
-  /** More cards on the account page, after the account's own (the agents). */
-  accountCards?(c: Context, user: User): Content[];
 }
 
 export function mountDataPages(root: Hono, d: Deps): void {
@@ -209,7 +207,7 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
       noindex: true,
       layout: "door",
       scripts: ["/_kamubase/front.js"],
-      main: html`${head}${error}${me}${d.accountCards?.(c, user) ?? ""}${remove}${back}`,
+      main: html`${head}${error}${me}${remove}${back}`,
     });
   });
 

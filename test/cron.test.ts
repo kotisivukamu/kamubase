@@ -499,13 +499,13 @@ test("/.well-known/kamubase describes the jobs for the platform without results;
   assert.equal(app.db.prepare("SELECT count(*) AS n FROM _kamubase_cron_runs").get()!.n, before);
   assert.deepEqual(await (await app.fetch(new Request("http://10.0.0.1:8080/healthz"))).json(), { ok: true, cron: { next: "2026-12-07T17:15:00.000Z" } });
   app.close();
-  // Without jobs /healthz stays as it was, and an app without users has no mcp.
+  // Without jobs /healthz stays as it was; an app without users still has /mcp (agents are superadmins').
   const bare = await createApp({ users: false, config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-cron-")), port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [], instanceId: "" } });
   assert.deepEqual(await (await bare.fetch(new Request(`${BASE}/healthz`))).json(), { ok: true });
   assert.deepEqual(await (await bare.fetch(new Request(`${BASE}/.well-known/kamubase`, { headers: { host: new URL(BASE).host } }))).json(), {
     version: 1,
     app: { type: "base", name: "app.example.fi", lang: "fi" },
-    mcp: null,
+    mcp: { url: `${BASE}/mcp`, metadata: `${BASE}/.well-known/oauth-protected-resource/mcp` },
     cron: { tick: `${BASE}/_cron/tick`, next: null, jobs: [] },
   });
   bare.close();
