@@ -13,7 +13,10 @@ export interface Site {
   intro: string;
   /** An `https:` image shown before the name. Its origin is added to the pages' `img-src`. */
   logoUrl: string | null;
+  /** The default language (`KAMUBASE_SITE_LANG`): for a visitor whose language nothing else tells, and mail to someone with no saved language. One of `langs`. */
   lang: SiteLang;
+  /** Every language the app speaks (`KAMUBASE_SITE_LANGS`, default fi and en), the default among them. Each request is answered in one of them (lang.ts). */
+  langs: readonly SiteLang[];
   /** `#rrggbb`. Buttons and marks; served as `--primary` and `--primary-foreground` (theme.css). */
   accent: string;
   /**
@@ -30,6 +33,8 @@ export interface Site {
 }
 
 export const SITE_LANGS: readonly SiteLang[] = ["fi", "en", "sv"];
+/** The languages of an app that names none (`KAMUBASE_SITE_LANGS` unset): Finnish and English, and the default if it is another. */
+export const DEFAULT_LANGS: readonly SiteLang[] = ["fi", "en"];
 export const DEFAULT_ACCENT = "#1f3a5f";
 const ACCENT = /^#[0-9a-fA-F]{6}$/;
 const MAX_NAME = 80;
@@ -38,7 +43,7 @@ const MAX_OPERATOR = 300;
 
 /**
  * The site settings from `KAMUBASE_SITE_NAME`, `KAMUBASE_SITE_INTRO`,
- * `KAMUBASE_SITE_LOGO_URL`, `KAMUBASE_SITE_LANG`, `KAMUBASE_SITE_ACCENT`,
+ * `KAMUBASE_SITE_LOGO_URL`, `KAMUBASE_SITE_LANG`, `KAMUBASE_SITE_LANGS`, `KAMUBASE_SITE_ACCENT`,
  * `KAMUBASE_SITE_OPERATOR`, `KAMUBASE_PRIVACY_URL` and `KAMUBASE_TERMS_URL`.
  * `defaults` are the app's (e.g. the LMS's name "Kurssit"); env wins. Without
  * either, the name is the instance's hostname. A bad value stops the boot.
@@ -52,13 +57,34 @@ export function loadSite(env: Env, baseUrl: string, defaults: Partial<Site> = {}
   if (!ACCENT.test(accent)) throw new Error("KAMUBASE_SITE_ACCENT must be a colour like #1f3a5f");
   const lang = env.KAMUBASE_SITE_LANG || defaults.lang || "fi";
   if (!SITE_LANGS.includes(lang as SiteLang)) throw new Error(`KAMUBASE_SITE_LANG must be fi, en or sv, not ${lang}`);
+  const langs = siteLangs(env.KAMUBASE_SITE_LANGS, defaults.langs, lang as SiteLang);
   const logoUrl = httpsUrl("KAMUBASE_SITE_LOGO_URL", env.KAMUBASE_SITE_LOGO_URL || defaults.logoUrl || "");
   const iconUrl = httpsUrl("KAMUBASE_SITE_ICON_URL", env.KAMUBASE_SITE_ICON_URL || defaults.iconUrl || "");
   const operator = (env.KAMUBASE_SITE_OPERATOR ?? "").trim() || defaults.operator || "";
   if (operator.length > MAX_OPERATOR) throw new Error(`KAMUBASE_SITE_OPERATOR must be at most ${MAX_OPERATOR} characters`);
   const privacyUrl = httpsUrl("KAMUBASE_PRIVACY_URL", env.KAMUBASE_PRIVACY_URL || defaults.privacyUrl || "");
   const termsUrl = httpsUrl("KAMUBASE_TERMS_URL", env.KAMUBASE_TERMS_URL || defaults.termsUrl || "");
-  return { name, intro, logoUrl, lang: lang as SiteLang, accent, iconUrl, operator, privacyUrl, termsUrl };
+  return { name, intro, logoUrl, lang: lang as SiteLang, langs, accent, iconUrl, operator, privacyUrl, termsUrl };
+}
+
+/**
+ * `KAMUBASE_SITE_LANGS` (a comma list, e.g. `fi,en,sv`), else the app's
+ * default, else fi and en with the default language added. The default
+ * language must be one of them. In the order given (the switch's order).
+ */
+function siteLangs(raw: string | undefined, appDefault: readonly SiteLang[] | undefined, lang: SiteLang): readonly SiteLang[] {
+  const given = (raw ?? "").trim();
+  let langs: string[];
+  if (given) {
+    langs = given.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean);
+    for (const l of langs) if (!SITE_LANGS.includes(l as SiteLang)) throw new Error(`KAMUBASE_SITE_LANGS: ${l} is not a language the library has (fi, en, sv)`);
+    if (!langs.includes(lang)) throw new Error(`KAMUBASE_SITE_LANG ${lang} must be one of KAMUBASE_SITE_LANGS (${langs.join(", ")})`);
+  } else {
+    langs = [...(appDefault?.length ? appDefault : DEFAULT_LANGS)];
+    for (const l of langs) if (!SITE_LANGS.includes(l as SiteLang)) throw new Error(`createApp({ site: { langs } }): ${l} is not a language the library has (fi, en, sv)`);
+    if (!langs.includes(lang)) langs.push(lang);
+  }
+  return [...new Set(langs)] as SiteLang[];
 }
 
 function httpsUrl(name: string, raw: string): string | null {

@@ -845,6 +845,18 @@
   .kb-door-gh { width: 0.95rem; height: 0.95rem; fill: currentColor; }
   .kb-door-credit a:hover { color: var(--foreground); }
 
+  /* The language switch (ui.langSwitch): links in a row, the current one plain */
+  .kb-lang { display: inline-flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3); margin: 0; font-size: var(--text-sm); }
+  .kb-lang-option {
+    padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+    color: var(--muted-foreground); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 0.2em;
+  }
+  .kb-lang-option:hover { color: var(--foreground); text-decoration-color: currentColor; }
+  .kb-lang-option:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-sm); }
+  .kb-lang-current { color: var(--foreground); font-weight: 500; }
+  /* In the corner of the door, focus and panel layouts; in the top bar of the page layout */
+  .kb-lang-corner { position: absolute; top: calc(var(--spacing) * 3); right: calc(var(--spacing) * 4); z-index: 2; }
+
   /* The default privacy policy and terms */
   .kb-legal { max-width: 44rem; width: 100%; margin: 0 auto; }
   .kb-legal h1 { font-size: var(--text-2xl); letter-spacing: -0.02em; }

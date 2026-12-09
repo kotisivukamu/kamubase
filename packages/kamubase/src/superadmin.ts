@@ -11,7 +11,8 @@ import { defaultName, endpointsOf, refuseName } from "./authsurface.ts";
 import { cpTexts } from "./cptext.ts";
 import type { SendEmail } from "./email.ts";
 import { normalizeEmail } from "./roles.ts";
-import type { Site } from "./site.ts";
+import { isLang, requestLang } from "./lang.ts";
+import type { Site, SiteLang } from "./site.ts";
 
 // The superadmin pool: the people who may open the control plane at /_/
 // (data, users and roles, SQL, audit, backups). A second Better Auth
@@ -190,6 +191,12 @@ export interface SuperadminPool {
   count(): number;
   doorUrl: string;
   send(to: string, mail: { subject: string; text: string }): void;
+  /** The member's saved language (one of the site's), or null. */
+  savedLang(email: string): SiteLang | null;
+  /** The language of mail to `email`: their saved language, else the site's default. */
+  langOf(email: string): SiteLang;
+  /** Saves a member's language (the language switch). */
+  setLang(email: string, lang: SiteLang): void;
 }
 
 export interface SuperadminPoolOptions {
@@ -213,6 +220,9 @@ function ensureSuperadminTable(db: DatabaseSync): void {
        joined_at TEXT
      )`,
   );
+  // The superadmin's language (lang.ts), saved when they switch; added to older tables.
+  const columns = db.prepare(`PRAGMA table_info(${SUPERADMINS_TABLE})`).all() as { name: string }[];
+  if (!columns.some((c) => c.name === "lang")) db.exec(`ALTER TABLE ${SUPERADMINS_TABLE} ADD COLUMN lang TEXT`);
   db.exec(
     `CREATE TABLE IF NOT EXISTS ${SECOND_FACTOR_TABLE} (
        session_id TEXT PRIMARY KEY,
@@ -242,7 +252,14 @@ function cookieValue(header: string, name: string): string | null {
 
 export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<SuperadminPool> {
   const { db, site } = o;
-  const t = cpTexts(site.lang);
+  const savedLang = (email: string): SiteLang | null => {
+    const row = db.prepare(`SELECT lang FROM ${SUPERADMINS_TABLE} WHERE email = ?`).get(email.toLowerCase()) as { lang: string | null } | undefined;
+    return isLang(row?.lang, site.langs) ? row.lang : null;
+  };
+  // Mail in the recipient's language: the sign-in mail in the language of
+  // the page it was asked on, the rest in the member's saved language.
+  const mailTexts = (email: string) => cpTexts(savedLang(email) ?? site.lang);
+  const requestTexts = () => cpTexts(requestLang(site.lang));
   const base = o.baseUrl.replace(/\/+$/, "");
   const doorUrl = `${base}/_/`;
   const https = new URL(o.baseUrl).protocol === "https:";
@@ -318,6 +335,7 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
           // Links per address and per client are the library's rate limits (index.ts), before this runs.
           if (!activeMember(address)) return;
           // A confirmation link (/_/reauth) goes alone: there is no page to type its code on.
+          const t = requestTexts();
           if (metadata?.confirm === true) return send(address, t.mailLink(site.name, url));
           // The door's mail carries a code too, for the device the person
           // asked on (the link may open in another browser, or a mail
@@ -412,7 +430,7 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
             audit(email, "superadmin.sign_in", null, [how, session.ipAddress].filter(Boolean).join(" "));
             if (how === "password") {
               const when = new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC";
-              send(email, t.mailPasswordSignIn(site.name, when, doorUrl));
+              send(email, mailTexts(email).mailPasswordSignIn(site.name, when, doorUrl));
             }
           },
         },
@@ -665,7 +683,7 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
       if (existing) db.prepare(`DELETE FROM ${SUPERADMINS_TABLE} WHERE email = ?`).run(email);
       db.prepare(`INSERT INTO ${SUPERADMINS_TABLE} (email, source, invited_by) VALUES (?, 'invite', ?)`).run(email, by);
       audit(by, "superadmin.add", email);
-      send(email, t.mailInvite(site.name, by, doorUrl));
+      send(email, mailTexts(email).mailInvite(site.name, by, doorUrl));
       return null;
     },
 
@@ -721,6 +739,9 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
     },
     twoFactor: twoFactorApi,
     count,
+    savedLang,
+    langOf: (email) => savedLang(email) ?? site.lang,
+    setLang: (email, lang) => void db.prepare(`UPDATE ${SUPERADMINS_TABLE} SET lang = ? WHERE email = ?`).run(lang, email.toLowerCase()),
     doorUrl,
     send,
   };

@@ -241,8 +241,8 @@ export const legalLinks = (site: Site): { privacy: string; terms: string } => ({
 });
 
 /** The default privacy policy or terms as a `page` layout page. */
-export function legalPage(site: Site, which: "privacy" | "terms"): PageOptions {
-  const t = TEXTS[site.lang];
+export function legalPage(site: Site, which: "privacy" | "terms", lang: SiteLang = site.lang): PageOptions {
+  const t = TEXTS[lang];
   const operator = site.operator || t.operatorFallback(site.name);
   const sections = (which === "privacy" ? t.privacySections : t.termsSections)({ site: site.name, operator });
   const title = which === "privacy" ? t.privacy : t.terms;

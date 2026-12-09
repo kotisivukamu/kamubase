@@ -5,6 +5,7 @@ import { type Content, html } from "./html.ts";
 import type { PageOptions } from "./layout.ts";
 import type { Audit } from "./audit.ts";
 import type { User } from "./pools.ts";
+import { inRequestLang } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { Ui } from "./ui.ts";
 
@@ -166,7 +167,7 @@ interface Deps {
 
 export function mountDataPages(root: Hono, d: Deps): void {
   const { ui, site, db } = d;
-  const t = TEXTS[site.lang];
+  const t = inRequestLang(TEXTS, () => site.lang);
   if (!d.userPool) return;
 
   // ---------- The audience's own account ----------

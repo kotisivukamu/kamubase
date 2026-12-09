@@ -479,7 +479,7 @@ test("/.well-known/kamubase describes the jobs for the platform without results;
   const doc = (await res.json()) as Record<string, any>;
   assert.deepEqual(doc, {
     version: 1,
-    app: { type: "base", name: "app.example.fi", lang: "fi" },
+    app: { type: "base", name: "app.example.fi", lang: "fi", langs: ["fi", "en"] },
     mcp: { url: `${BASE}/mcp`, metadata: `${BASE}/.well-known/oauth-protected-resource/mcp` },
     cron: {
       tick: `${BASE}/_cron/tick`,
@@ -504,7 +504,7 @@ test("/.well-known/kamubase describes the jobs for the platform without results;
   assert.deepEqual(await (await bare.fetch(new Request(`${BASE}/healthz`))).json(), { ok: true });
   assert.deepEqual(await (await bare.fetch(new Request(`${BASE}/.well-known/kamubase`, { headers: { host: new URL(BASE).host } }))).json(), {
     version: 1,
-    app: { type: "base", name: "app.example.fi", lang: "fi" },
+    app: { type: "base", name: "app.example.fi", lang: "fi", langs: ["fi", "en"] },
     mcp: { url: `${BASE}/mcp`, metadata: `${BASE}/.well-known/oauth-protected-resource/mcp` },
     cron: { tick: `${BASE}/_cron/tick`, next: null, jobs: [] },
   });

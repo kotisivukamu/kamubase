@@ -87,7 +87,7 @@ test("src/server.ts as the image runs it: appType base, no default intro, /mcp w
     }
     assert.ok(healthy, "answers /healthz");
     const doc = (await (await fetch(`${base}/.well-known/kamubase`)).json()) as Record<string, any>;
-    assert.deepEqual(doc.app, { type: "base", name: "localhost", lang: "en" });
+    assert.deepEqual(doc.app, { type: "base", name: "localhost", lang: "en", langs: ["fi", "en"] });
     assert.deepEqual(doc.cron.jobs, []);
     const meta = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as Record<string, any>;
     assert.equal(meta.kamubase.app.type, "base");

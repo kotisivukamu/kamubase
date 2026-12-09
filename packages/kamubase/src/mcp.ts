@@ -7,6 +7,7 @@ import { sha256Base64Url } from "./crypto.ts";
 import { type Content, html } from "./html.ts";
 import type { PageOptions } from "./layout.ts";
 import { agentTexts } from "./mcptext.ts";
+import { inRequestLang, LANG_LOCALES } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import { SUPERADMIN_TABLES, type SuperadminIdentity, type SuperadminPool } from "./superadmin.ts";
 import type { Ui } from "./ui.ts";
@@ -267,7 +268,8 @@ const T = AGENT_TABLES;
 
 export function mountAgents(d: AgentDeps): Agents {
   const { root, db, site, ui, pool } = d;
-  const t = agentTexts(site.lang);
+  // The approval page and the account's card: in the request's language (lang.ts).
+  const t = inRequestLang(agentTexts, () => site.lang);
   const resource = mcpUrlOf(d.base);
   const issuer = `${d.base}/_/auth`;
   const metadataUrl = `${d.base}/.well-known/oauth-protected-resource/mcp`;
@@ -642,7 +644,7 @@ export function mountAgents(d: AgentDeps): Agents {
     if (!client || !/^https?:\/\//.test(redirectUri)) return invalid(c);
     const name = client.name || t.agent;
     const origin = new URL(redirectUri).origin;
-    const lang = site.lang;
+    const lang = ui.lang;
     const areas = areasShown();
     const grant = choice?.grant ?? defaultGrant(areas);
     const preset = choice ? choice.preset : "all";
@@ -755,7 +757,7 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
 
   // ---------- The superadmin's account page ----------
 
-  const fmt = new Intl.DateTimeFormat({ fi: "fi-FI", en: "en-GB", sv: "sv-FI" }[site.lang], { day: "numeric", month: "short", year: "numeric" });
+  const fmt = { format: (d: Date) => new Intl.DateTimeFormat(LANG_LOCALES[ui.lang], { day: "numeric", month: "short", year: "numeric" }).format(d) };
   const consentsOf = db.prepare(
     `SELECT oc.clientId, g.approved_at, c.name, g.last_used_at
        FROM "${T.consent}" oc JOIN "${T.client}" c ON c.clientId = oc.clientId
@@ -768,7 +770,7 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
     const preset = presetOf(grant, areas);
     if (preset === "full") return t.fullAccess;
     if (preset === "view") return t.viewOnly;
-    const open = areas.filter((a) => levelOf(grant, a) !== "none").map((a) => `${textOf(a.title, site.lang)}: ${t.levelWords[levelOf(grant, a)]}`);
+    const open = areas.filter((a) => levelOf(grant, a) !== "none").map((a) => `${textOf(a.title, ui.lang)}: ${t.levelWords[levelOf(grant, a)]}`);
     const closed = areas.some((a) => levelOf(grant, a) === "none");
     if (!open.length) return t.levels.none;
     return [...open, ...(closed ? [`${t.others}: ${t.levelWords.none}`] : [])].join(", ");

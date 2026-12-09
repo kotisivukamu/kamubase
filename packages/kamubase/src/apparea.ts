@@ -3,6 +3,7 @@ import { type Content, html } from "./html.ts";
 import type { AppPageOptions, PageOptions } from "./layout.ts";
 import type { User } from "./pools.ts";
 import { roleText, type RoleStore } from "./roles.ts";
+import { inRequestLang } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { Ui } from "./ui.ts";
 
@@ -128,7 +129,7 @@ interface Deps {
 
 export function mountAppArea(root: Hono, d: Deps): void {
   const { site, ui, roles } = d;
-  const t = TEXTS[site.lang];
+  const t = inRequestLang(TEXTS, () => site.lang);
 
   root.get("/admin", async (c) => {
     const user = await d.getUser(c);
@@ -153,7 +154,7 @@ export function mountAppArea(root: Hono, d: Deps): void {
     }
     const holder = await d.requireAnyRole(c);
     const mine = roles.of(holder).filter((r) => roles.isRole(r));
-    const label = (name: string) => roleText(roles.definitions().find((r) => r.name === name)?.label, site.lang) || name;
+    const label = (name: string) => roleText(roles.definitions().find((r) => r.name === name)?.label, ui.lang) || name;
     const account = html`<div class="kb-account">${ui.avatar({ name: holder.name || holder.email })}<p class="kb-who">${t.signedInAs} <strong>${holder.email}</strong> ${mine.map((r) => html`${ui.badge(label(r), "accent")} `)}</p>${ui.button({ label: t.account, icon: "user", size: "sm", href: "/profile" })}</div>`;
     const places = await d.places(holder);
     const list: Content =

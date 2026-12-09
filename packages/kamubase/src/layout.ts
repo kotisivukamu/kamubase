@@ -157,12 +157,12 @@ function renderDocument(p: DocumentParts): string {
   const t = p.ui.texts;
   const styles = ["/_kamubase/ui.css", "/_kamubase/theme.css", ...(p.styles ?? []), "/site.css"];
   const scripts = ["/_kamubase/basecoat.js", "/_kamubase/ui.js", ...(p.scripts ?? [])];
-  // The few words ui.js writes itself, in the site's language.
+  // The few words ui.js writes itself, in the page's language.
   const texts = `data-kb-copied="${escapeHtml(t.copied)}" data-kb-cancel="${escapeHtml(t.cancel)}" data-kb-confirm-label="${escapeHtml(t.confirm)}" data-kb-close="${escapeHtml(t.close)}" data-kb-updated="${escapeHtml(t.updated)}" data-kb-failed="${escapeHtml(t.failed)}"`;
   // Prefetch is on for the library's shells (their CSP allows the rule); these paths are never asked for ahead.
   const prefetch = `data-kb-prefetch="${escapeHtml(JSON.stringify(noPrefetchLists.get(p.ui) ?? LIBRARY_NO_PREFETCH))}"`;
   return `<!doctype html>
-<html lang="${p.site.lang}">
+<html lang="${p.ui.lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -182,21 +182,27 @@ ${p.body}
 `;
 }
 
-/** A `page` or `focus` layout page. */
-export function renderShell(site: Site, ui: Ui, page: PageOptions): string {
+/**
+ * A `page`, `focus`, `door` or `panel` layout page. `langSwitch` (the
+ * language switch, empty for one language) goes in the top bar of `page`
+ * and in the top corner of the others.
+ */
+export function renderShell(site: Site, ui: Ui, page: PageOptions, langSwitch: Content = ""): string {
   const layout = page.layout ?? "page";
+  const switcher = render(langSwitch);
+  const corner = switcher ? `<div class="kb-lang-corner">${switcher}</div>\n` : "";
   const body =
     layout === "door" || layout === "panel"
       ? `<div class="kb-door-art" aria-hidden="true">${layout === "panel" ? PANEL_ART : DOOR_ART}</div>
-<main class="kb-door-main" id="main">
+${corner}<main class="kb-door-main" id="main">
 ${mainHtml(page.main)}
 </main>`
       : layout === "focus"
-      ? `<main class="kb-focus-main" id="main">
+      ? `${corner}<main class="kb-focus-main" id="main">
 ${brand(site, "kb-brand kb-focus-brand")}
 ${mainHtml(page.main)}
 </main>`
-      : `<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}</div></header>
+      : `<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}${switcher ? `<div class="kb-topbar-end">${switcher}</div>` : ""}</div></header>
 <main class="kb-page-main" id="main">
 ${mainHtml(page.main)}
 </main>`;

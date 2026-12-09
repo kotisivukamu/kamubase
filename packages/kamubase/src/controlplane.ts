@@ -22,7 +22,8 @@ import { type Content, html, type Html, type IconName, raw } from "./html.ts";
 import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
 import { type InviteResult, roleText, type RoleStore } from "./roles.ts";
 import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS, type SqlResult } from "./sql.ts";
-import type { Site } from "./site.ts";
+import { inRequestLang, LANG_LOCALES, requestLang } from "./lang.ts";
+import type { Site, SiteLang } from "./site.ts";
 import type { FileEntry } from "./storage.ts";
 import type { RateLimit } from "./index.ts";
 import { qrSvg } from "./qr.ts";
@@ -107,6 +108,8 @@ export interface CpDeps {
   cron: Cron;
   deleteUser(id: string): void;
   sendEmail: SendEmail;
+  /** The language of mail to a user's address: their saved language, else the site's default. */
+  userLang(email: string): SiteLang;
   /** Which server each mail secret may be sent to (Settings confirms them). */
   mailServers: MailServers;
   /** Rate limits (LIBRARY_LIMITS): each throws the library's 429 when over. */
@@ -255,7 +258,7 @@ export interface CpUsage {
 
 export interface CpSettings {
   app: { type: string; version: string; url: string; instanceId: string | null };
-  site: { name: string; lang: string };
+  site: { name: string; lang: string; langs: readonly string[] };
   settings: SettingSource[];
   secrets: { name: string; env: string }[];
   mail: { sendApi: boolean; token: boolean; servers: { secret: string; host: string; port: number; username: string; state: "confirmed" | "requested"; at: string; by: string | null }[] };
@@ -337,10 +340,20 @@ const fileSize = (path: string) => {
 
 export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
   const { db, ui, site, pool, audit, usage } = d;
-  const t = cpTexts(site.lang);
-  const locale = { fi: "fi-FI", en: "en-GB", sv: "sv-FI" }[site.lang];
-  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Helsinki" });
-  const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" });
+  // In the language of the request being served (lang.ts): read inside a request, never kept.
+  const t = inRequestLang(cpTexts, () => site.lang);
+  const lang = () => requestLang(site.lang);
+  const formats = new Map<SiteLang, { fmt: Intl.DateTimeFormat; dayFmt: Intl.DateTimeFormat }>(
+    site.langs.map((l) => [
+      l,
+      {
+        fmt: new Intl.DateTimeFormat(LANG_LOCALES[l], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Helsinki" }),
+        dayFmt: new Intl.DateTimeFormat(LANG_LOCALES[l], { weekday: "short", day: "numeric", month: "numeric", timeZone: "UTC" }),
+      },
+    ]),
+  );
+  const fmt = { format: (d: Date) => (formats.get(lang()) ?? formats.get(site.lang)!).fmt.format(d) };
+  const dayFmt = { format: (d: Date) => (formats.get(lang()) ?? formats.get(site.lang)!).dayFmt.format(d) };
   const when = (iso: string | null | undefined) => (iso ? fmt.format(new Date(iso.includes("T") || iso.includes(" ") ? iso.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z") : iso)) : "");
   const time = (iso: string | null | undefined) => (iso ? html`<time datetime="${iso}">${when(iso)}</time>` : "");
   const sa = (pool_: AuditPool, actor: string, action: string, target?: string | null, detail?: string | null) => audit.record(pool_, actor, action, target, detail);
@@ -423,11 +436,11 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
 
   // ---------- The door ----------
 
-  const dt = t.door;
+  const dt = inRequestLang((l) => cpTexts(l).door, () => site.lang);
   /** The control panel's hero: its own mark and name over the site's, so it is never taken for the audience's door. */
   const panelHero = (title: string) =>
     html`<header class="kb-hero kb-panel-hero"><span class="kb-panel-mark" aria-hidden="true">${ui.icon("lock")}</span><p class="kb-panel-site">${site.name}</p><h1>${title}</h1></header>`;
-  const panelFoot = html`<footer class="kb-door-foot"><a href="/">${t.doorOther}</a></footer>`;
+  const panelFoot = () => html`<footer class="kb-door-foot"><a href="/">${t.doorOther}</a></footer>`;
   /**
    * The sign-in card: two tabs (Basecoat's, keyboard by its script). "Link
    * or code" asks the address; the mail carries a link and a code, and
@@ -486,7 +499,7 @@ ${ui.button({ label: dt.otherAddress, variant: "ghost", size: "sm", icon: "chevr
 ${ui.button({ label: dt.resend, variant: "ghost", size: "sm", icon: "mail", class: "kb-code-link", attrs: { "data-kb-code": "resend" } })}
 </div>
 </div>
-${panelFoot}
+${panelFoot()}
 </section>`;
   };
 
@@ -555,7 +568,7 @@ ${panelFoot}
 
   // ---------- Two-step sign-in: the step after a link or a password ----------
 
-  const tf = t.twoFactor;
+  const tf = inRequestLang((l) => cpTexts(l).twoFactor, () => site.lang);
   const stepPath = (next: string) => `/_/two-factor?next=${encodeURIComponent(next)}`;
   root.get("/_/two-factor", async (c) => {
     const next = safeNext(c.req.query("next"));
@@ -582,7 +595,7 @@ ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", bloc
 </details>
 <p class="text-muted-foreground kb-door-notice kb-tf-other">${tf.stepOther}</p>
 <div class="kb-code-actions">${ui.button({ label: tf.signOut, variant: "ghost", size: "sm", icon: "logout", class: "kb-code-link", attrs: { "data-kb": "sign-out", "data-kb-auth": "/_/auth", "data-kb-home": "/_/" } })}</div>
-${panelFoot}
+${panelFoot()}
 </section>`;
     return d.renderPage(c, { layout: "panel", title: `${tf.stepTitle} · ${site.name}`, main, noindex: true });
   });
@@ -746,7 +759,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       return back(c, "/_/account", { error: "code" });
     }
     sa("superadmin", s.email, "superadmin.two_factor_on");
-    pool.send(s.email, t.mailTwoFactor(site.name, "on", s.email, pool.doorUrl));
+    pool.send(s.email, cpTexts(pool.langOf(s.email)).mailTwoFactor(site.name, "on", s.email, pool.doorUrl));
     return codesPage(c, s, r.backupCodes, "twoFactorOn", r.setCookies);
   });
 
@@ -773,7 +786,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       return back(c, "/_/account", { error: tfError(err) });
     }
     sa("superadmin", s.email, "superadmin.two_factor_off");
-    pool.send(s.email, t.mailTwoFactor(site.name, "off", s.email, pool.doorUrl));
+    pool.send(s.email, cpTexts(pool.langOf(s.email)).mailTwoFactor(site.name, "off", s.email, pool.doorUrl));
     const res = back(c, "/_/account", { done: "twoFactorOff" });
     for (const cookie of setCookies) res.headers.append("set-cookie", cookie);
     return res;
@@ -800,7 +813,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       return back(c, "/_/account", { error: code === "INVALID_PASSWORD" ? "pwWrong" : code === "PASSWORD_TOO_SHORT" ? "pwShort" : "failed" });
     }
     sa("superadmin", s.email, "superadmin.password");
-    pool.send(s.email, t.mailPasswordChanged(site.name, pool.doorUrl));
+    pool.send(s.email, cpTexts(pool.langOf(s.email)).mailPasswordChanged(site.name, pool.doorUrl));
     const res = back(c, "/_/account", { done: headers.has("set-cookie") ? "passwordChanged" : "passwordSet" });
     for (const cookie of headers.getSetCookie()) res.headers.append("set-cookie", cookie);
     return res;
@@ -1138,9 +1151,9 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
 
   // ---------- Users and roles ----------
 
-  const roleLabel = (name: string) => {
+  const roleLabel = (name: string, in_: SiteLang = lang()) => {
     const def = d.roles?.definitions().find((r) => r.name === name);
-    return def ? roleText(def.label, site.lang) || name : name;
+    return def ? roleText(def.label, in_) || name : name;
   };
   const roleBadges = (names: string[]) => (names.length ? html`${names.map((r) => html`${ui.badge(roleLabel(r), "accent")} `)}` : html`<span class="text-muted-foreground">—</span>`);
   interface UserRow {
@@ -1187,7 +1200,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
           body: html`<div class="kb-form-grid">${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "off", required: true, disabled: !ok })}${ui.select({
             label: t.users.role,
             name: "role",
-            options: defs.map((r) => ({ value: r.name, label: roleText(r.label, site.lang) || r.name })),
+            options: defs.map((r) => ({ value: r.name, label: roleText(r.label, lang()) || r.name })),
             disabled: !ok,
           })}</div>`,
           footer: { actions: ui.button({ label: t.users.inviteButton, type: "submit", variant: "primary", size: "sm", icon: "mail", disabled: !ok }) },
@@ -1229,7 +1242,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         })
       : "";
     const filters = defs.length
-      ? ui.select({ label: t.users.role, name: "role", value: roleFilter, options: [{ value: "", label: t.users.allRoles }, ...defs.map((r) => ({ value: r.name, label: roleText(r.label, site.lang) || r.name }))] })
+      ? ui.select({ label: t.users.role, name: "role", value: roleFilter, options: [{ value: "", label: t.users.allRoles }, ...defs.map((r) => ({ value: r.name, label: roleText(r.label, lang()) || r.name }))] })
       : undefined;
     const href = (n: number) => `/_/users?${new URLSearchParams({ ...(q ? { q } : {}), ...(roleFilter ? { role: roleFilter } : {}), page: String(n) })}`;
     return page(c, s, {
@@ -1266,7 +1279,8 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const email = rawEmail.trim().toLowerCase();
     act(actor, "role.invite", email, role);
     if (result === "granted") sa("system", "system", "role.grant", email, role);
-    pool.send(email, t.mailRoleInvite(site.name, roleLabel(role), d.config.baseUrl.replace(/\/+$/, "") + "/admin", result === "granted"));
+    const to = d.userLang(email);
+    pool.send(email, cpTexts(to).mailRoleInvite(site.name, roleLabel(role, to), d.config.baseUrl.replace(/\/+$/, "") + "/admin", result === "granted"));
     return result;
   };
 
@@ -1648,7 +1662,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
 
   const cronTone = (status: CronStatus) => (status === "ok" ? "success" : status === "running" ? "accent" : status === "interrupted" ? "warning" : "danger");
   const cronTitle = (title: unknown, name: string): string =>
-    typeof title === "string" ? title : title && typeof title === "object" ? ((title as Record<string, string>)[site.lang] ?? (title as Record<string, string>).en ?? name) : name;
+    typeof title === "string" ? title : title && typeof title === "object" ? ((title as Record<string, string>)[lang()] ?? (title as Record<string, string>).en ?? name) : name;
   const seconds = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
   const runButton = (name: string) =>
     html`<form method="post" action="/_/cron/${name}/run">${ui.button({ label: t.cron.runNow, type: "submit", size: "sm", icon: "clock", confirm: { text: t.cron.confirmRun(name), confirmLabel: t.cron.runNow } })}</form>`;
@@ -1660,7 +1674,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       columns: [{ label: t.cron.job, primary: true }, { label: t.cron.schedule }, { label: t.cron.next }, { label: t.cron.last }, { label: "", actions: true }],
       rows: jobs.map((j) => [
         html`<a href="/_/cron/${j.name}">${cronTitle(j.title, j.name)}</a> <span class="font-mono">${j.name}</span>`,
-        describeSchedule(j.schedule, site.lang),
+        describeSchedule(j.schedule, lang()),
         j.nextDue === null ? "" : time(new Date(j.nextDue).toISOString()),
         j.running
           ? ui.badge(t.cron.status.running!, "accent")
@@ -1679,7 +1693,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     if (!job) throw new HTTPException(404, { message: "No such job" });
     const runs = d.cron.history(job.name);
     const facts = ui.dl([
-      [t.cron.schedule, describeSchedule(job.schedule, site.lang)],
+      [t.cron.schedule, describeSchedule(job.schedule, lang())],
       [t.cron.next, job.nextDue === null ? "" : time(new Date(job.nextDue).toISOString())],
       [t.cron.limit, t.cron.timeout(job.timeoutSeconds)],
     ]);
@@ -1988,7 +2002,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     if (!pool.member(email)) return back(c, "/_/settings", { error: "notMember" });
     if (!pool.twoFactor.reset(email)) return back(c, "/_/settings", { error: "twoFactorNone" });
     sa("superadmin", s.email, "superadmin.two_factor_reset", email);
-    pool.send(email, t.mailTwoFactor(site.name, "reset", s.email, pool.doorUrl));
+    pool.send(email, cpTexts(pool.langOf(email)).mailTwoFactor(site.name, "reset", s.email, pool.doorUrl));
     return back(c, "/_/settings", { done: "twoFactorReset" });
   });
   // A mail secret's server: only the one an app asked for (shown on the page), with a fresh sign-in, audited.
@@ -2017,7 +2031,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
   // ---------- The instance, for an agent ----------
 
   const rolesInfo = () =>
-    (d.roles?.definitions() ?? []).map((r) => ({ name: r.name, label: roleText(r.label, site.lang), description: roleText(r.description, site.lang) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length }));
+    (d.roles?.definitions() ?? []).map((r) => ({ name: r.name, label: roleText(r.label, lang()), description: roleText(r.description, lang()) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length }));
   const exportsInfo = () => allExports().map((e) => ({ id: e.id, label: e.label, columns: e.columns }));
   const cronInfo = () =>
     d.cron.jobs().map((j) => ({
@@ -2032,7 +2046,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     const secrets = d.secretNames();
     return {
       app: { type: d.appType, version: d.version, url: d.config.baseUrl, instanceId: d.config.instanceId || null },
-      site: { name: site.name, lang: site.lang },
+      site: { name: site.name, lang: site.lang, langs: site.langs },
       settings: d.settings(),
       secrets: secrets.map((name) => ({ name, env: secretEnvName(name) })),
       mail: {

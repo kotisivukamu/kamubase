@@ -46,7 +46,9 @@ import { loadSite, type Site, type SiteLang, themeCss } from "./site.ts";
 import { createLocalStorage, createS3Storage, type Storage } from "./storage.ts";
 import { styleGuide, styleGuideEnabled } from "./styleguide.ts";
 import { createSuperadminPool, SUPERADMIN_BASE_PATH, type SuperadminIdentity } from "./superadmin.ts";
-import { createUi, type Ui } from "./ui.ts";
+import { createUi, type MenuItem, type Ui } from "./ui.ts";
+import type { Html } from "./html.ts";
+import { cookieOf, inRequestLang, isLang, LANG_NAMES, LANG_COOKIE, LANG_HEADER, LANG_PATH, requestLang, resolveLang, runInLang } from "./lang.ts";
 import { addLibraryTools } from "./agenttools.ts";
 import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolArea, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
@@ -121,7 +123,8 @@ export {
   type Tone,
   type Ui,
 } from "./ui.ts";
-export { escapeHtml, loadSite, type Site, type SiteLang, siteImageOrigins, themeCss } from "./site.ts";
+export { DEFAULT_LANGS, escapeHtml, loadSite, type Site, type SiteLang, SITE_LANGS, siteImageOrigins, themeCss } from "./site.ts";
+export { acceptLanguage, type Dictionary, isLang, LANG_COOKIE, LANG_HEADER, LANG_LOCALES, LANG_NAMES, LANG_PATH, type LangInputs, type LangSource, resolveLang } from "./lang.ts";
 export { isSpeculative, PARTIAL_HEADER, partialTargets } from "./partial.ts";
 export { clientKey, LIBRARY_LIMITS, networkKey, type LimitBy, type LimitOverrides, type LimitResult, type LimitRule } from "./ratelimit.ts";
 
@@ -227,13 +230,34 @@ export interface App {
    * Of two blueprints' default front pages (`GET /`), the first mounted answers.
    */
   pages: Hono;
-  /** Name, intro, logo, language and accent, from `KAMUBASE_SITE_*`. */
+  /** Name, intro, logo, languages and accent, from `KAMUBASE_SITE_*`. `site.lang` is the default language, `site.langs` every language the app speaks. */
   site: Site;
+  /**
+   * The language of this request, one of `site.langs` (see AGENTS.md,
+   * "Languages"): a client script's `KB-Lang` header, the visitor's choice
+   * (the language switch's cookie), the signed-in person's saved language,
+   * the browser's Accept-Language, else `site.lang`. Pick texts with it:
+   * `TEXTS[app.lang(c)]`. Agents' tools (`/mcp`) are always `en`.
+   */
+  lang(c: Context): SiteLang;
+  /**
+   * The language of mail to a user (a `User`, or an address): their saved
+   * language (set when the account was made and when they switch), else
+   * `site.lang`. Mail asked for on a page (a sign-in link) goes in `app.lang(c)` instead.
+   */
+  userLang(user: User | string): SiteLang;
+  /** The language switch for a page of the app's own (`renderPage` shells have it already): empty with one language. */
+  langSwitch(c: Context, next?: string): Html;
   /** Whether the app has user accounts (`createApp({ users })`). */
   hasUserPool: boolean;
   /** Adds a place to the admin home at /admin and, with an `href`, to the admin shell's sidebar. */
   addPlace(place: Place): void;
-  /** The design system's HTML helpers (buttons, fields, tables, ...) in the site's language. */
+  /**
+   * The design system's HTML helpers (buttons, fields, tables, ...). Their
+   * own few words follow the language of the request being served (in a
+   * scheduled job, the default); `ui.lang` says which. `createUi(lang)`
+   * makes a set for one language.
+   */
   ui: Ui;
   /**
    * Path prefixes of the app's GET routes that do something (a download
@@ -427,7 +451,7 @@ const isCpPath = (p: string) => p === CP || p.startsWith(`${CP}/`);
  */
 const isAgentAuthPath = (p: string) => p.startsWith(`${SUPERADMIN_BASE_PATH}/oauth2/`);
 /** Paths that answer this instance's own pages only: no CORS, writes need the exact Origin. */
-const isOwnOnlyPath = (p: string) => isAreaPath(p) || isCpPath(p) || p === "/mcp/approve";
+const isOwnOnlyPath = (p: string) => isAreaPath(p) || isCpPath(p) || p === "/mcp/approve" || p === LANG_PATH;
 /** Agents' paths: no CORS at all (agents are not browsers; the dashboard reads the metadata server-side). */
 const isAgentPath = (p: string) => p === "/mcp" || p.startsWith("/.well-known/");
 /** Superadmin-pool endpoints that take a form body (OAuth's token and revocation requests); every other POST under /auth and /_/auth takes JSON only. */
@@ -440,6 +464,7 @@ const SITE_SETTINGS: [keyof Site, string][] = [
   ["logoUrl", "KAMUBASE_SITE_LOGO_URL"],
   ["iconUrl", "KAMUBASE_SITE_ICON_URL"],
   ["lang", "KAMUBASE_SITE_LANG"],
+  ["langs", "KAMUBASE_SITE_LANGS"],
   ["accent", "KAMUBASE_SITE_ACCENT"],
 ];
 
@@ -474,6 +499,17 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const config = options.config ?? loadConfig(env);
   const loaded = loadSite(env, config.baseUrl, options.site);
   const site: Site = loaded.intro ? loaded : { ...loaded, intro: options.defaultIntro?.[loaded.lang] ?? "" };
+  // A blueprint speaks only the languages it has texts in: an instance set to speak another stops at the start.
+  for (const b of blueprints) {
+    const missing = b.langs ? site.langs.filter((l) => !b.langs!.includes(l)) : [];
+    if (missing.length) {
+      throw new Error(
+        `createApp: the blueprint ${b.name} has no texts in ${missing.join(", ")} (it has ${b.langs!.join(", ")}). Set KAMUBASE_SITE_LANGS to languages it has, or add the texts to src/${b.name}/ and the language to its langs.`,
+      );
+    }
+  }
+  /** The front door's intro in a language: KAMUBASE_SITE_INTRO as written (content is not translated), else the app's default sentence in that language. */
+  const introIn = (lang: SiteLang): string => (loaded.intro ? site.intro : (options.defaultIntro?.[lang] ?? options.defaultIntro?.[site.lang] ?? ""));
   // Only when Litestream really runs (its socket is set by the entrypoint): with nobody else checkpointing, the WAL would grow forever.
   const db = openDatabase(config.dataDir, { replicated: Boolean(config.backup?.socket) });
   const secrets = secretsFromEnv(env);
@@ -490,7 +526,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // sign-in, unless the app has its own page there (the LMS's).
   const signInPath = "/sign-in";
   const base = config.baseUrl.replace(/\/+$/, "");
-  const at = areaTexts(site.lang);
+  // The library's words in the request's language (lang.ts); mail picks the recipient's.
+  const at = inRequestLang(areaTexts, () => site.lang);
   const send = (to: string, mail: { subject: string; text: string }) =>
     void sendEmail({ to, ...mail }).catch((err) => console.error(`kamubase: mail to ${to} failed:`, err));
 
@@ -514,7 +551,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       // Made here, not by the plugin's own send endpoint (closed), so one
       // request is one email and one set of limits.
       const code = codePlugin ? await createCode(email) : null;
-      await sendEmail({ to: email, ...frontDoorTexts(site.lang).mail(site.name, url, code) });
+      // In the language of the page the link was asked on.
+      await sendEmail({ to: email, ...frontDoorTexts(requestLang(site.lang)).mail(site.name, url, code) });
     },
   });
   // The code: 6 digits, hashed at rest, 5 minutes, 3 tries per code. Only
@@ -550,8 +588,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
             // A link sign-up has no name; the address's local part stands in.
             return { data: { ...user, name: user.name || defaultName(user.email) } };
           },
-          after: async () => {
+          after: async (user) => {
             usage.count("sign_ups");
+            // The account's language: the page's it was made on, until the person switches.
+            db.prepare(`INSERT INTO _kamubase_user_state (user_id, lang) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET lang = coalesce(lang, excluded.lang)`).run(user.id, requestLang(site.lang));
           },
         },
         update: {
@@ -584,7 +624,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
             if (held.length === 0) return;
             audit.record("users", email, "user.sign_in", null, [how, session.ipAddress].filter(Boolean).join(" "));
             // A role-holder's password could be anyone's who has it: the mailbox hears of it.
-            if (how === "password") send(email, at.mailPasswordSignIn(site.name, new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC", `${base}/`));
+            if (how === "password") send(email, areaTexts(userLang(email)).mailPasswordSignIn(site.name, new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC", `${base}/`));
           },
         },
       },
@@ -617,14 +657,30 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
          disabled_at TEXT,
          -- When the person accepted the terms, and which (the site's terms URL, or the library's default).
          terms_accepted_at TEXT,
-         terms_version TEXT
+         terms_version TEXT,
+         -- The person's language (lang.ts): the page's when the account was made, then their choice.
+         lang TEXT
        )`,
     );
+    const stateColumns = db.prepare("PRAGMA table_info(_kamubase_user_state)").all() as { name: string }[];
+    if (!stateColumns.some((c) => c.name === "lang")) db.exec("ALTER TABLE _kamubase_user_state ADD COLUMN lang TEXT");
   }
   // The terms a person accepts on the door after their first sign-in; new terms (another URL) ask again.
   const termsVersion = site.termsUrl ?? "kamubase-default-1";
   const termsAccepted = (userId: string): boolean =>
     userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND terms_accepted_at IS NOT NULL AND terms_version = ?").get(userId, termsVersion) !== undefined;
+  /** A user's saved language (one of the site's), by id, or null. */
+  const savedUserLang = (userId: string): SiteLang | null => {
+    if (!userPool) return null;
+    const row = db.prepare("SELECT lang FROM _kamubase_user_state WHERE user_id = ?").get(userId) as { lang: string | null } | undefined;
+    return isLang(row?.lang, site.langs) ? row.lang : null;
+  };
+  /** The language of mail to a user: saved, else the default. */
+  const userLang = (who: User | string): SiteLang => {
+    if (!userPool) return site.lang;
+    const id = typeof who === "string" ? (db.prepare(`SELECT id FROM "user" WHERE lower(email) = ?`).get(who.trim().toLowerCase()) as { id: string } | undefined)?.id : who.id;
+    return (id && savedUserLang(id)) || site.lang;
+  };
   const isDisabled = (userId: string) =>
     userPool && db.prepare("SELECT 1 FROM _kamubase_user_state WHERE user_id = ? AND disabled_at IS NOT NULL").get(userId) !== undefined;
   if (auth) roleStore = createRoleStore(db, roleDefs);
@@ -718,11 +774,30 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   });
 
   const root = new Hono();
-  const ui = createUi(site.lang);
+  // One set of helpers per language; `ui` is the request's (lang.ts).
+  const uis = new Map(site.langs.map((l) => [l, createUi(l)] as const));
+  const uiNow = (): Ui => uis.get(requestLang(site.lang)) ?? uis.get(site.lang)!;
+  const ui = new Proxy({} as Ui, {
+    get: (_, key) => Reflect.get(uiNow(), key),
+    has: (_, key) => Reflect.has(uiNow(), key),
+    ownKeys: () => Reflect.ownKeys(uiNow()),
+    getOwnPropertyDescriptor: (_, key) => ({ ...Reflect.getOwnPropertyDescriptor(uiNow(), key), configurable: true }),
+  });
   const noPrefetch: string[] = [...LIBRARY_NO_PREFETCH];
   setNoPrefetch(ui, noPrefetch);
-  const ct = cpTexts(site.lang);
-  const renderPage = (c: Context, page: PageOptions): Response => pageResponse(c, renderShell(site, ui, page), page.status ?? 200, pageHeaders(site, page.allow));
+  const ct = inRequestLang(cpTexts, () => site.lang);
+  /** Where the language switch brings the visitor back to: this page (a GET), else the front page. */
+  const hereOf = (c: Context): string => {
+    if (c.req.method !== "GET") return "/";
+    const url = new URL(c.req.url);
+    // A sign-in's own next= is passed on only as safe as the door would take it.
+    const inner = url.searchParams.get("next");
+    if (inner !== null) url.searchParams.set("next", safeNext(inner, "/"));
+    return safeNext(url.pathname + url.search, "/");
+  };
+  const langSwitch = (c: Context, next?: string): Html => ui.langSwitch({ langs: site.langs, next: next ?? hereOf(c) });
+  const renderPage = (c: Context, page: PageOptions): Response =>
+    pageResponse(c, renderShell(site, ui, page, langSwitch(c)), page.status ?? 200, pageHeaders(site, page.allow));
   const tooMany = (c: Context, retryAfter: number): Response => {
     const seconds = Math.max(1, Math.ceil(retryAfter));
     const headers = { "retry-after": String(seconds), "cache-control": "no-store" };
@@ -806,6 +881,57 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (c.req.header("host") !== ownHost) throw new HTTPException(404, { message: "Not found" });
     await next();
   });
+
+  // ---------- The request's language (lang.ts) ----------
+  //
+  // Chosen once per request and kept for its length: the library's pages,
+  // `app.ui` and `app.lang(c)` read it. A signed-in person's saved language
+  // costs a session lookup only when no header or cookie decides first; the
+  // user pool's lookup is handed on to the request's first `getUser`.
+  const https = new URL(config.baseUrl).protocol === "https:";
+  const langCookie = https ? `__Host-${LANG_COOKIE}` : LANG_COOKIE;
+  const langOfRequest = new WeakMap<Request, SiteLang>();
+  const sessionLookups = new WeakMap<Request, ReturnType<NonNullable<typeof auth>["api"]["getSession"]>>();
+  const accountLang = async (c: Context): Promise<SiteLang | null> => {
+    const cookie = c.req.header("cookie") ?? "";
+    if (!cookie.includes("session_token")) return null;
+    const path = c.req.path;
+    if (isCpPath(path) || path === "/mcp/approve") {
+      const s = await superadmins.session(c.req.raw.headers);
+      return s ? superadmins.savedLang(s.email) : null;
+    }
+    if (!auth || path.startsWith("/auth/")) return null;
+    const lookup = auth.api.getSession({ headers: c.req.raw.headers });
+    sessionLookups.set(c.req.raw, lookup);
+    const found = await lookup.catch(() => null);
+    return found ? savedUserLang(found.user.id) : null;
+  };
+  const cacheableText = (res: Response) => /^(text\/html|application\/json)/.test(res.headers.get("content-type") ?? "") && !/no-store/.test(res.headers.get("cache-control") ?? "");
+  root.use("*", async (c, next) => {
+    let lang: SiteLang;
+    // Agents read English; their tools answer in it whatever the instance's languages.
+    if (c.req.path === "/mcp") lang = "en";
+    else {
+      const first = resolveLang({ header: c.req.header(LANG_HEADER), cookie: cookieOf(c.req.header("cookie"), langCookie), langs: site.langs, fallback: site.lang });
+      if (first.source !== "default" || site.langs.length < 2) lang = first.lang;
+      else {
+        const account = await accountLang(c);
+        lang = resolveLang({ account, acceptLanguage: c.req.header("accept-language"), langs: site.langs, fallback: site.lang }).lang;
+      }
+    }
+    langOfRequest.set(c.req.raw, lang);
+    await runInLang(lang, next);
+    // A cached page or JSON answer in one language must not be served for another.
+    if (site.langs.length > 1 && cacheableText(c.res)) {
+      try {
+        c.res.headers.append("vary", "Cookie, Accept-Language, KB-Lang");
+      } catch {
+        const res = new Response(c.res.body, c.res);
+        res.headers.append("vary", "Cookie, Accept-Language, KB-Lang");
+        c.res = res;
+      }
+    }
+  });
   // No request body over its route's limit is read (L1): 1 MiB unless the
   // app set another for the path. Local file uploads stream to disk with
   // their own cap (KAMUBASE_MAX_UPLOAD_BYTES).
@@ -837,7 +963,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // The customer's sites may call the user pool's API with credentials. The
   // admin area and the control plane answer no other origin at all.
-  const siteCors = cors({ origin: config.trustedOrigins, credentials: true, allowHeaders: ["content-type", "authorization"] });
+  const siteCors = cors({ origin: config.trustedOrigins, credentials: true, allowHeaders: ["content-type", "authorization", LANG_HEADER] });
   root.use("*", async (c, next) => (isOwnOnlyPath(c.req.path) || isAgentPath(c.req.path) || c.req.path === CRON_TICK_PATH ? next() : siteCors(c, next)));
   // Writes from anywhere but the customer's own sites are refused; under
   // /admin and /_/ from anywhere but this instance (a missing Origin too).
@@ -1016,7 +1142,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     c.json(
       {
         version: 1,
-        app: { type: options.appType ?? "base", name: site.name, lang: site.lang },
+        app: { type: options.appType ?? "base", name: site.name, lang: site.lang, langs: site.langs },
         mcp: { url: `${base}/mcp`, metadata: `${base}/.well-known/oauth-protected-resource/mcp` },
         cron: {
           tick: `${base}${CRON_TICK_PATH}`,
@@ -1057,7 +1183,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   type Session = { user: User; createdAt: Date; sessionId: string };
   const sessionOf = async (c: Context): Promise<Session | null> => {
     if (!auth) return noUserPool();
-    const found = await auth.api.getSession({ headers: c.req.raw.headers });
+    // The language's lookup of this request, once (later calls look again: the session may have changed).
+    const early = sessionLookups.get(c.req.raw);
+    sessionLookups.delete(c.req.raw);
+    const found = await (early ?? auth.api.getSession({ headers: c.req.raw.headers }));
     if (!found || isDisabled(found.user.id)) return null;
     const { id, email, name, emailVerified } = found.user;
     usage.active(id);
@@ -1114,6 +1243,34 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (!s) throw new HTTPException(401, { message: "Superadmin sign-in required", cause: CP_SIGN_IN });
     return s;
   };
+
+  // ---------- The language switch ----------
+
+  // POST /_kamubase/lang, `lang` and `next` (a form, or JSON from ui.js):
+  // sets the choice's cookie (a year), saves it to the signed-in user's and
+  // superadmin's accounts, and sends the browser back to `next` (this
+  // instance's own path only). Own pages only: the Origin must be this
+  // instance's (checked above, as for /admin), so no other site can switch it.
+  root.post(LANG_PATH, async (c) => {
+    const json = isJson(c.req.header("content-type"));
+    const input: Record<string, unknown> = json ? ((await c.req.json().catch(() => null)) ?? {}) : await c.req.parseBody().catch(() => ({}));
+    const lang = typeof input.lang === "string" ? input.lang.trim().toLowerCase() : "";
+    if (!isLang(lang, site.langs)) return c.json({ error: `lang must be one of ${site.langs.join(", ")}` }, 400, { "cache-control": "no-store" });
+    const user = auth ? await getUser(c) : null;
+    if (user) {
+      db.prepare(`INSERT INTO _kamubase_user_state (user_id, lang) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET lang = excluded.lang`).run(user.id, lang);
+    }
+    const superadmin = await superadmins.identify(c.req.raw.headers);
+    if (superadmin) superadmins.setLang(superadmin.email, lang);
+    const headers = new Headers({ "cache-control": "no-store" });
+    headers.append("set-cookie", `${langCookie}=${lang}; Path=/; Max-Age=${365 * 24 * 3600}; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`);
+    if (json) {
+      headers.set("content-type", "application/json");
+      return new Response(JSON.stringify({ ok: true, lang }), { status: 200, headers });
+    }
+    headers.set("location", safeNext(typeof input.next === "string" ? input.next : undefined, "/"));
+    return new Response(null, { status: 303, headers });
+  });
 
   // ---------- Agents (MCP at /mcp, superadmins only) ----------
 
@@ -1199,6 +1356,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     }
     return out;
   };
+  /** The user menu's language switch: the other languages, each in itself (ui.js posts the choice and reloads). */
+  const langItems = (): MenuItem[] =>
+    site.langs.length < 2 ? [] : site.langs.filter((l) => l !== ui.lang).map((l) => ({ label: LANG_NAMES[l], icon: "languages" as const, attrs: { "data-kb-lang": l, lang: l } }));
   /** The admin area's shell for a role-holder, with no check: the callers check. */
   const renderAreaShell = async (c: Context, user: User, page: AppPageOptions): Promise<Response> => {
     const nav: NavItem[] = page.nav ?? [
@@ -1211,6 +1371,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       menu: [
         { label: at.account, href: "/profile", icon: "user" },
         { label: at.publicSite, href: "/", icon: "globe" },
+        ...langItems(),
         "separator",
         { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/auth", "data-kb-home": "/" } },
       ],
@@ -1230,6 +1391,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         { label: ct.menu.account, href: "/_/account", icon: "key" },
         ...(allRoles.length ? [{ label: ct.menu.appArea, href: "/admin", icon: "settings" as const }] : []),
         { label: ct.menu.publicSite, href: "/", icon: "globe" },
+        ...langItems(),
         "separator",
         { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": SUPERADMIN_BASE_PATH, "data-kb-home": "/_/" } },
       ],
@@ -1275,7 +1437,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     const from = (name: string, fallback: string) => (env[name] !== undefined ? `env ${name}` : fallback);
     const out: SettingSource[] = [{ name: "KAMUBASE_URL", value: config.baseUrl, source: from("KAMUBASE_URL", "default") }];
     for (const [key, name] of SITE_SETTINGS) {
-      const value = String(site[key] ?? "");
+      const value = key === "langs" ? site.langs.join(",") : String(site[key] ?? "");
       const appDefault = options.site?.[key] !== undefined || (key === "intro" && !loaded.intro && options.defaultIntro?.[site.lang]);
       out.push({ name, value, source: from(name, appDefault ? "app default (createApp)" : "library default") });
     }
@@ -1338,6 +1500,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       if (u) deleteUser(db, { pool: "users", id: u.id, email: u.email, name: u.name, emailVerified: u.emailVerified === 1 } as User, userDeleteHooks);
     },
     sendEmail,
+    userLang,
     mailServers,
     limits: {
       mail: (c, account) => limits.cpMail.enforce(c, account),
@@ -1384,7 +1547,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       // The first sign-in (or new terms) stops at the door for the terms; then on to next.
       const termsPending = user ? !termsAccepted(user.id) : false;
       if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
-      const page = frontDoorPage(site, ui, {
+      const page = frontDoorPage({ ...site, intro: introIn(ui.lang) }, ui, {
         userPool,
         termsPending,
         codes: codePlugin !== null,
@@ -1402,8 +1565,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     root.get("/", door);
     root.get("/sign-in", door);
     // The default privacy policy and terms, or a redirect to the site's own (KAMUBASE_PRIVACY_URL, KAMUBASE_TERMS_URL).
-    root.get("/privacy", (c) => (site.privacyUrl ? c.redirect(site.privacyUrl, 302) : renderPage(c, legalPage(site, "privacy"))));
-    root.get("/terms", (c) => (site.termsUrl ? c.redirect(site.termsUrl, 302) : renderPage(c, legalPage(site, "terms"))));
+    root.get("/privacy", (c) => (site.privacyUrl ? c.redirect(site.privacyUrl, 302) : renderPage(c, legalPage(site, "privacy", ui.lang))));
+    root.get("/terms", (c) => (site.termsUrl ? c.redirect(site.termsUrl, 302) : renderPage(c, legalPage(site, "terms", ui.lang))));
     const iconHeaders = { "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" };
     const icons = site.iconUrl ? null : { svg: iconSvg(site), ico: iconIco(site), touch: iconPng(site, 180) };
     const icon = (body: string | Uint8Array, type: string) => (c: Context) =>
@@ -1459,6 +1622,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     routes,
     pages,
     site,
+    lang: (c) => langOfRequest.get(c.req.raw) ?? requestLang(site.lang),
+    userLang,
+    langSwitch,
     hasUserPool: userPool,
     addPlace: (place) => {
       for (const r of place.roles ?? []) if (!allRoles.includes(r)) throw new Error(`addPlace: ${r} is not one of the app's roles`);

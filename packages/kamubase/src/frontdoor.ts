@@ -4,6 +4,7 @@ import type { User } from "./pools.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { Ui } from "./ui.ts";
 import { legalLinks, legalTexts } from "./legal.ts";
+import type { Dictionary } from "./lang.ts";
 
 /** The library's public source, credited under the front door's card. */
 export const KAMUBASE_REPO = "https://github.com/kotisivukamu/kamubase";
@@ -84,7 +85,7 @@ interface Texts {
   mail(site: string, url: string, code: string | null): { subject: string; text: string };
 }
 
-const TEXTS: Record<SiteLang, Texts> = {
+const TEXTS = {
   fi: {
     signInTitle: "Kirjaudu sisään",
     signInOrJoin: "Kirjaudu tai luo tili",
@@ -223,7 +224,7 @@ const TEXTS: Record<SiteLang, Texts> = {
         " Om du inte bad om det här kan du strunta i meddelandet.\n",
     }),
   },
-};
+} satisfies Dictionary<Texts>;
 
 export const frontDoorTexts = (lang: SiteLang): Texts => TEXTS[lang];
 
@@ -266,7 +267,7 @@ const status = raw('<p class="kb-status" role="status" aria-live="polite" hidden
 
 /** The front door, in the `door` layout: the drawn background, the site's name and a sign-in or the signed-in person's card. */
 export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOptions {
-  const t = TEXTS[site.lang];
+  const t = TEXTS[ui.lang];
   const intro = site.intro ? html`<div class="kb-intro">${raw(paragraphs(site.intro).join("\n"))}</div>` : "";
   const mark = site.logoUrl
     ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="40">`
@@ -275,7 +276,7 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
 <span class="kb-door-mark">${mark}</span>
 <h1>${site.name}</h1>${intro}</header>`;
   const links = legalLinks(site);
-  const lt = legalTexts(site.lang);
+  const lt = legalTexts(ui.lang);
   const external = (href: string) => (href.startsWith("/") ? "" : raw(' target="_blank" rel="noopener"'));
   // In every card's foot: the privacy policy and the terms.
   const foot = html`<footer class="kb-door-foot"><a href="${links.privacy}"${external(links.privacy)}>${lt.privacy}</a><a href="${links.terms}"${external(links.terms)}>${lt.terms}</a></footer>`;

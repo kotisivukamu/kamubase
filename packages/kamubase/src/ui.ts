@@ -1,13 +1,15 @@
 import { type Attrs, attrs, type Content, cx, Html, html, icon, type IconName, raw, render } from "./html.ts";
 import { endMarker, isRegionName } from "./partial.ts";
+import { type Dictionary, LANG_NAMES, LANG_PATH } from "./lang.ts";
 import type { SiteLang } from "./site.ts";
 
 // The design system's server-side helpers: plain functions returning escaped
 // HTML (`Html`) in Basecoat's markup (shadcn/ui's names: .btn, .card,
 // .field, .dropdown-menu, ...) and kamubase's own kb-* parts, all styled by
 // /_kamubase/ui.css. They are the escaping layer: Basecoat's own macros
-// write their arguments unescaped. `app.ui` is a set bound
-// to the site's language (for the few words the helpers write themselves).
+// write their arguments unescaped. `app.ui` follows the language of the
+// request being served (for the few words the helpers write themselves);
+// `createUi(lang)` is a set bound to one language.
 // Text arguments are escaped; pass `Html` (from `html` or another helper) for
 // markup. See the style guide (`/_kamubase/styleguide`) for each in use.
 
@@ -47,9 +49,11 @@ export interface UiTexts {
   /** A request refused by a rate limit (429). */
   tooManyTitle: string;
   tooManyText(seconds: number): string;
+  /** The language switch's name. */
+  language: string;
 }
 
-const TEXTS: Record<SiteLang, UiTexts> = {
+const TEXTS = {
   fi: {
     skip: "Siirry sisältöön",
     mainNav: "Päävalikko",
@@ -80,6 +84,7 @@ const TEXTS: Record<SiteLang, UiTexts> = {
     failed: "Ei onnistunut. Yritä uudelleen.",
     tooManyTitle: "Liian monta yritystä",
     tooManyText: (s) => (s < 60 ? "Odota hetki ja yritä uudelleen." : `Yritä uudelleen ${Math.ceil(s / 60)} minuutin kuluttua.`),
+    language: "Kieli",
   },
   en: {
     skip: "Skip to content",
@@ -111,6 +116,7 @@ const TEXTS: Record<SiteLang, UiTexts> = {
     failed: "That did not work. Try again.",
     tooManyTitle: "Too many attempts",
     tooManyText: (s) => (s < 60 ? "Wait a moment and try again." : `Try again in ${Math.ceil(s / 60)} ${Math.ceil(s / 60) === 1 ? "minute" : "minutes"}.`),
+    language: "Language",
   },
   sv: {
     skip: "Hoppa till innehållet",
@@ -142,8 +148,9 @@ const TEXTS: Record<SiteLang, UiTexts> = {
     failed: "Det gick inte. Försök igen.",
     tooManyTitle: "För många försök",
     tooManyText: (s) => (s < 60 ? "Vänta en stund och försök igen." : `Försök igen om ${Math.ceil(s / 60)} ${Math.ceil(s / 60) === 1 ? "minut" : "minuter"}.`),
+    language: "Språk",
   },
-};
+} satisfies Dictionary<UiTexts>;
 
 export const uiTexts = (lang: SiteLang): UiTexts => TEXTS[lang];
 
@@ -381,7 +388,15 @@ export interface Tab {
 }
 
 export interface Ui {
+  /** The language of the helpers' own words (in `app.ui`: the request's). */
+  lang: SiteLang;
   texts: UiTexts;
+  /**
+   * The language switch: a small form posting to /_kamubase/lang, one
+   * button per other language (each named in its own language), the
+   * current one marked. Works without script. Empty for one language.
+   */
+  langSwitch(o: { langs: readonly SiteLang[]; next?: string; class?: string }): Html;
   button(o: ButtonOptions): Html;
   input(o: InputOptions): Html;
   textarea(o: TextareaOptions): Html;
@@ -707,6 +722,16 @@ ${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.er
       : html`<span${raw(a)} aria-hidden="true"><span>${initials(o.name)}</span></span>`;
   };
 
+  const langSwitch: Ui["langSwitch"] = (o) => {
+    if (o.langs.length < 2) return html``;
+    const items = o.langs.map((l) =>
+      l === lang
+        ? html`<span class="kb-lang-current" lang="${l}" aria-current="true">${LANG_NAMES[l]}</span>`
+        : html`<button type="submit" class="kb-lang-option" name="lang" value="${l}" lang="${l}">${LANG_NAMES[l]}</button>`,
+    );
+    return html`<form class="${cx("kb-lang", o.class)}" method="post" action="${LANG_PATH}" aria-label="${t.language}">${o.next ? html`<input type="hidden" name="next" value="${o.next}">` : ""}${items}</form>`;
+  };
+
   const menu = (o: MenuOptions): Html => {
     const id = nextId("menu");
     const trigger =
@@ -816,7 +841,9 @@ ${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.er
   };
 
   return {
+    lang,
     texts: t,
+    langSwitch,
     region,
     partial,
     form,

@@ -164,10 +164,16 @@ test("a failed link lands on / with a notice", async () => {
 
 test("site settings: the hostname by default, validated, one set for every app", () => {
   const site = loadSite({}, "https://talk.example.com");
-  assert.deepEqual(site, { name: "talk.example.com", intro: "", logoUrl: null, lang: "fi", accent: "#1f3a5f", iconUrl: null, operator: "", privacyUrl: null, termsUrl: null });
+  assert.deepEqual(site, { name: "talk.example.com", intro: "", logoUrl: null, lang: "fi", langs: ["fi", "en"], accent: "#1f3a5f", iconUrl: null, operator: "", privacyUrl: null, termsUrl: null });
   assert.equal(loadSite({}, BASE, { name: "Kurssit" }).name, "Kurssit");
   assert.equal(loadSite({ KAMUBASE_SITE_NAME: "Oma" }, BASE, { name: "Kurssit" }).name, "Oma");
   assert.equal(loadSite({ KAMUBASE_SITE_LANG: "sv" }, BASE).lang, "sv");
+  // The languages: fi and en by default, the default language added when it is another; a given list must hold the default.
+  assert.deepEqual(loadSite({ KAMUBASE_SITE_LANG: "sv" }, BASE).langs, ["fi", "en", "sv"]);
+  assert.deepEqual(loadSite({ KAMUBASE_SITE_LANGS: "en, sv,fi", KAMUBASE_SITE_LANG: "en" }, BASE).langs, ["en", "sv", "fi"]);
+  assert.deepEqual(loadSite({ KAMUBASE_SITE_LANGS: "fi" }, BASE).langs, ["fi"]);
+  assert.throws(() => loadSite({ KAMUBASE_SITE_LANGS: "fi,de" }, BASE), /KAMUBASE_SITE_LANGS: de is not a language/);
+  assert.throws(() => loadSite({ KAMUBASE_SITE_LANGS: "en,sv" }, BASE), /KAMUBASE_SITE_LANG fi must be one of KAMUBASE_SITE_LANGS/);
   assert.throws(() => loadSite({ KAMUBASE_SITE_LANG: "de" }, BASE), /KAMUBASE_SITE_LANG must be fi, en or sv/);
   assert.throws(() => loadSite({ KAMUBASE_SITE_ACCENT: "red" }, BASE), /KAMUBASE_SITE_ACCENT/);
   assert.throws(() => loadSite({ KAMUBASE_SITE_LOGO_URL: "http://example.fi/l.png" }, BASE), /KAMUBASE_SITE_LOGO_URL/);

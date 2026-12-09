@@ -3,6 +3,7 @@
 // attributes the server writes, and builds nodes with textContent only.
 //   data-kb="sign-out"           signs out (data-kb-auth: the pool's base path, default /auth),
 //                                then to data-kb-home (default /)
+//   data-kb-lang="en"            switches the language (POST /_kamubase/lang) and reloads
 //   data-kb-copy[="text"]        copies the text, or the nearest code block
 //   data-kb-open="dialog-id"     opens a <dialog class="dialog"> (Basecoat's); data-kb-close or a
 //                                <form method="dialog"> closes it, so does a click on the backdrop
@@ -289,6 +290,23 @@ for (const type of ["pageswap", "pagereveal"]) {
       });
     } finally {
       location.assign(button.dataset.kbHome || "/");
+    }
+  });
+
+  // ---------- Language (a menu's items; the switch elsewhere is a plain form) ----------
+  document.addEventListener("click", async (event) => {
+    const item = event.target instanceof Element && event.target.closest("[data-kb-lang]");
+    if (!item) return;
+    item.setAttribute("aria-busy", "true");
+    try {
+      await fetch("/_kamubase/lang", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lang: item.dataset.kbLang }),
+      });
+    } finally {
+      location.reload();
     }
   });
 

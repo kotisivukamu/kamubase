@@ -268,8 +268,10 @@ test("unsubscribe: GET changes nothing, POST does, one-click works, resubscribe,
   assert.equal(statusOf("anna@example.com"), "subscribed");
   // The page does not show whose link it is, and an unknown token gets the same page.
   assert.ok(!getHtml.includes("anna@example.com"));
-  assert.equal(await (await call(`/u/${unknown}`, { origin: null })).text(), getHtml);
-  assert.equal(await (await call("/u/x", { origin: null })).text(), getHtml);
+  // (but for the language switch's way back to the page asked for, the token in it)
+  const same = (html: string) => html.replace(/name="next" value="\/u\/[^"]*"/, 'name="next" value="/u/…"');
+  assert.equal(same(await (await call(`/u/${unknown}`, { origin: null })).text()), same(getHtml));
+  assert.equal(same(await (await call("/u/x", { origin: null })).text()), same(getHtml));
 
   // The button on the page.
   const post = await call(`/u/${anna}`, { form: { action: "unsubscribe" } });

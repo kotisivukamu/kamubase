@@ -1,4 +1,5 @@
 import type { RoleDefinition } from "./roles.ts";
+import type { SiteLang } from "./site.ts";
 
 /**
  * A blueprint: a feature (comments, courses, a newsletter) whose code was
@@ -18,6 +19,12 @@ export interface Blueprint<API = unknown> {
   readonly migrations?: string | URL;
   /** The roles it uses, added to the app's (`createApp({ roles })`). A role is declared by one blueprint only. */
   readonly roles?: readonly RoleDefinition[];
+  /**
+   * The languages it has texts in (default: all the library's). An instance
+   * whose `KAMUBASE_SITE_LANGS` names another stops at the start, saying so:
+   * add the texts (a copy of a dictionary, translated) and the language here.
+   */
+  readonly langs?: readonly SiteLang[];
   /** Its part of the agents' instructions (English), after the library's and before the app's own. */
   readonly agentInstructions?: string;
   /**
