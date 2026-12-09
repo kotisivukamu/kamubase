@@ -156,8 +156,10 @@ export interface AuthHelpers {
   sendEmail: SendEmail;
   config: Config;
   env: Env;
-  /** The site settings, its language included (for the wording of an app's own sign-in mail). */
+  /** The site settings, its languages included. */
   site: Site;
+  /** The language of the request being served (a callback runs inside one): an app's own sign-in mail goes in it. */
+  lang: () => SiteLang;
 }
 
 /** Role powers count only for a sign-in at most this old (a sliding session renewal does not extend them). */
@@ -533,7 +535,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // ---------- The user pool: the audience and the role-holders ----------
 
-  const extraAuth = typeof options.auth === "function" ? options.auth({ sendEmail, config, env, site }) : options.auth;
+  const extraAuth = typeof options.auth === "function" ? options.auth({ sendEmail, config, env, site, lang: () => requestLang(site.lang) }) : options.auth;
   if (extraAuth && "databaseHooks" in extraAuth) throw new Error("createApp: the user pool's databaseHooks are the library's (roles, sign-in records).");
   const ownMagicLink = (extraAuth?.plugins ?? []).some((p) => p.id === "magic-link");
   if (inviteOnly && ownMagicLink) throw new Error("createApp: an invite-only user pool uses the library's own sign-in link.");
