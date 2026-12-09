@@ -862,6 +862,12 @@ translation is left out for now).
   `focus` layouts (the front door, `/profile`, the control panel's door),
   the top bar of the `page` layout, and the user menu of the admin shell and
   the control panel (`data-kb-lang`, which ui.js posts before reloading).
+  It looks like the platform dashboard's: the languages icon and the
+  current language (the icon alone on a phone), opening Basecoat's dropdown
+  menu with the languages, the current one checked (`menuitemradio`). The
+  menu sits in a plain form and its items are submit buttons, so a choice
+  is an ordinary post even before ui.js runs; the id is fixed (`kb-lang`,
+  one switch per page) so two answers that must be identical stay so.
   `ui.langSwitch({ langs, next })` is the markup, `app.langSwitch(c)` the
   switch for a page an app renders without the library's shells.
 - **API for app and blueprint code**: `app.lang(c)` is the request's

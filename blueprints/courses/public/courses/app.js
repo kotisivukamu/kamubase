@@ -93,35 +93,59 @@ function renderHeader() {
 }
 
 /**
- * The library's language switch (the same markup as its pages): a plain form
+ * The library's language switch (the same markup as its pages): a dropdown
+ * (Basecoat's, basecoat.js picks it up when it is added) inside a plain form
  * posting to /_kamubase/lang, which sets the choice and brings the visitor
- * back to this page in the new language. No script needed.
+ * back to this page in the new language.
  */
+const LANGUAGES_ICON = ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"];
 function langSwitch(langs) {
-  const form = el("form", "kb-lang");
+  const id = "kb-lang";
+  const form = el("form", "kb-lang dropdown-menu");
   form.method = "post";
   form.action = "/_kamubase/lang";
-  form.setAttribute("aria-label", t.language);
   const next = el("input");
   next.type = "hidden";
   next.name = "next";
   next.value = currentPath();
-  form.append(next);
-  for (const l of langs) {
-    if (l === lang) {
-      const current = el("span", "kb-lang-current", langNames[l] ?? l);
-      current.lang = l;
-      current.setAttribute("aria-current", "true");
-      form.append(current);
-    } else {
-      const option = el("button", "kb-lang-option", langNames[l] ?? l);
-      option.type = "submit";
-      option.name = "lang";
-      option.value = l;
-      option.lang = l;
-      form.append(option);
-    }
+  const trigger = el("button", "kb-lang-trigger");
+  trigger.type = "button";
+  trigger.id = `${id}-trigger`;
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-controls", `${id}-menu`);
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-label", `${t.language}: ${langNames[lang] ?? lang}`);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const d of LANGUAGES_ICON) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
   }
+  const name = el("span", "kb-lang-name", langNames[lang] ?? lang);
+  name.setAttribute("aria-hidden", "true");
+  trigger.append(svg, name);
+  const popover = el("div");
+  popover.setAttribute("data-popover", "");
+  popover.setAttribute("aria-hidden", "true");
+  popover.dataset.align = "end";
+  const menu = el("div");
+  menu.setAttribute("role", "menu");
+  menu.id = `${id}-menu`;
+  menu.setAttribute("aria-labelledby", trigger.id);
+  for (const l of langs) {
+    const option = el("button", undefined, langNames[l] ?? l);
+    option.type = "submit";
+    option.name = "lang";
+    option.value = l;
+    option.lang = l;
+    option.tabIndex = -1;
+    option.setAttribute("role", "menuitemradio");
+    option.setAttribute("aria-checked", l === lang ? "true" : "false");
+    menu.append(option);
+  }
+  popover.append(menu);
+  form.append(next, trigger, popover);
   return form;
 }
 

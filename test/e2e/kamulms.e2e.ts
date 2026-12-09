@@ -542,12 +542,14 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
 
   // The header's language switch: a plain form post that brings the student back to the same page in English, and back.
   const here = new URL(sp.url()).pathname;
-  await sp.getByRole("banner").getByRole("button", { name: "English" }).click();
+  await sp.getByRole("banner").getByRole("button", { name: "Kieli: Suomi" }).click();
+  await sp.getByRole("banner").getByRole("menuitemradio", { name: "English" }).click();
   await sp.getByRole("banner").getByRole("button", { name: "Sign out" }).waitFor();
   assert.equal(new URL(sp.url()).pathname, here);
   assert.equal(await sp.evaluate(() => document.documentElement.lang), "en");
   await shoot(sp, "student-english");
-  await sp.getByRole("banner").getByRole("button", { name: "Suomi" }).click();
+  await sp.getByRole("banner").getByRole("button", { name: "Language: English" }).click();
+  await sp.getByRole("banner").getByRole("menuitemradio", { name: "Suomi" }).click();
   await sp.getByRole("banner").getByRole("button", { name: "Kirjaudu ulos" }).waitFor();
   assert.equal(await sp.evaluate(() => document.documentElement.lang), "fi");
 

@@ -79,9 +79,12 @@ test("a request's language: Accept-Language, then the switch's cookie; <html lan
   assert.match(door, /<html lang="en">/);
   assert.match(door, /Sign in or create an account/);
   assert.match(door, /In English\./, "the app's default intro in the page's language");
-  // The switch: a form posting to /_kamubase/lang, the other language a button, the current one marked.
-  assert.match(door, /<form class="kb-lang" method="post" action="\/_kamubase\/lang" aria-label="Language">/);
-  assert.match(door, /<span class="kb-lang-current" lang="en" aria-current="true">English<\/span><button type="submit" class="kb-lang-option" name="lang" value="fi" lang="fi">Suomi<\/button>|<button type="submit" class="kb-lang-option" name="lang" value="fi" lang="fi">Suomi<\/button><span class="kb-lang-current" lang="en" aria-current="true">English<\/span>/);
+  // The switch: a dropdown (the languages icon and the current one) in a form posting to
+  // /_kamubase/lang; each language a submit button in the menu, the current one checked.
+  assert.match(door, /<form class="kb-lang dropdown-menu" method="post" action="\/_kamubase\/lang">/);
+  assert.match(door, /<button type="button" class="kb-lang-trigger" id="[^"]+" aria-haspopup="menu" aria-controls="[^"]+" aria-expanded="false" aria-label="Language: English"><svg[^]*?<span class="kb-lang-name" aria-hidden="true">English<\/span><\/button>/);
+  assert.match(door, /<button type="submit" role="menuitemradio" aria-checked="true" tabindex="-1" name="lang" value="en" lang="en">English<\/button>/);
+  assert.match(door, /<button type="submit" role="menuitemradio" aria-checked="false" tabindex="-1" name="lang" value="fi" lang="fi">Suomi<\/button>/);
   const fiDoor = await (await call("/")).text();
   assert.match(fiDoor, /<html lang="fi">/);
   assert.match(fiDoor, /Kirjaudu tai luo tili/);

@@ -841,12 +841,20 @@ test("languages: the switch on the front door and in the control panel, at deskt
   const corner = await page.locator(".kb-lang-corner").boundingBox();
   const card = await page.locator(".kb-door-card").boundingBox();
   assert.ok(corner && card && corner.y + corner.height <= card.y, "the switch sits above the card");
-  await page.getByRole("button", { name: "Suomi" }).click();
+  // The dropdown: by keyboard to Finnish, back to English by mouse.
+  await page.getByRole("button", { name: "Language: English" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitemradio", { name: "English" }).waitFor();
+  assert.equal(await page.getByRole("menuitemradio", { name: "English" }).getAttribute("aria-checked"), "true");
+  await shoot(page, "lang-door-en-open");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
   await page.getByRole("heading", { name: "Kirjaudu tai luo tili" }).waitFor();
   assert.equal(await page.locator("html").getAttribute("lang"), "fi");
-  assert.equal(await page.locator('.kb-lang [aria-current="true"]').textContent(), "Suomi");
+  assert.equal(await page.locator('.kb-lang [aria-checked="true"]').textContent(), "Suomi");
   await shoot(page, "lang-door-fi");
-  await page.getByRole("button", { name: "English" }).click();
+  await page.getByRole("button", { name: "Kieli: Suomi" }).click();
+  await page.getByRole("menuitemradio", { name: "English" }).click();
   await page.getByRole("heading", { name: "Sign in or create an account" }).waitFor();
 
   // The control panel in English: its door, the sign-in mail, the overview.

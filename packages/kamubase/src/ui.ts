@@ -722,14 +722,21 @@ ${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.er
       : html`<span${raw(a)} aria-hidden="true"><span>${initials(o.name)}</span></span>`;
   };
 
+  // A dropdown like the platform dashboard's: the languages icon and the
+  // current language (the name hidden on a phone), opening a menu of the
+  // languages, each in itself. The menu is Basecoat's; its items are submit
+  // buttons of a plain form posting to /_kamubase/lang, so a choice works
+  // even before a script has run (the server answers with a redirect back).
   const langSwitch: Ui["langSwitch"] = (o) => {
     if (o.langs.length < 2) return html``;
-    const items = o.langs.map((l) =>
-      l === lang
-        ? html`<span class="kb-lang-current" lang="${l}" aria-current="true">${LANG_NAMES[l]}</span>`
-        : html`<button type="submit" class="kb-lang-option" name="lang" value="${l}" lang="${l}">${LANG_NAMES[l]}</button>`,
+    // One switch per page, so a fixed id: two answers that must be identical (the
+    // same answer for every address) do not differ by a counter.
+    const id = "kb-lang";
+    const items = o.langs.map(
+      (l) =>
+        html`<button type="submit" role="menuitemradio" aria-checked="${l === lang ? "true" : "false"}" tabindex="-1" name="lang" value="${l}" lang="${l}">${LANG_NAMES[l]}</button>`,
     );
-    return html`<form class="${cx("kb-lang", o.class)}" method="post" action="${LANG_PATH}" aria-label="${t.language}">${o.next ? html`<input type="hidden" name="next" value="${o.next}">` : ""}${items}</form>`;
+    return html`<form class="${cx("kb-lang dropdown-menu", o.class)}" method="post" action="${LANG_PATH}">${o.next ? html`<input type="hidden" name="next" value="${o.next}">` : ""}<button type="button" class="kb-lang-trigger" id="${id}-trigger" aria-haspopup="menu" aria-controls="${id}-menu" aria-expanded="false" aria-label="${t.language}: ${LANG_NAMES[lang]}">${icon("languages")}<span class="kb-lang-name" aria-hidden="true">${LANG_NAMES[lang]}</span></button><div data-popover aria-hidden="true" data-align="end"><div role="menu" id="${id}-menu" aria-labelledby="${id}-trigger">${items}</div></div></form>`;
   };
 
   const menu = (o: MenuOptions): Html => {

@@ -59,6 +59,7 @@ ${iconLinks(site)}
 <link rel="stylesheet" href="/assets/app.css">
 <link rel="stylesheet" href="/site.css">
 <script src="/_kamubase/theme-mode.js"></script>
+<script src="/_kamubase/basecoat.js" defer></script>
 <script type="module" src="/assets/app.js"></script>
 </head>
 <body class="kb">
