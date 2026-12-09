@@ -168,14 +168,18 @@ jobs:
           cat "$RUNNER_TEMP/todo"
       # npm takes a minute or two to serve a version it has just accepted.
       # Without this wait the lockfile step below fails with "no matching
-      # version" right after a successful publish (it did on v0.1.1).
+      # version" right after a successful publish (it did on v0.1.1). It
+      # checks the abbreviated metadata pnpm resolves from, which is cached
+      # apart from /<name>/<version>: that one answered 200 while pnpm still
+      # saw the previous version (core 0.3.0).
       - name: Wait until the registry serves the new versions
         run: |
           for i in $(seq 1 40); do
             missing=""
             while read -r dir name version apps <&3; do
-              code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
-              [ "$code" = 200 ] || missing="$missing $name@$version"
+              curl -fsS -H 'accept: application/vnd.npm.install-v1+json' "https://registry.npmjs.org/$name" 2>/dev/null |
+                node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.exit(JSON.parse(s).versions?.[process.argv[1]]?0:1)}catch{process.exit(1)}})' "$version" ||
+                missing="$missing $name@$version"
             done 3< "$RUNNER_TEMP/todo"
             [ -z "$missing" ] && exit 0
             echo "not served yet:$missing"
