@@ -16,14 +16,15 @@ with one SQLite database, and comes with:
 ```ts
 import { createApp } from "@kamubase/core";
 
-const app = await createApp({ migrations: new URL("../migrations", import.meta.url) });
+const app = await createApp({ migrations: new URL("../migrations/app", import.meta.url) });
 app.routes.get("/hello", (c) => c.text("hello"));
 app.listen();
 ```
 
 The full contract (configuration, security model, platform interface) is in
 [AGENTS.md](https://github.com/kotisivukamu/kamubase/blob/main/AGENTS.md) in
-the repository. Ready apps built on it: `@kamubase/comments` (comments),
-`@kamubase/courses` (courses) and `@kamubase/newsletter` (a newsletter).
+the repository. Ready features to start from (comments, courses, a
+newsletter) are blueprints there: code copied into an app's repo and
+mounted with `createApp({ blueprints })`, not packages.
 
 MIT licence.

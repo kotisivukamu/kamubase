@@ -21,8 +21,8 @@ fixes. Before 1.0 that means the latest `0.x` release.
 
 ## Scope
 
-In scope: the code in this repository, that is the packages `@kamubase/core`,
-`@kamubase/comments`, `@kamubase/courses` and `@kamubase/newsletter`, the customer repo
+In scope: the code in this repository, that is the package `@kamubase/core`,
+the blueprints (comments, courses, newsletter), the customer repo
 templates and their generator, and the build and runtime images defined in
 `build/` and the root `Dockerfile`.
 

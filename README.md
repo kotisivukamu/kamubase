@@ -13,15 +13,23 @@ on it is one process with one SQLite database and gets, without writing them:
   (none, read or write), every change audited;
   end users never use it
 
-The repository holds the library, three ready apps and an empty template:
+The repository holds the library, three blueprints and the empty app:
 
-| Directory | npm package | What |
-| --- | --- | --- |
-| `packages/kamubase` | `@kamubase/core` | The library |
-| `apps/kamutalk` | `@kamubase/comments` | Comment sections for a website |
-| `apps/kamulms` | `@kamubase/courses` | Courses, with certificates and optional enrolment from shop orders |
-| `apps/kamunews` | `@kamubase/newsletter` | A newsletter: double opt-in, campaigns, unsubscribe |
-| `templates/` | (not published) | The shape of a customer repo for each app; `templates/base` is the empty app |
+| Directory | What |
+| --- | --- |
+| `packages/kamubase` | The library, `@kamubase/core` on npm: the only published package |
+| `blueprints/comments` | Comment sections for a website |
+| `blueprints/courses` | Courses, with certificates and optional enrolment from shop orders |
+| `blueprints/newsletter` | A newsletter: double opt-in, campaigns, unsubscribe |
+| `templates/base` | The empty app: the shape of every customer repo |
+
+A blueprint is a starting point, not a dependency: when an app is made
+from one, its code is copied into the app's repo and is the app's own from
+then on, to change freely. Several can be mounted on one app
+(`createApp({ blueprints: [comments(), courses()] })`). Only
+`@kamubase/core` is updated afterwards, and it holds everything
+security-critical: accounts, roles, sessions, the admin panel, the origin
+checks, rate limits, secrets.
 
 ## Quick start
 
@@ -39,15 +47,15 @@ console. `you@example.com` is a superadmin and can sign in to the admin
 panel at http://localhost:19102/_/.
 
 Tests: `pnpm test`, `pnpm test:e2e` (needs Chromium for Playwright) and
-`pnpm test:repo` (generates the customer repos and builds them; needs the
-network and about 3 GB of disk).
+`pnpm test:repo` (generates a customer repo for each blueprint and the
+empty app, and builds them; needs the network and about 3 GB of disk).
 
 ## Documentation
 
 [AGENTS.md](AGENTS.md) is the full contract: the rules for app code, every
 setting, the security model, the admin panel, agents (MCP), scheduled jobs,
-backups, and what a hosting platform sets and calls. Each app's README
-describes the app.
+backups, blueprints, and what a hosting platform sets and calls. Each
+blueprint's README (`blueprints/<name>/src/<name>/README.md`) describes it.
 
 ## Security model in short
 

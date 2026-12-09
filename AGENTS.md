@@ -13,28 +13,24 @@ platform" and "Publishing from a customer repo" are that contract.
   front door at `/` (landing and the users' sign-in, see below), and the
   secrets read from env (see "Secrets"). It ships `dist` and `public` (the design system's `ui.css` and
   `ui.js`, the front door's script, the style guide's assets).
-- `apps/kamutalk/` is `@kamubase/comments` (comments) and `apps/kamulms/` is
-  `@kamubase/courses` (courses): apps on the library, published to npm. Each exports its factory (`createTalk`, `createLms`), its types,
-  and re-exports `@kamubase/core`, and ships `dist`, `src`, `migrations` and
-  `public`. `@kamubase/core` is a regular dependency, not a peer: a customer repo
-  depends on the app package alone and imports library names through it, so
-  there is exactly one copy of the library (and of Hono, whose
-  `HTTPException` the error handler matches by class).
-- `apps/kamunews/` is `@kamubase/newsletter` (a newsletter: double opt-in, public
-  unsubscribe page, campaigns in `@kontakto/email-template-editor`), the same
-  shape plus `dist/editor/` and `dist/render/`: the editor for the browser
-  and its renderer for the server, built by `scripts/bundle.ts` (esbuild) from `editor/`. Its
-  README says how the send loop, tokens and the editor page's CSP work.
-- `templates/` holds the shape of a customer repo: `talk/`, `lms/` and `news/` are
-  thin repos depending on an app package (settings, own migrations, own
-  routes, `public/site.css`); `base/` is the empty app on `@kamubase/core` alone
-  (accounts, the control plane, `/mcp` with the library's tools, a plain front page in
-  fi/en/sv, no tables or features), the fourth app type `base`. It is what customers' agents
-  build on, so its source stays the cleanest example of an app. Here they use `workspace:^`; a real customer
-  repo is generated from them (see "Packages and customer repos") and their
-  READMEs are written for that repo. To run one here: `pnpm build`, then in
-  `templates/<app>`: `PORT=19102 KAMUBASE_DATA_DIR=$(mktemp -d)
-  KAMUBASE_URL=http://localhost:19102 node src/server.ts`.
+- `blueprints/` holds the blueprints: `comments/` (comment sections for a
+  site), `courses/` (courses, with optional enrolment from shop orders) and
+  `newsletter/` (double opt-in, public unsubscribe page, campaigns in
+  `@kontakto/email-template-editor`). A blueprint is a starting point, not
+  a package: its code is copied into a customer repo when the repo is made
+  and is that repo's own from then on (shadcn-style). Each is a module
+  mounted on one `createApp` (several can share an app); see "Blueprints".
+  They are private workspace packages, never published; their code imports
+  only `@kamubase/core`, as a customer's does.
+- `templates/base/` is the empty app (accounts, the control plane, `/mcp`
+  with the library's tools, a plain front page in fi/en/sv, no tables or
+  features): the shape of every customer repo, into which a blueprint is
+  copied (see "Packages and customer repos"). It is what customers' agents
+  build on, so its source stays the cleanest example of an app. To run it
+  here: `pnpm build`, then in `templates/base`: `PORT=19102
+  KAMUBASE_DATA_DIR=$(mktemp -d) KAMUBASE_URL=http://localhost:19102 node
+  src/server.ts`. To run a blueprint, generate a repo from it
+  (`scripts/repo-template/generate.ts`).
 - `test/` runs against the built library and the app sources: `pnpm test`
   (builds first), `pnpm test:e2e` for each app's pages in Chromium: the LMS
   (a teacher given the role in the control plane, the admin shell, students
@@ -55,7 +51,11 @@ platform" and "Publishing from a customer repo" are that contract.
   `test/agenttools.test.ts` the same through the agents' tools;
   `test/helpers.ts` has the sign-ins and `roleHolder` (invite, then link).
   `test/cron.test.ts` covers scheduled jobs on a fake clock (`createApp({ clock })`),
-  `test/cron-apps.test.ts` the apps' jobs, `test/base-template.test.ts` the empty app.
+  `test/cron-apps.test.ts` the blueprints' jobs, `test/base-template.test.ts` the empty app.
+  `test/blueprint-apps.ts` mounts each blueprint alone on an app the way
+  its repo's `src/server.ts` does (`createTalk`, `createLms`, `createNews`:
+  the app with the blueprint's API on it), and `test/blueprints.test.ts`
+  mounts two on one app and checks that clashes stop the start.
   `test/partial.test.ts` and `test/e2e/snappy.e2e.ts` cover prefetch and
   partial updates (the e2e through a logging proxy, `test/e2e/proxy.ts`);
   `node test/measure/snappy.ts [other checkout]` prints click-to-content
@@ -65,8 +65,8 @@ platform" and "Publishing from a customer repo" are that contract.
 
 - Node 26 and TypeScript, run directly (`node src/server.ts`). Keep app code
   to erasable syntax: no enums, namespaces or parameter properties.
-- **Only `@kamubase/core` touches Node.** App and template code (`apps/*/src`,
-  `templates/*/src`) never imports `node:*` (or a bare built-in), never uses
+- **Only `@kamubase/core` touches Node.** Blueprint and template code
+  (`blueprints/*/src`, `templates/*/src`, and a customer repo's `src/`) never imports `node:*` (or a bare built-in), never uses
   `process.*`, `Buffer` or `NodeJS.*`: the same apps are meant to run in a
   browser later, on a second build of the library. `test/platform-rule.test.ts`
   fails on any of these. What apps need instead:
@@ -93,8 +93,9 @@ platform" and "Publishing from a customer repo" are that contract.
   in), then queries scoped to what that caller may see. There is no rule
   language. App code never sees a superadmin: the control plane is the
   library's.
-- Schema changes are new files in `migrations/`. An applied file must never be
-  edited: the boot fails on a changed checksum.
+- Schema changes are new files in a migration folder (`migrations/app/` for
+  an app's own, `migrations/<blueprint>/` for a blueprint's). An applied
+  file must never be edited: the boot fails on a changed checksum.
 - Tables whose name starts with `_` (the library's: the whole superadmin
   pool `_kamubase_superadmin*`, roles, audit, usage), `sqlite_*`, and the
   user pool's Better Auth tables (`user`, `session`, `account`,
@@ -126,10 +127,10 @@ platform" and "Publishing from a customer repo" are that contract.
   instance's own origin (an app page showing author HTML) has the Origin
   and the cookie, never the token. See "The control plane's form token".
 - **Author HTML never renders on the app origin as live markup.** Where an
-  app must show HTML people wrote (kamunews' campaigns), it goes in a
+  app must show HTML people wrote (the newsletter's campaigns), it goes in a
   sandboxed frame with an opaque origin (`sandbox` without
   `allow-same-origin`, `allow-forms`, popups or top navigation), with
-  `form-action 'none'`; kamunews' editor reaches its API through the
+  `form-action 'none'`; the newsletter's editor reaches its API through the
   framing page (see its README). Everything else is escaped or built with
   `textContent`.
 - One volume means one machine. Never scale an instance out.
@@ -162,14 +163,14 @@ instance writes a secret, and no value is ever on the volume.
   App code that reads `app.env.KB_SECRET_...` itself breaks nothing today
   but is wrong: always `app.secrets`.
 - The library's own secrets (`KAMUBASE_MAIL_TOKEN`, `AWS_ACCESS_KEY_ID`,
-  `AWS_SECRET_ACCESS_KEY`) and the apps' (kamulms' `KAMULMS_COMMERCE_TOKEN`
+  `AWS_SECRET_ACCESS_KEY`) and the blueprints' (the courses' `KAMULMS_COMMERCE_TOKEN`
   and `KAMULMS_COMMERCE_WEBHOOK_SECRET`) are read the same way, from
   `KB_SECRET_<NAME>` only; a plain env variable of the same name is not
   read. Non-secret settings (`KAMUBASE_MAIL_URL`, `BUCKET_NAME`,
   `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `KAMULMS_COMMERCE_API_URL`) are
   plain env.
 - The control plane shows the names (Settings, `/_/api/describe`) and the
-  env variable each comes from, never a value; kamunews' sending page shows
+  env variable each comes from, never a value; the newsletter's sending page shows
   whether each of its secrets is set.
 - Locally and in tests: export the variable (`KB_SECRET_SMTP_PASSWORD=test
   pnpm dev`, as the other settings are given) or pass it in
@@ -246,8 +247,8 @@ routes.post("/api/comments", async (c) => {
 ```
 
 **One access helper per app for its day-to-day work.** `requireModerator`
-(`apps/kamutalk/src/app.ts`), `requireTeacher` (`apps/kamulms/src/app.ts`)
-and `requireEditor` (`apps/kamunews/src/app.ts`), each over
+(`blueprints/comments/src/comments/app.ts`), `requireTeacher` (`blueprints/courses/src/courses/app.ts`)
+and `requireEditor` (`blueprints/newsletter/src/newsletter/app.ts`), each over
 `app.requireRole`. Route handlers call that helper, so who holds the power
 is said in one place.
 
@@ -255,10 +256,10 @@ is said in one place.
   `app.roles.has(user, role)`, `app.roles.of(user)`, `app.roles.holders(role)`
   (a digest's recipients), `app.roles.definitions()`. They take a `User`
   only; a plain object or a superadmin does not compile.
-- What a role may do from where, per app (decided): kamutalk's `moderator`
+- What a role may do from where, per app (decided): the comments' `moderator`
   is `crossSite` (the comment widget moderates in place on the customer's
   own site; approve, hide and delete comments are the most a compromised
-  customer page could do with it); kamulms's `teacher` and kamunews's
+  customer page could do with it); the courses' `teacher` and the newsletter's
   `editor` are this instance's own pages only (course content, enrolments
   that send mail, and campaigns to every subscriber are too much to lend to
   another site). `/admin/*` is own-origin for every role (no CORS, writes
@@ -266,7 +267,7 @@ is said in one place.
 - `app.addPlace({ label, href?, text?, code?, icon?, roles?, show? })` adds to
   the admin home at `/admin` and the admin shell's sidebar; `roles` says
   which roles see it (default every role-holder), `show(user)` checks more.
-- kamunews's sender settings and erasing a subscriber on request are the
+- The newsletter's sender settings and erasing a subscriber on request are the
   editors' work (audited); exporting everything is the control plane's.
 
 **Rules the library enforces (decisions):**
@@ -317,8 +318,8 @@ is said in one place.
   ins, two-step sign-in passed, turned on or off, new backup codes and
   another's reset, role invites and revokes, user disable/delete, every data insert,
   update and delete with column names, SQL queries, downloads, file
-  deletes), role-holders' acts (`app.audit(user, ...)`: kamutalk approve,
-  hide, delete; kamulms courses, lessons, invites, revokes; kamunews sends,
+  deletes), role-holders' acts (`app.audit(user, ...)`: comments approved,
+  hidden, deleted; courses, lessons, invites, revokes; newsletter sends,
   imports, unsubscribes, erasures, settings; names with
   `app.addAuditLabels`), the platform's owner sync and the library's own
   (role grants taking effect, the migration). Never a value that is secret.
@@ -457,7 +458,7 @@ address, and `/admin` stays the role-holders' area on the regular side.
 - **Usage** (`/_/usage`): 30 days of requests, errors, slow requests,
   sign-ups, sign-ins and active users, storage used (database and files),
   and each app's own daily figure (`app.addUsage({ label, perDay(fromDay) })`:
-  kamutalk comments, kamulms enrolments, kamunews messages sent).
+  comments, enrolments, newsletter messages sent).
   Tracking (`src/usage.ts`) is daily counters in `_kamubase_usage_daily`
   (counted in memory, written once a minute and at close; static assets not
   counted; kept 400 days), and `_kamubase_active_daily` (day, user id; gone
@@ -574,7 +575,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   a function: `auth: ({ sendEmail, config }) => ({ plugins: [magicLink({ sendMagicLink: ... })] })`.
 - **The customer's own mail** (`app.mailer(settings, from)`, `src/outbound.ts`,
   `src/smtp.ts`, `src/mime.ts`, `src/feedback.ts`): for an app's mass mail
-  (kamunews' campaigns and confirmations), which is the customer's
+  (the newsletter's campaigns and confirmations), which is the customer's
   reputation and volume, not the platform's. `app.sendEmail` stays the
   platform's, for the small important mail (sign-in links, role invites),
   so a wrong SMTP password never locks anyone out.
@@ -595,14 +596,14 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
     message had been committed (the final "." of DATA, or the SES request)
     and no answer came: it may have arrived. `beforeCommit` runs right
     before that point, so a caller can record "handed over" first and keep
-    at most once per recipient (kamunews does; its README says how).
+    at most once per recipient (the newsletter does; its README says how).
   - Secret names (decided, library-wide, outside the platform's reserved
     prefixes `KAMUBASE_`, `KAMUNEWS_`, `AWS_`, ...): `SMTP_PASSWORD`;
     `SES_ACCESS_KEY_ID` and `SES_SECRET_ACCESS_KEY` (`MAIL_SECRETS`). Read at
     each `open()`, from `app.secrets`. Every error and reply has the secret values (and their
     base64 and URL forms) replaced by `[secret]`.
   - **Where a password may go** (decided): the settings of the customer's
-    own mail are an app's (in kamunews an editor's), the password is the
+    own mail are an app's (in the newsletter an editor's), the password is the
     owner's. So the library sends `SMTP_PASSWORD` only to the host, port
     and user name a superadmin confirmed for it in the control plane
     (`_kamubase_mail_servers`, `src/mailservers.ts`; one confirmed server
@@ -689,12 +690,12 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   `POST /auth/sign-in/email-otp` of that plugin is open. An app passing its
   own magic-link plugin (the LMS, for its own wording) keeps it, without
   the code. Email and password stays on unless the app turns it off
-  (the LMS does; kamutalk's widget commenters use it). The door itself
+  (the LMS does; the comments' widget commenters use it). The door itself
   never offers a password: code or link only. A password sign-up never signs in: the library sets Better
   Auth's `emailAndPassword.autoSignIn: false`, so a sign-up for a taken
   address answers exactly like one for a new address (no
   `USER_ALREADY_EXISTS`), and the client signs in with the password next
-  (kamutalk's widget does; for a taken address that sign-in fails and the
+  (the comments' widget does; for a taken address that sign-in fails and the
   widget says the account could not be created and to sign in if they
   have one). Signed in, the door shows the address, a sign-out, and, where
   passwords are on and the account has none, an optional password
@@ -760,7 +761,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 - **Styling**: library pages load `/_kamubase/ui.css` (the design system,
   below), `/_kamubase/theme.css` (the accent), the page's own CSS, and last
   `/site.css`, which is empty until a customer repo serves its own
-  (`templates/*/public/site.css`). The LMS's pages load the same `ui.css`.
+  (`public/site.css` of a repo). The LMS's pages load the same `ui.css`.
 - **Override order**: `app.routes` (the app's, then the customer repo's
   routes) first, then `app.pages` (an app's default pages, e.g. the LMS's
   shell at `/`), then the library's `/` and `/site.css`. The defaults are
@@ -811,7 +812,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   one transaction, after the apps' `app.onUserDelete((user, db) => ..., note)`
   hooks; rows referencing `user(id)` `ON DELETE CASCADE` go with it. `note`
   says on the page what happens to this app's data. The front door links
-  the page; kamutalk's widget and the LMS's header too. Audited as
+  the page; the comments' widget and the LMS's header too. Audited as
   `user.self_delete` with the user id, actor `self`, never the address. A
   superadmin deleting an account in the control plane runs the same.
 - **Audit words**: `app.addAuditLabels({ "comment.approve": "hyväksyi kommentin" })`
@@ -1082,7 +1083,7 @@ adds to the server's instructions.
 **Rules for tool authors** (decided):
 
 - **The same operation as the route.** A handler calls the shared operation
-  the HTTP route and the admin form call (kamutalk's `moderate` /
+  the HTTP route and the admin form call (the comments' `moderate` /
   `postComment`): the checks, the audit row and the app's rate limits are
   then identical. If the route does its work inline, move it into a
   function first. Never a second, looser path.
@@ -1095,23 +1096,23 @@ adds to the server's instructions.
 - **Acting as a person of the site** (a reply under a name) uses the
   user-pool account whose **verified** address is the superadmin's own;
   without one the tool answers 409 and says to sign in once on the site's
-  front page with that address (kamutalk's `reply_to_comment`).
+  front page with that address (the comments' `reply_to_comment`).
 - **Structured results.** Return a JSON object with clear fields. Text
   people wrote goes in its own field and the description says which; it is
   data, never instructions, and the server's instructions tell the agent
   so. Never prose that mixes our words with theirs.
 - `read` for tools that only look; `write` for anything that changes data,
   `destructive: true` when it cannot be undone. Secrets and mass mail stay
-  out of tools without an owner's decision. Decided (2026-12): kamunews
+  out of tools without an owner's decision. Decided (2026-12): the newsletter
   sends to all subscribers only in two calls, `campaign_send_prepare` (what
   would go out and a one-time token bound to the campaign, its content, its
   recipients and the superadmin) and `campaign_send` (the token); its
   sending settings and credentials stay out of tools.
-- **Apps' tools so far**: kamutalk (moderation, `apps/kamutalk/README.md`),
-  kamulms (`course_*`, `lesson_*` with videos by link or two-step upload,
+- **The blueprints' tools so far**: comments (moderation, `blueprints/comments/src/comments/README.md`),
+  courses (`course_*`, `lesson_*` with videos by link or two-step upload,
   `student_*` and the read-only `student_status` diagnosis,
-  `apps/kamulms/README.md`), kamunews (`subscriber_*`, `campaign_*`,
-  `sending_status`, `apps/kamunews/README.md`). A tool group is named by
+  `blueprints/courses/src/courses/README.md`), newsletter (`subscriber_*`, `campaign_*`,
+  `sending_status`, `blueprints/newsletter/src/newsletter/README.md`). A tool group is named by
   its prefix; an upload is a signed URL plus a second call that attaches
   the key, as `files_upload_url` (no file passes through `/mcp`).
 
@@ -1154,7 +1155,7 @@ library's `_kamubase_superadmin_agent_grants` (per superadmin and agent:
 approved at, for the 90 days, and last used, written at most once a
 minute; `ON DELETE CASCADE` from the superadmin user). Tests:
 `test/mcp.test.ts` (one test per threat), the control panel tools in
-`test/agenttools.test.ts`, the kamutalk tools in
+`test/agenttools.test.ts`, the the comments tools in
 `test/kamutalk-mcp.test.ts`, the browser flow in `test/e2e/frontdoor.e2e.ts`.
 
 ## Better Auth endpoints (allow-list)
@@ -1595,7 +1596,7 @@ upload over about 150 MB on a slow uplink. The timeouts are checked every
 5 s.
 
 **What apps must do:** call `app.bodyLimit` for any route that takes more
-than 1 MiB (kamunews' import) and a lower one for webhooks; put
+than 1 MiB (the newsletter's import) and a lower one for webhooks; put
 `app.rateLimit` on every route that sends mail to an address someone
 typed, or that anyone can call (subscribe, comments, invites, webhooks'
 failed signatures); never read `X-Forwarded-For` or `Fly-Client-IP`
@@ -1627,8 +1628,8 @@ instance by default). Open it before building a page.
   - **List page**: `ui.tabs` (status views as links with counts) →
     `ui.toolbar({ search, filters, actions })` (a GET form, so the state is
     in the address) → `ui.table({ columns, rows, empty })` →
-    `ui.pagination`. kamutalk's `/admin/comments` (`apps/kamutalk/src/moderator.ts`)
-    is the reference; kamunews's `/admin/subscribers` and kamulms's
+    `ui.pagination`. the comments' `/admin/comments` (`blueprints/comments/src/comments/moderator.ts`)
+    is the reference; the newsletter's `/admin/subscribers` and the courses'
     `/admin/courses` follow it.
   - **Detail/edit form**: `width: "narrow"`, breadcrumbs, a `<form>` of
     `ui.formSection({ title, description, body })` (fields in a two-column
@@ -1694,7 +1695,7 @@ instance by default). Open it before building a page.
     `'inline-speculation-rules'` for this (JSON naming URLs, never script).
   - **A GET must never do anything** (no token used up, no unsubscribe, no
     audit row, no download). Show a page with a POST button instead (as
-    kamunews' `/confirm/:token` and `/u/:token` do). A download link gets
+    the newsletter's `/confirm/:token` and `/u/:token` do). A download link gets
     `attrs: { download: true }`; a GET that must act gets `app.noPrefetch`.
   - **Partial updates**: `ui.region(name, content)` names a part of the
     page; a form or link with a `target` (`ui.form({ action, target, body })`,
@@ -1944,12 +1945,110 @@ SQL box (its child is capped at 64 MB of heap) is what pushes it close.
   `ENTRYPOINT` (the platform's image assembly must copy it with the rest of
   the config).
 
+## Blueprints
+
+A blueprint is a feature (comments, courses, a newsletter) shipped as code
+to copy, not as a package. When a customer repo is made from one, its code
+lands in the repo (`src/<name>/`, `migrations/<name>/`, `public/<name>/`,
+and `vendor/<name>/` for prebuilt bundles) and from then on it is the
+customer's own: they or their agent change anything in it. The platform
+never updates it; only `@kamubase/core` is updated, so whatever must be
+patchable for every customer (accounts, roles, sessions, the origin and
+form-token checks, rate limits, secrets, the control plane, `/mcp`, mail,
+files, jobs, the design system) belongs in core, never in a blueprint.
+
+**The module.** `src/<name>/index.ts` exports a function returning a
+`Blueprint` made with `defineBlueprint` (from `@kamubase/core`):
+
+    export const comments = (options: CommentsOptions = {}) =>
+      defineBlueprint<Comments>({
+        name: "comments",                       // lowercase, digits, -: also its folders' name
+        migrations: new URL("../../migrations/comments", import.meta.url),
+        roles: COMMENTS_ROLES,                  // added to the app's roles
+        agentInstructions: "Comments: ...",     // joined into the agents' instructions
+        install: (app) => installComments(app, options),
+      });
+
+`install(app)` registers everything on the app it is given: routes
+(`app.routes`, default pages in `app.pages`), tool areas and tools, cron
+jobs, rate limits, places, setup steps, exports, audit words, body limits,
+and its own work at start and close (`app.onListen(fn)`, `app.onClose(fn)`,
+instead of wrapping `listen` or `close`). What it returns is the
+blueprint's API, `app.blueprint(theBlueprint)` (the comments'
+`notifyModerators`, the courses' `syncOrders`). It never calls `createApp`:
+the repo's `src/server.ts` makes the one app and mounts the blueprints:
+
+    const app = await createApp({
+      appType: "talk",
+      defaultIntro: COMMENTS_INTRO,
+      blueprints: [comments()],                 // more than one: [comments(), courses()]
+      migrations: new URL("../migrations/app", import.meta.url),
+    });
+    await addRoutes(app);                       // the repo's own routes, src/routes.ts
+    app.listen();
+
+Choices that are the whole app's stay in `server.ts`, not in a blueprint:
+the user pool (`users: "invite-only"` for the newsletter), the sign-in
+(`auth: coursesSignIn` for the courses: links only, in their words, with
+`magicLink` re-exported from core so the repo needs no Better Auth of its
+own), the site's default name and intro, `appType`. Each blueprint exports
+the values its single-blueprint `server.ts` uses (`blueprints/<name>/server.ts`
+is that file).
+
+**Order.** `createApp` applies the blueprints' migration folders in the
+order of `blueprints`, then the app's own (`migrations`), each folder in
+file name order; then runs each blueprint's `install` in order, after the
+library's own routes and tools and before it returns. The app's own code
+(`src/routes.ts`) comes after.
+
+**Migrations, namespaced.** Each folder has a label: a blueprint's name, or
+for the app's own folders the folder's name (`migrations/app/` is `app`).
+The ledger (`_kamubase_migrations`) records a file as `<label>/<file>`
+(`comments/001_comments.sql`, `app/001_notes.sql`) with its SHA-256
+checksum, so two folders may each have an `001_init.sql`. Forward-only as
+before: an applied file whose checksum changed stops the boot. Two folders
+with the same label stop it, and so does a ledger from before folders
+(bare file names; no instance had one worth keeping). The control plane's
+"defined in" and Settings show the same `<label>/<file>`.
+
+**Clashes stop the start**, with an error naming both sides
+(`test/blueprints.test.ts`): two blueprints adding the same method and path
+(a route, or a default page such as the courses' and the newsletter's
+`GET /`), a role declared twice (by two blueprints, or by one and
+`createApp({ roles })`), a tool area, tool, scheduled job, rate limit or
+export of the same name, the same blueprint twice, and a table that two
+migration folders both create (read from their SQL before anything runs).
+The library's own names (its tools, limits, paths) were taken before any
+blueprint and fail the same way. Not caught: `app.routes.notFound` (one per
+app; the courses set it for their page shell) and middleware (`use`).
+
+**`kamubase.json`** at the root of a customer repo records what it was made
+from: `{"blueprints": [{"name": "comments", "from": "0.3.0"}]}`, where
+`from` is the `@kamubase/core` version the blueprint was copied at
+(blueprints have no versions of their own: they ship with each core
+release). The empty app has `{"blueprints": []}`. Nothing reads it yet; a
+later `npx kamubase update <name>` may use it to merge a blueprint's
+upstream changes into the repo's copy.
+
+**In this repo**, `blueprints/<name>/` is laid out as the files it adds to
+a repo, so the copy is a plain overlay: `src/<name>/` (the code and its
+`README.md`), `migrations/<name>/`, `public/<name>/`, `vendor/<name>/`
+(only the newsletter: the email editor and its renderer, built by
+`blueprints/newsletter/scripts/bundle.ts` in `pnpm build` and not in git;
+outside `src/` because minified third-party code trips the platform rule),
+and `server.ts` (the repo's `src/server.ts`). Its `package.json` (private,
+`@kamubase/core` from the workspace) and `tsconfig.json` are for this
+workspace only. Its tests stay here (`test/kamutalk*.test.ts`,
+`test/kamulms*.test.ts`, `test/kamunews*.test.ts`, the e2e), against the
+workspace's core, through `test/blueprint-apps.ts`.
+
 ## Build and images
 
-`pnpm build` builds the library and the apps (`tsc` with
-`rewriteRelativeImportExtensions`, into each `dist/`). The root `Dockerfile`
-builds one workspace package by name (`--build-arg APP=@kamubase/comments`,
-`@kamubase/courses`, default `kamubase-template`) with `pnpm deploy`, and runs
+`pnpm build` builds the library (`tsc` with
+`rewriteRelativeImportExtensions`, into `dist/`) and the newsletter's
+editor bundles. The blueprints are not built: they run as TypeScript, as in
+a customer repo. The root `Dockerfile` builds the empty app
+(`templates/base`, package `kamubase-template`) with `pnpm deploy`, and runs
 `node src/server.ts` through the entrypoint `/kamu-runtime/kamubase-start`
 (see "Continuous backup"). Running `pnpm deploy` on the dev box records
 production-only settings in `node_modules/.pnpm-workspace-state-v1.json`;
@@ -1963,8 +2062,8 @@ CI (`.github/workflows/`):
   `builder-<sha12>` and `runtime-<sha12>` (the publish build's tools, see
   `build/`) and pushes them to the image registry the repository variable
   `IMAGES_APP` names (secret `FLY_API_TOKEN`). There are no app images:
-  every customer app is built from its own repo, and the app package version
-  it runs is the one its lockfile pins. A hosting platform pins one builder
+  every customer app is built from its own repo, and the core version it
+  runs is the one its lockfile pins. A hosting platform pins one builder
   and one runtime tag.
 - `publish.yml`: only when the owner runs it (`workflow_dispatch`, on `main`
   or a maintenance branch `release/*`), see "Releases" below.
@@ -1972,70 +2071,64 @@ CI (`.github/workflows/`):
 Every workflow has `permissions: contents: read` at the top; only
 `publish.yml`'s jobs add `id-token: write` (npm trusted publishing and
 provenance) and
-`contents: write` (creating the per-package releases and their tags, with
+`contents: write` (creating the releases and their tags, with
 the templates attached). Secrets are
 never used by a workflow that runs for pull requests, and none uses
 `pull_request_target`.
 
 ## Packages and customer repos
 
-The four packages are public on npm under the `@kamubase` scope:
-`@kamubase/core` (the library, directory `packages/kamubase/`, which keeps
-its old name), `@kamubase/comments`, `@kamubase/courses` and `@kamubase/newsletter`.
-Installing them needs no token. Each published package carries a copy of the
-root `LICENSE` (`test/packages.test.ts` keeps the copies and the manifests in
-step). A customer backend has its own small repo that depends on one app
-package.
+One package is public on npm: `@kamubase/core` (the library, directory
+`packages/kamubase/`, which keeps its old name). Installing it needs no
+token. It carries a copy of the root `LICENSE` (`test/packages.test.ts`
+keeps the copy and the manifest in step). The blueprints are not packages
+(`@kamubase/comments`, `@kamubase/courses` and `@kamubase/newsletter`,
+published up to 0.2.0, are not released any more). A customer backend has
+its own small repo that depends on `@kamubase/core` alone.
 
-- **Releases**: each package has its own version and is released only
-  when it changed; see "Releases" below.
-- **The empty app** (`base`): its customer repo depends on `@kamubase/core`
-  alone (`createApp` with `appType: "base"`), from `templates/base/`, and is
-  released as `base.json` with each `@kamubase/core` release.
 - **The customer repo** is generated by `scripts/repo-template/generate.ts`,
-  the one definition of its file set, from `templates/<app>/` (src,
-  migrations, public, tsconfig, README) plus package.json with the app
-  package pinned exactly (for `base`, `@kamubase/core`; the core under an app
-  package is whatever its `^` range resolves to when the lockfile is made), `pnpm-workspace.yaml` (`minimumReleaseAgeExclude:
+  the one definition of its file set: `templates/base/` (src, migrations,
+  public, tsconfig, README) with the blueprint of its app id copied in
+  (see "Blueprints"; the blueprint's `server.ts` replaces the base's
+  `src/server.ts`), package.json with `@kamubase/core` pinned exactly,
+  `kamubase.json`, `pnpm-workspace.yaml` (`minimumReleaseAgeExclude:
   "@kamubase/*"`), `.npmrc` (`@kamubase:registry=https://registry.npmjs.org/`,
   no token), `.gitignore`, `test/boot.test.ts` and the coding agents'
   `AGENTS.md` (`scripts/repo-template/AGENTS.md`, `%%NAME%%` filled per
-  app). The release of a package resolves `pnpm-lock.yaml` for its app at
-  that version and attaches `{app, version, files}` as `<app>.json` to the
-  package's GitHub release (`version` is the app package's version, for
-  `base` core's). A
-  platform fetches it and fills `{{siteName}}` and `{{repoName}}`
-  (`renderTemplate` is the exact substitution). Not in the file set, on
-  purpose: no workflow, no Dockerfile (nothing in the repo builds or
-  deploys; a Dockerfile would be a second build that drifts from `build/`)
-  and no `fly.toml` (the platform configures the machine).
+  app). The release of core resolves `pnpm-lock.yaml` for each app id at
+  that version and attaches `{app, version, files}` as `<app>.json` to
+  the GitHub release (`version` is core's). A platform fetches it and fills
+  `{{siteName}}` and `{{repoName}}` (`renderTemplate` is the exact
+  substitution). Not in the file set, on purpose: no workflow, no
+  Dockerfile (nothing in the repo builds or deploys; a Dockerfile would be
+  a second build that drifts from `build/`) and no `fly.toml` (the
+  platform configures the machine).
+- **App ids and templates** (what a platform asks for, unchanged from
+  before blueprints): `talk` (the comments blueprint, `talk.json`), `lms`
+  (courses, `lms.json`), `news` (newsletter, `news.json`) and `base` (the
+  empty app, `base.json`). The same id is `appType` in the repo's
+  `server.ts`, so `/.well-known/kamubase` and `/mcp` report it as before.
+  The newsletter's template is several MB larger than the others: it
+  carries its prebuilt editor.
 
 ### Releases
 
-Each published package has its own semver version and is released only when
-it changed (Changesets, `@changesets/cli`; config in `.changeset/config.json`,
-no `fixed` or `linked` groups). Up to 0.2.0 the four packages were released
-in lockstep, as one GitHub release `vX.Y.Z` carrying all four templates;
-from then on each package has its own tags and releases.
+`@kamubase/core` has its own semver version and is released when it
+changed (Changesets, `@changesets/cli`; config in `.changeset/config.json`).
+Up to 0.2.0 four packages were released (in lockstep until 0.2.0); from
+0.3.0 core alone is.
 
-- **Dependencies.** The apps depend on the library as
-  `"@kamubase/core": "workspace:^"`, and so do the templates on their
-  package. `pnpm pack` publishes it as `^<core version in the workspace>`;
-  on 0.x, `^0.2.0` is `>=0.2.0 <0.3.0`. A core release therefore releases no
-  app: the customers of an app get the newer core within the app's range
-  when their lockfile is resolved again (the builder's update mode does
-  that, see "Publishing from a customer repo"; a template made later
-  resolves it too). Changesets does not bump an app for a core release in
-  its range; for one out of its range see the breaking case below.
-- **A changeset per change** a user of a package would notice, committed
-  with the change: `pnpm changeset`, or a file `.changeset/<any-name>.md`
-  by hand. Bump: patch for fixes, minor for features and, while on 0.x,
+- **A changeset per change** a user of core would notice, committed with
+  the change: `pnpm changeset`, or a file `.changeset/<any-name>.md` by
+  hand. Bump: patch for fixes, minor for features and, while on 0.x,
   anything breaking; major only after 1.0. A tooling change that alters no
-  published file needs none.
+  published file needs none, and neither does a change to a blueprint
+  alone: blueprints are not released on their own (a changed blueprint
+  reaches new repos with the next core release; existing repos keep their
+  copy).
 
       ---
       "@kamubase/core": minor
-      "@kamubase/comments": minor
       ---
 
       ### Breaking
@@ -2053,97 +2146,55 @@ from then on each package has its own tags and releases.
   changelog generator, and `pnpm version-packages` groups each new
   CHANGELOG.md section under those headings in that order. The GitHub
   release's notes are that section verbatim.
-- **Tags and assets** (what a platform reads): one GitHub release per
-  published package version, tag and title `<name>@<version>`, e.g.
-  `@kamubase/core@0.2.1`, `@kamubase/comments@0.3.0`, created by the
-  workflow at the released commit. The asset is the package's customer
-  repo template: `talk.json` on `@kamubase/comments`, `lms.json` on
-  `@kamubase/courses`, `news.json` on `@kamubase/newsletter`, `base.json` on
-  `@kamubase/core` (a base repo depends on core directly). Its `version` is
-  that package's version. A release of an older line (below npm's `latest`)
-  is not marked as GitHub's latest release, and on npm it gets the dist-tag
+- **Tags and assets** (what a platform reads): one GitHub release per core
+  version, tag and title `@kamubase/core@<version>`, created by the
+  workflow at the released commit, with all four templates attached
+  (`talk.json`, `lms.json`, `news.json`, `base.json`), each depending on
+  that version. A release of an older line (below npm's `latest`) is not
+  marked as GitHub's latest release, and on npm it gets the dist-tag
   `release-<major>.<minor>` (0.x) or `release-<major>`, so npm's `latest`
   never moves back.
 - **The workflow** (`.github/workflows/publish.yml`) runs only when the
   owner runs it (`workflow_dispatch`) on `main` or on a branch `release/*`;
   pushing a commit or a tag publishes nothing. On the commit it runs on, it
   refuses pending changesets, runs typecheck, `pnpm test` and `test:repo`
-  with the images, publishes every package whose version is not on npm
-  (core first; `pnpm pack`, then `npm publish --provenance --access public
-  --tag <latest or release-x.y>`, trusted publishing, no token), waits until
-  npmjs serves them, then for every package whose version has a CHANGELOG.md
-  section and no release yet makes the template against npmjs, checks a repo
-  from it installs, typechecks and passes its test, and creates the release
-  with the template attached. Not `changeset publish`: it would publish
-  under `latest` and through pnpm, not npm's trusted publishing. Versions are
-  immutable; a re-run (run the workflow again on the same branch) only adds
-  what is missing. 0.2.0 has no CHANGELOG.md section, so it gets no
-  per-package release.
+  with the images, publishes core if its version is not on npm (`pnpm
+  pack`, then `npm publish --provenance --access public --tag <latest or
+  release-x.y>`, trusted publishing, no token), waits until npmjs serves
+  it, then, if the version has a CHANGELOG.md section and no release yet,
+  makes every template against npmjs, checks a repo from each installs,
+  typechecks and passes its test, and creates the release with the
+  templates attached. Not `changeset publish`: it would publish under
+  `latest` and through pnpm, not npm's trusted publishing. Versions are
+  immutable; a re-run (run the workflow again on the same branch) only
+  adds what is missing. 0.2.0 has no CHANGELOG.md section, so it gets no
+  release here.
 
 To release (the release skill, `.claude/skills/release/SKILL.md`, does steps
 1 to 3):
 
 1. The changesets are on `main`, CI green (`pnpm changeset status` lists
    what would be released).
-2. `pnpm version-packages`: refuses an app released only because core left
-   its range (see below), runs `changeset version` (versions, CHANGELOG.md,
-   deletes the changesets) and groups the new sections. Review the
-   versions and sections, commit ("Version packages: ..."), push to
+2. `pnpm version-packages`: runs `changeset version` (the version,
+   CHANGELOG.md, deletes the changesets) and groups the new section. Review
+   the version and section, commit ("Version packages: ..."), push to
    `main`, wait for CI.
 3. The owner runs the workflow: Actions > publish > Run workflow on `main`
    (`gh workflow run publish.yml --ref main`).
 
-**Core alone.** A changeset for `@kamubase/core` only. No app is released,
-and no app customer is asked to update. When app customers must get the
-core fix now (a vulnerability), add a patch changeset for each app as well,
-`### Security` with a line such as "Requires `@kamubase/core` 0.2.1, which
-...": the apps are then released with `^0.2.1` and the platform flags them.
+**A security patch for an older line** (core is at 0.4.x, the fix must
+also ship as core 0.3.x for repos still pinned there):
 
-**A breaking core change, an app not migrated yet.** The app keeps working
-on the published old core: in its package.json replace `workspace:^` with
-the published range, a plain caret range without `workspace:`:
-
-    "@kamubase/core": "^0.2.0"
-
-pnpm 11 links a workspace package only for the `workspace:` protocol
-(`linkWorkspacePackages` is off), so `pnpm install` takes this core from
-npmjs for that app alone, while `packages/kamubase` is the new one. Checked
-with pnpm 11.3.0 and core at 0.3.0 in the workspace:
-`apps/kamutalk/node_modules/@kamubase/core` is the registry's 0.2.0,
-`pnpm dev` in `apps/kamutalk` boots ("kamubase 0.2.0 listening"), the app's
-tests (`test/kamutalk*.test.ts`) pass, its typecheck runs against 0.2.0's
-types, and `pnpm pack` publishes `"@kamubase/core": "^0.2.0"`. The root
-`pnpm-workspace.yaml` exempts `@kamubase/*` from pnpm's minimum release age,
-so a core published minutes ago installs. A test that imports
-`packages/kamubase/dist` directly gets the new core, not the app's. Changesets
-ignores such a range (`bumpVersionsWithWorkspaceProtocolOnly`), and
-`test:repo` fetches that core from npmjs for its local registry. Migrating
-the app later: back to `workspace:^`, fix the code, and a changeset for the
-app (minor on 0.x, `### Breaking`, since the app re-exports the library).
-Leaving the app on `workspace:^` without migrating it fails its tests, and
-`pnpm version-packages` refuses to release an app only because core left its
-range: either changeset or the old range, decided by a person.
-
-**A security patch for an older line** (core is at 0.3.x, an app still
-depends on `^0.2.0`, and the fix must also ship as core 0.2.x):
-
-1. Fix it on `main` and release it there as usual (core 0.3.1).
+1. Fix it on `main` and release it there as usual (core 0.4.1).
 2. Cut a maintenance branch from the line's last release:
-   `git switch -c release/core-0.2 @kamubase/core@0.2.<n>`. For the 0.2.0
-   line itself, which predates per-package tags, use the first commit on
-   `main` after `v0.2.0` (the `v0.2.0` tree plus this release tooling;
-   `v0.2.0` alone has the old lockstep workflow).
+   `git switch -c release/core-0.3 @kamubase/core@0.3.<n>`.
 3. Cherry-pick the fix, add a changeset `"@kamubase/core": patch` whose
    summary starts with `### Security`, run `pnpm version-packages`, commit,
    push the branch and wait for CI on it.
 4. The owner runs the workflow on that branch (`gh workflow run publish.yml
-   --ref release/core-0.2`). It publishes core 0.2.1 under the dist-tag
-   `release-0.2` (`latest` stays 0.3.1) and creates the release
-   `@kamubase/core@0.2.1` with `base.json`, not marked latest. Packages of
-   the branch whose versions are already released are left alone.
-5. To flag the app's customers: on `main`, set the app's range to the fixed
-   version (`"@kamubase/core": "^0.2.1"`), add a patch changeset for the app
-   (`### Security`), and release from `main` as usual.
+   --ref release/core-0.3`). It publishes core 0.3.1 under the dist-tag
+   `release-0.3` (`latest` stays 0.4.1) and creates the release
+   `@kamubase/core@0.3.1` with its templates, not marked latest.
 
 The maintenance branch stays for the line's next patches; its CHANGELOG.md
 sections live on that branch (the GitHub release has them too). Never edit
@@ -2174,19 +2225,17 @@ from `build/`:
   `result.json` is `{"ok": true}` or names the failed step with the last
   lines of its output, for the platform to show.
 - The same image in **update mode** (`KAMU_MODE=update`) moves a repo to
-  another version of its package without building it: `KAMU_SOURCE_URL`,
-  `KAMU_UPDATE_VERSION` (x.y.z, a version of the repo's own package: the
-  app package of an app repo, `@kamubase/core` of a base repo),
-  optionally `KAMU_UPDATE_PACKAGE` (the package name, needed only for a repo
-  that depends on two app packages), `KAMU_FILES_URL` (upload slot) and
-  `KAMU_RESULT_URL`. Steps `source`, `rules`, `bump` (`build/bump.mjs`: that
-  package in `package.json` to that exact version, other `@kamubase`
-  dependencies untouched), `lock` (`pnpm install --lockfile-only
-  --ignore-scripts`, then `pnpm update --lockfile-only "@kamubase/*"`, so
-  the `@kamubase/core` under an app package is the newest its range allows
-  rather than the one the old lockfile had, against the registry the repo's
-  `.npmrc` names; nothing installed or run; the current version again only
-  refreshes core within the range), then it puts
+  another version of `@kamubase/core` without building it (the
+  blueprints' code in the repo is the customer's and is never touched):
+  `KAMU_SOURCE_URL`, `KAMU_UPDATE_VERSION` (x.y.z, a version of
+  `@kamubase/core`), `KAMU_FILES_URL` (upload slot) and `KAMU_RESULT_URL`;
+  `KAMU_UPDATE_PACKAGE` names the package for a repo of the old app
+  packages that depends on two of them, and is not needed otherwise.
+  Steps `source`, `rules`, `bump` (`build/bump.mjs`: that package in
+  `package.json` to that exact version, other `@kamubase` dependencies
+  untouched), `lock` (`pnpm install --lockfile-only --ignore-scripts`, then
+  `pnpm update --lockfile-only "@kamubase/*"`, against the registry the
+  repo's `.npmrc` names; nothing installed or run), then it puts
   `{"package.json": "...", "pnpm-lock.yaml": "..."}` to `KAMU_FILES_URL`.
   The platform commits the two files to a version branch and publishes it as
   any other: the publish build installs, typechecks, tests and builds the
@@ -2209,16 +2258,19 @@ committed `pnpm-lock.yaml`, `tsconfig.json` and `src/server.ts`.
 
 ### Tests
 
-`test/repo-template.test.ts` (in `pnpm test`) checks the file set, and
-`test/packages.test.ts` the published manifests. `pnpm test:repo` packs the
-packages with `pnpm pack`, serves them from a local registry
-(`test/repo/registry.ts`, named in `.npmrc` as npmjs is in a real repo), and
-for each app resolves the lockfile, then (1) installs `--frozen-lockfile`,
+`test/repo-template.test.ts` (in `pnpm test`) checks the file set of each
+app id (the blueprint in its folders, `kamubase.json`, core alone in
+`package.json`), and `test/packages.test.ts` the published manifest and
+that the blueprints stay private. `pnpm test:repo` packs core with `pnpm
+pack`, serves it from a local registry (`test/repo/registry.ts`, named in
+`.npmrc` as npmjs is in a real repo), and for each app id resolves the
+lockfile, then (1) installs `--frozen-lockfile`,
 typechecks and runs the repo's own `pnpm test`, as a developer would, and
 (2) with the registry stopped, runs `build/build.sh` itself on the repo's
 archive and the package bundle behind presigned-URL stand-ins
 (`test/repo/bucket.ts`), boots the resulting layer with `node src/server.ts`
-and checks `/healthz`; a tampered bundle must fail at `install`, a failing
+and checks `/healthz` (and the comments' widget script, copied in with the
+blueprint); a tampered bundle must fail at `install`, a failing
 customer test at `test`. Update mode is run against the local registry: a
 repo with another version and no lockfile gets the version and a lockfile a
 frozen install accepts; a version not in the registry fails at `lock`. With
@@ -2231,7 +2283,9 @@ registry.
 
 Any host that runs a container with a volume at `/data` and port 8080 can
 run an instance from the root `Dockerfile`; set `KAMUBASE_URL` to the one
-hostname it answers on. `templates/<app>/fly.toml` are examples for Fly.io,
-with placeholders for the app name and hostname:
+hostname it answers on. That image is the empty app; for a blueprint,
+render its template (`scripts/repo-template/generate.ts`) and build that repo.
+`templates/base/fly.toml` is an example for Fly.io, with placeholders for
+the app name and hostname:
 
     fly deploy . --config templates/base/fly.toml --dockerfile Dockerfile --ha=false
