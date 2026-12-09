@@ -194,8 +194,8 @@ test("an editor: invited in the control plane, the invite-only sign-in, first st
   const sp = await cp.newPage();
   await sp.goto("/_/");
   await sp.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await sp.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await sp.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await sp.getByRole("button", { name: "Jatka" }).click();
+  await sp.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await sp.goto(lastLink(OWNER, "/_/auth/"));
   await sp.goto("/_/users");
   await sp.getByLabel("Sähköpostiosoite").fill("toimittaja@example.fi");
@@ -396,8 +396,8 @@ test("a form planted in a campaign does nothing when a superadmin who is also an
   const page = await context.newPage();
   await page.goto("/_/");
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.getByRole("button", { name: "Jatka" }).click();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await page.goto(lastLink(OWNER, "/_/auth/"));
   await page.goto("/_/users");
   await page.getByLabel("Sähköpostiosoite").fill(OWNER);

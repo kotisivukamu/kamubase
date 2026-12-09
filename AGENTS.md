@@ -200,7 +200,7 @@ code can turn a user account into someone who sees the whole instance:
 | --- | --- | --- |
 | Who | Those who look into and operate the instance: the platform-named owner and any superadmin they add | The audience (commenters, students) and the role-holders who do the app's daily work (moderators, teachers, editors) |
 | Levels / roles | one level | app roles (`createApp({ roles })`), granted by superadmins only |
-| Sign-in | `/_/` (Better Auth at `/_/auth`): emailed link, optional password afterwards, optional two-step sign-in (TOTP) on top; never a sign-up | `/` or `/sign-in` (Better Auth at `/auth`): link and/or password as the app allows; `users: "invite-only"` has no sign-up at all |
+| Sign-in | `/_/` (Better Auth at `/_/auth`): an emailed link and code, optional password afterwards, optional two-step sign-in (TOTP) on top; never a sign-up | `/` or `/sign-in` (Better Auth at `/auth`): link and/or password as the app allows; `users: "invite-only"` has no sign-up at all |
 | Where they work | the control plane at `/_/` | role-holders: the admin area at `/admin` (`app.renderAppPage`) and the app's own role routes |
 | Tables | `_kamubase_superadmins` (members), `_kamubase_superadmin_user`, `_session`, `_account`, `_verification`, `_two_factor`, `_second_factor` | `user`, `session`, `account`, `verification`; `_kamubase_roles`, `_kamubase_role_invites`, `_kamubase_user_state` |
 | Cookie (https) | `__Host-kamubase-superadmin.session_token`, SameSite=Lax | `__Host-kamubase.session_token` |
@@ -303,7 +303,14 @@ is said in one place.
   nor the last one. An empty list with nobody else keeps the current ones.
 - **Superadmin links** are valid 5 minutes, work once, are stored hashed,
   are sent only to members (the form answers the same for anyone, unawaited)
-  and at most 5 per address per 15 minutes; link requests and password
+  and at most 5 per address per 15 minutes. The door's mail carries a
+  six-digit **code** too (Better Auth's email-otp plugin, as on the users'
+  door: hashed, 5 minutes, 3 tries per code, once), made with the link, so
+  one request is one mail; a confirmation link (`/_/reauth`) goes alone.
+  A sign-in by the link or the code deletes every link and code still out
+  to that address. `POST /_/auth/sign-in/email-otp` answers every refusal
+  alike (400 `INVALID_OTP`: wrong, expired, used up, never sent, not a
+  member), so it tells nothing about membership; link requests and password
   sign-ins are limited per client and wrong passwords per address (see
   "Rate limits"). **Passwords** are optional (at least 10
   characters), set after a fresh link sign-in, changed with the current one
@@ -327,8 +334,8 @@ is said in one place.
 ### Two-step sign-in (superadmins)
 
 Optional per superadmin (recommended on the Settings page, which also shows
-who has it on): a TOTP code from an authenticator app on top of the link
-or the password. Better Auth's two-factor plugin (`twoFactor()` in
+who has it on): a TOTP code from an authenticator app on top of the link,
+the emailed code or the password. Better Auth's two-factor plugin (`twoFactor()` in
 `src/superadmin.ts`) keeps the secret and the backup codes and checks the
 codes; the library decides when a session counts.
 
@@ -340,8 +347,8 @@ codes; the library decides when a session counts.
   and its own lock after 10 wrong codes in a row for 15 minutes) and
   answers `{ twoFactorRedirect: true }`; `/two-factor/verify-totp` or
   `/verify-backup-code` then makes the session. A magic link
-  (`/magic-link/verify`) is not on its list: the link's session is made
-  at once, with two-factor on or not.
+  (`/magic-link/verify`) and the emailed code (`/sign-in/email-otp`) are
+  not on its list: their session is made at once, with two-factor on or not.
 - **So the library enforces it on the session**, whatever made it:
   `identify()` (behind every `/_/` route) counts the session of a
   superadmin with two-factor on only if `_kamubase_superadmin_second_factor`
@@ -415,6 +422,18 @@ At `/_/` rather than `/admin`: the library's reserved `_` namespace (like
 `/_kamubase`, `/_files`), where no app route can land, PocketBase's
 address, and `/admin` stays the role-holders' area on the regular side.
 
+- **The door** (`/_/` signed out, layout `panel`): the front door's card
+  and quality on a background of its own (a cooler, darker drafting grid,
+  `PANEL_ART` in `src/doorart.ts`; the lock mark, the site's name and
+  "Hallintapaneeli" above the card), so a superadmin sees at once which
+  door this is. Two Basecoat tabs: "Linkki tai koodi" (the address; the
+  mail has a link and a six-digit code; `public/front.js` then shows the
+  code step with the six boxes, paste-proof, kept over a reload and
+  back/forward in this tab under its own sessionStorage key) and
+  "Salasana" (for a superadmin who set one on the account page). Every
+  path (link, code, password) goes on to `/_/two-factor` for an account
+  with two-step sign-in, on the same background. Audited
+  `superadmin.sign_in` with `link`, `code` or `password`.
 - **Overview** (`/_/`): users, active today, requests and errors today (with
   30-day totals), database size, the app's first-run steps, the latest
   audit rows and server errors.
@@ -1229,6 +1248,7 @@ Superadmin pool, under `/_/auth`:
 | --- | --- | --- | --- |
 | `POST` | `/sign-in/magic-link` | open | the door's link (limits: control panel link request by client, control panel link by address; members only) |
 | `GET` | `/magic-link/verify` | open | the emailed link (a one-time token, 5 minutes) |
+| `POST` | `/sign-in/email-otp` | open | the code in the same email as the link (6 digits, 5 minutes, 3 tries per code, members only; every refusal answers alike; limits: control panel sign-in code request by client, control panel sign-in code by address) |
 | `POST` | `/sign-in/email` | open | password sign-in once a superadmin set one (limits: control panel password by client, control panel failed password by address) |
 | `POST` | `/sign-out` | open | sign-out (auth request; the control plane's CSRF token) |
 | `GET` | `/error` | open | Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only |
@@ -1239,6 +1259,11 @@ Superadmin pool, under `/_/auth`:
 | `GET` | `/.well-known/oauth-authorization-server` | open | agents: authorization server metadata, RFC 8414 |
 | `GET` | `/get-session` | 404 | the control plane reads the session on the server |
 | `POST` | `/get-session` | 404 | the control plane reads the session on the server |
+| `POST` | `/email-otp/send-verification-otp` | 404 | the code is made with the link (`POST /sign-in/magic-link`), in the same email |
+| `POST` | `/email-otp/check-verification-otp` | 404 | a code oracle that spends no try |
+| `POST` | `/email-otp/verify-email` | 404 | the link or the code proves the address at sign-in |
+| `POST` | `/email-otp/request-password-reset`, `/forget-password/email-otp`, `/email-otp/reset-password` | 404 | no reset mail |
+| `POST` | `/email-otp/request-email-change`, `/email-otp/change-email` | 404 | membership is by address |
 | `POST` | `/sign-up/email` | 404 | no sign-up: members are named by the platform or added by a superadmin |
 | `POST` | `/change-email` | 404 | membership is by address |
 | `POST` | `/change-password` | 404 | the account page calls it on the server (current password, mailed) |
@@ -1503,6 +1528,8 @@ The library's limits (`LIBRARY_LIMITS`, the one place in code):
 | `auth request` | client | 60 / min | fixed | memory | every other POST under `/auth/*` and `/_/auth/*` | 429 |
 | `control panel link` | recipient | 5 / 15 min | sliding | SQLite | `POST /_/auth/sign-in/magic-link`, `POST /_/reauth` | same answer as a sent link (429 on /_/reauth) |
 | `control panel link request` | client | 5 / min | fixed | memory | `POST /_/auth/sign-in/magic-link` | 429 |
+| `control panel sign-in code` | recipient | 10 / 15 min | sliding | SQLite | `POST /_/auth/sign-in/email-otp` (each try) | 429, alike for any address |
+| `control panel sign-in code request` | client | 10 / 5 min | fixed | memory | the same | 429 |
 | `control panel password` | client | 5 / min | fixed | memory | `POST /_/auth/sign-in/email` | 429 |
 | `control panel failed password` | account (address) | 5 / 15 min | sliding | SQLite | wrong control panel passwords | 429 |
 | `control panel mail` | account (superadmin) | 20 / hour | sliding | SQLite | role invites, adding a superadmin, the test mail, `/_/reauth` | 429 |
@@ -1669,6 +1696,8 @@ instance by default). Open it before building a page.
     confirmed danger button.
   - **Sign-in / single-purpose page**: `app.renderPage(c, { layout: "focus", main })`:
     the brand above one narrow card (the front door is this).
+    The front door itself is `layout: "door"` (the drawn background), the
+    control panel's door `layout: "panel"` (its own background).
   - **Public page** (a confirmation, an unsubscribe page):
     `app.renderPage(c, { main })`: the site's top bar (name, logo, accent)
     and one column; `ui.result({ tone, title, text, actions })` for the message.

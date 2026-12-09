@@ -772,6 +772,54 @@
     box-shadow: 0 1px 0 rgb(255 255 255 / 0.4) inset, 0 24px 60px -24px color-mix(in srgb, var(--primary) 35%, rgb(0 0 0 / 0.35));
   }
   .kb-door .kb-door-other { margin-top: 0; }
+  /* ---------- The control panel's door (layout: panel) ---------- */
+  /* The door's column on a ground of its own: cooler and darker than the
+     audience's door, a drafting grid instead of glows and orbits, no accent
+     gradient in the heading. */
+  body.kb-panel { --kb-panel-ground: color-mix(in oklab, #1e293b 10%, var(--background)); background: var(--kb-panel-ground); }
+  .dark body.kb-panel { --kb-panel-ground: color-mix(in oklab, #020617 55%, var(--background)); }
+  .kb-panel-ground { fill: var(--kb-panel-ground); }
+  .kb-panel-glow { fill: var(--background); opacity: 0.75; }
+  .dark .kb-panel-glow { fill: #94a3b8; opacity: 0.07; }
+  .kb-panel-line { fill: none; stroke: color-mix(in srgb, var(--foreground) 11%, transparent); stroke-width: 1; }
+  .kb-panel-line-fine { fill: none; stroke: color-mix(in srgb, var(--foreground) 5%, transparent); stroke-width: 1; }
+  .kb-panel-axis { fill: none; stroke: color-mix(in srgb, var(--foreground) 22%, transparent); stroke-width: 1; stroke-dasharray: 3 7; }
+  .kb-panel-tick { stroke: color-mix(in srgb, var(--foreground) 30%, transparent); stroke-width: 1.5; }
+  .kb-panel-corner { fill: none; stroke: color-mix(in srgb, var(--foreground) 38%, transparent); stroke-width: 1.5; stroke-linecap: square; }
+  .dark .kb-panel-line { stroke: color-mix(in srgb, var(--foreground) 9%, transparent); }
+  .dark .kb-panel-line-fine { stroke: color-mix(in srgb, var(--foreground) 4%, transparent); }
+  .dark .kb-panel-corner { stroke: color-mix(in srgb, var(--foreground) 30%, transparent); }
+  .kb-panel-hero { gap: 0; }
+  .kb-panel-mark {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.8rem;
+    background: var(--foreground);
+    color: var(--background);
+    box-shadow: 0 10px 24px -10px rgb(15 23 42 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+  .kb-panel-mark svg { width: 1.35rem; height: 1.35rem; }
+  .kb-panel-site { margin-top: calc(var(--spacing) * 4); font-size: var(--text-sm); font-weight: 500; color: var(--muted-foreground); overflow-wrap: anywhere; }
+  .kb-door.kb-panel .kb-hero h1 {
+    margin-top: calc(var(--spacing) * 1);
+    font-size: clamp(1.9rem, 6vw, 2.5rem);
+    background: none;
+    color: var(--foreground);
+  }
+  .kb-panel .kb-door-card.card {
+    background: color-mix(in srgb, var(--card) 92%, transparent);
+    box-shadow: 0 1px 0 rgb(255 255 255 / 0.35) inset, 0 24px 60px -28px rgb(15 23 42 / 0.45);
+  }
+  .dark .kb-panel .kb-door-card.card { box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 24px 60px -24px rgb(0 0 0 / 0.7); }
+  .kb-cp-tabs { gap: calc(var(--spacing) * 5); }
+  .kb-cp-tabs > [role='tablist'] { width: 100%; }
+  .dark .kb-panel .kb-door-card.card { border-color: color-mix(in srgb, var(--foreground) 12%, transparent); }
+  .kb-tf-step > h2 { margin-bottom: calc(var(--spacing) * 5); }
+  .kb-tf-step .kb-details { margin-top: calc(var(--spacing) * 5); }
+  .kb-tf-other { margin-top: calc(var(--spacing) * 5); }
+
   .kb-door-other .btn { color: var(--muted-foreground); }
 
   /* Consent, the card's foot, the credit */

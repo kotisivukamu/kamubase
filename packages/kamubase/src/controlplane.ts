@@ -423,6 +423,73 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
 
   // ---------- The door ----------
 
+  const dt = t.door;
+  /** The control panel's hero: its own mark and name over the site's, so it is never taken for the audience's door. */
+  const panelHero = (title: string) =>
+    html`<header class="kb-hero kb-panel-hero"><span class="kb-panel-mark" aria-hidden="true">${ui.icon("lock")}</span><p class="kb-panel-site">${site.name}</p><h1>${title}</h1></header>`;
+  const panelFoot = html`<footer class="kb-door-foot"><a href="/">${t.doorOther}</a></footer>`;
+  /**
+   * The sign-in card: two tabs (Basecoat's, keyboard by its script). "Link
+   * or code" asks the address; the mail carries a link and a code, and
+   * front.js then shows the code step (six boxes, kept over a reload and
+   * back/forward in this tab). "Password" signs in with the password a
+   * superadmin set on their account page. Either way an account with
+   * two-step sign-in goes on to /_/two-factor.
+   */
+  const doorPage = (next: string, error: Content): Html => {
+    const attrs = raw(`data-auth="/_/auth" data-home="/_/" data-next="${html`${next}`}" data-two-factor="/_/two-factor"`);
+    const tab = (n: number, label: string, selected: boolean) =>
+      html`<button type="button" role="tab" id="kb-cp-tab-${n}" aria-controls="kb-cp-panel-${n}" aria-selected="${String(selected)}"${selected ? "" : raw(' tabindex="-1"')}>${label}</button>`;
+    return html`${panelHero(t.doorTitle)}
+<section class="card kb-card-plain kb-door-card kb-signin" aria-labelledby="kb-signin" data-pending="kb-cp-code-pending">
+<div class="kb-email-step">
+<h2 class="kb-card-title kb-door-title" id="kb-signin">${dt.title}</h2>
+${error}
+<div class="tabs kb-cp-tabs" id="kb-cp-tabs">
+<nav role="tablist" aria-label="${dt.tabs}" aria-orientation="horizontal">${tab(1, dt.tabCode, true)}${tab(2, dt.tabPassword, false)}</nav>
+<div role="tabpanel" id="kb-cp-panel-1" aria-labelledby="kb-cp-tab-1" tabindex="-1">
+<form class="grid gap-4" data-kb="link" data-then="code" ${attrs} ${messages(t, "")}>
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, id: "kb-cp-email" })}
+${ui.button({ label: dt.next, type: "submit", variant: "primary", block: true })}
+${statusLine}
+<p class="kb-door-notice">${dt.codeHelp}</p>
+</form>
+</div>
+<div role="tabpanel" id="kb-cp-panel-2" aria-labelledby="kb-cp-tab-2" tabindex="-1" hidden>
+<form class="grid gap-4" data-kb="password" ${attrs} ${messages(t, "")} data-wrong="${dt.passwordWrong}">
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "username", required: true, id: "kb-cp-pw-email" })}
+${ui.input({ label: t.password, name: "password", type: "password", autocomplete: "current-password", required: true, id: "kb-cp-password" })}
+${ui.button({ label: t.signIn, type: "submit", variant: "primary", block: true })}
+${statusLine}
+<p class="kb-door-notice">${dt.passwordHelp}</p>
+</form>
+</div>
+</div>
+</div>
+<div class="kb-code-step" hidden>
+<h2 class="kb-card-title kb-door-title">${dt.codeTitle}</h2>
+<p class="text-muted-foreground kb-code-to">${dt.codeSent.before}<strong data-kb-email></strong>${dt.codeSent.after}</p>
+<form class="grid gap-4" data-kb="code" ${attrs} ${messages(t, "")} data-wrong="${dt.codeWrong}" data-resent="${dt.resent}">
+<input type="email" name="email" autocomplete="username" hidden>
+<div class="field">
+<label for="kb-otp">${dt.code}</label>
+<div class="kb-otp">
+<input id="kb-otp" class="kb-otp-input" name="otp" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" spellcheck="false" required>
+<div class="kb-otp-slots" aria-hidden="true">${raw('<span class="kb-otp-slot"></span>'.repeat(6))}</div>
+</div>
+</div>
+${ui.button({ label: t.signIn, type: "submit", variant: "primary", block: true })}
+${statusLine}
+</form>
+<div class="kb-code-actions">
+${ui.button({ label: dt.otherAddress, variant: "ghost", size: "sm", icon: "chevron-left", class: "kb-code-link", attrs: { "data-kb-code": "back" } })}
+${ui.button({ label: dt.resend, variant: "ghost", size: "sm", icon: "mail", class: "kb-code-link", attrs: { "data-kb-code": "resend" } })}
+</div>
+</div>
+${panelFoot}
+</section>`;
+  };
+
   root.get("/_", (c) => c.redirect("/_/", 301));
   root.get("/_/", async (c) => {
     const s = await d.getSuperadmin(c);
@@ -432,28 +499,7 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
       if ((await d.pendingSuperadmin(c)) || pool.twoFactor.challengeUser(c.req.raw.headers)) return c.redirect(`/_/two-factor?next=${encodeURIComponent(next)}`, 303);
       const errorKey = c.req.query("error");
       const error = errorKey !== undefined ? ui.alert({ tone: "danger", text: errorKey === "expired" ? t.twoFactor.expired : t.linkInvalid, role: "alert" }) : "";
-      const attrs = raw(`data-auth="/_/auth" data-home="/_/" data-next="${html`${next}`}" data-two-factor="/_/two-factor"`);
-      const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${t.doorTitle}</h1></header>
-<section class="card kb-card-plain kb-signin" aria-labelledby="kb-signin">
-<h2 class="kb-card-title" id="kb-signin">${t.signIn}</h2>
-${error}
-<form class="grid gap-4" data-kb="link" ${attrs} ${messages(t, t.linkSent)}>
-${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: t.linkHelp })}
-${ui.button({ label: t.sendLink, type: "submit", variant: "primary", block: true })}
-${statusLine}
-</form>
-<details class="kb-details">
-<summary>${t.withPassword}</summary>
-<form class="grid gap-4" data-kb="password" ${attrs} ${messages(t, "")}>
-${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "username", required: true })}
-${ui.input({ label: t.password, name: "password", type: "password", autocomplete: "current-password", required: true })}
-${ui.button({ label: t.signIn, type: "submit", variant: "secondary", block: true })}
-${statusLine}
-</form>
-</details>
-</section>
-<p class="text-muted-foreground kb-door-other"><a href="/">${t.doorOther}</a></p>`;
-      return d.renderPage(c, { layout: "focus", title: `${t.doorTitle} · ${site.name}`, main, scripts: ["/_kamubase/front.js"], noindex: true });
+      return d.renderPage(c, { layout: "panel", title: `${t.doorTitle} · ${site.name}`, main: doorPage(next, error), scripts: ["/_kamubase/front.js"], noindex: true });
     }
     const o = await overview();
     const stats = ui.stats([
@@ -517,8 +563,8 @@ ${statusLine}
     if (!(await d.pendingSuperadmin(c)) && !pool.twoFactor.challengeUser(c.req.raw.headers)) return c.redirect(`/_/?next=${encodeURIComponent(next)}`, 303);
     const error = c.req.query("error") === "code" ? ui.alert({ tone: "danger", text: tf.wrongCode, role: "alert" }) : "";
     const hidden = (method: string) => html`<input type="hidden" name="next" value="${next}"><input type="hidden" name="method" value="${method}">`;
-    const main = html`<header class="kb-hero"><p class="kb-eyebrow">${ui.badge(t.badge, "accent")}</p><h1>${tf.stepTitle}</h1></header>
-<section class="card kb-card-plain kb-signin" aria-labelledby="kb-signin">
+    const main = html`${panelHero(tf.stepTitle)}
+<section class="card kb-card-plain kb-door-card kb-signin kb-tf-step" aria-labelledby="kb-signin">
 <h2 class="kb-card-title" id="kb-signin">${tf.stepText}</h2>
 ${error}
 <form class="grid gap-4" method="post" action="/_/two-factor">
@@ -534,10 +580,11 @@ ${ui.input({ label: tf.backupCode, name: "code", autocomplete: "off", required: 
 ${ui.button({ label: tf.stepContinue, type: "submit", variant: "secondary", block: true })}
 </form>
 </details>
-</section>
-<p class="text-muted-foreground kb-door-other">${tf.stepOther}</p>
-<p class="kb-door-other">${ui.button({ label: tf.signOut, variant: "ghost", size: "sm", icon: "logout", attrs: { "data-kb": "sign-out", "data-kb-auth": "/_/auth", "data-kb-home": "/_/" } })}</p>`;
-    return d.renderPage(c, { layout: "focus", title: `${tf.stepTitle} · ${site.name}`, main, noindex: true });
+<p class="text-muted-foreground kb-door-notice kb-tf-other">${tf.stepOther}</p>
+<div class="kb-code-actions">${ui.button({ label: tf.signOut, variant: "ghost", size: "sm", icon: "logout", class: "kb-code-link", attrs: { "data-kb": "sign-out", "data-kb-auth": "/_/auth", "data-kb-home": "/_/" } })}</div>
+${panelFoot}
+</section>`;
+    return d.renderPage(c, { layout: "panel", title: `${tf.stepTitle} · ${site.name}`, main, noindex: true });
   });
 
   root.post("/_/two-factor", async (c) => {

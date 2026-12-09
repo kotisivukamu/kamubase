@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
-import { magicLink, twoFactor } from "better-auth/plugins";
+import { emailOTP, magicLink, twoFactor } from "better-auth/plugins";
 import { oauthProvider, verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { agentOAuthOptions, endAgents, ensureAgentGrants } from "./agentauth.ts";
 import type { Audit } from "./audit.ts";
@@ -163,6 +163,7 @@ export interface SuperadminAuth {
   consent(headers: Headers, body: { accept: boolean; scope?: string; oauth_query: string }): Promise<{ url: string }>;
   /** Whether a login or consent page's query is the authorization server's own (signed, not expired). */
   verifyOAuthQuery(query: string): Promise<boolean>;
+  /** A confirmation link (fresh sign-in, /_/reauth): the mail carries the link only, no code. */
   signInMagicLink(email: string, callbackURL: string, headers: Headers): Promise<void>;
   changePassword(currentPassword: string, newPassword: string, headers: Headers): Promise<Headers>;
   setPassword(newPassword: string, headers: Headers): Promise<void>;
@@ -277,6 +278,18 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
   };
 
 
+  // Filled once the pool exists (below); called only while a request runs.
+  let createCode: (email: string) => Promise<string | null> = async () => null;
+  /** Deletes every sign-in link and code still out to `email` (lowercase). */
+  const spendSignInMail = (email: string) =>
+    db
+      .prepare(
+        `DELETE FROM "${SUPERADMIN_TABLES.verification}"
+         WHERE identifier = ?
+            OR (identifier LIKE 'magic-link:%' AND (CASE WHEN json_valid(value) THEN lower(json_extract(value, '$.email')) END) = ?)`,
+      )
+      .run(`sign-in-otp-${email}`, email);
+
   const names = (name: string) => (https ? { name: `__Host-kamubase-superadmin.${name}` } : {});
   const userEmailOf = (userId: string) =>
     (db.prepare(`SELECT email FROM "${SUPERADMIN_TABLES.user}" WHERE id = ?`).get(userId) as { email: string } | undefined)?.email;
@@ -300,12 +313,31 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
       magicLink({
         expiresIn: 300,
         storeToken: "hashed",
-        sendMagicLink: async ({ email, url }) => {
+        sendMagicLink: async ({ email, url, metadata }) => {
           const address = email.toLowerCase();
           // Links per address and per client are the library's rate limits (index.ts), before this runs.
           if (!activeMember(address)) return;
-          send(address, t.mailLink(site.name, url));
+          // A confirmation link (/_/reauth) goes alone: there is no page to type its code on.
+          if (metadata?.confirm === true) return send(address, t.mailLink(site.name, url));
+          // The door's mail carries a code too, for the device the person
+          // asked on (the link may open in another browser, or a mail
+          // scanner may spend it). Made here, not by the plugin's own send
+          // endpoint (closed), so one request is one mail and one set of limits.
+          const code = await createCode(address);
+          send(address, code ? t.mailSignIn(site.name, url, code) : t.mailLink(site.name, url));
         },
+      }),
+      // The code: 6 digits, hashed at rest, 5 minutes like the link, 3 tries
+      // per code, used once. Only POST /sign-in/email-otp is open over HTTP
+      // (authsurface.ts), and index.ts answers every refusal there alike. A
+      // code exists only for a member (made above); a sign-in with one spends
+      // the address's links and the other way round (session hook below).
+      emailOTP({
+        storeOTP: "hashed",
+        expiresIn: 300,
+        allowedAttempts: 3,
+        // Never called: the plugin's send endpoint is closed, the code goes out with the link.
+        sendVerificationOTP: async () => {},
       }),
       // Two-step sign-in (TOTP). The plugin itself steps in only after a
       // password sign-in (its after-hook matches /sign-in/email and holds the
@@ -373,8 +405,10 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
             const email = userEmailOf(session.userId)?.toLowerCase();
             if (!email) return;
             db.prepare(`UPDATE ${SUPERADMINS_TABLE} SET joined_at = ${NOW} WHERE email = ? AND joined_at IS NULL`).run(email);
-            const how = ctx?.path === "/sign-in/email" ? "password" : ctx?.path === "/magic-link/verify" ? "link" : null;
+            const how = ctx?.path === "/sign-in/email" ? "password" : ctx?.path === "/magic-link/verify" ? "link" : ctx?.path === "/sign-in/email-otp" ? "code" : null;
             if (!how) return;
+            // One mail, one sign-in: a link or a code used spends the other, and any other link still out to this address.
+            if (how !== "password") spendSignInMail(email);
             audit(email, "superadmin.sign_in", null, [how, session.ipAddress].filter(Boolean).join(" "));
             if (how === "password") {
               const when = new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC";
@@ -387,13 +421,19 @@ export async function createSuperadminPool(o: SuperadminPoolOptions): Promise<Su
   } satisfies BetterAuthOptions;
   const ba = betterAuth(options);
   await (await getMigrations(options)).runMigrations();
+  const codeApi = ba.api as unknown as { createVerificationOTP(o: { body: { email: string; type: "sign-in" } }): Promise<string> };
+  createCode = (email) =>
+    codeApi.createVerificationOTP({ body: { email, type: "sign-in" } }).catch((err: unknown) => {
+      console.error("kamubase: control panel sign-in code not made:", err);
+      return null;
+    });
   ensureAgentGrants(db, SUPERADMIN_TABLES.user);
   const auth: SuperadminAuth = {
     handler: (request) => ba.handler(request),
     consent: async (headers, body) => (await (ba.api as unknown as { oauth2Consent(o: unknown): Promise<{ url: string }> }).oauth2Consent({ body, headers })),
     verifyOAuthQuery: async (query) => Boolean(await verifyOAuthQueryParams(query, poolSecret)),
     async signInMagicLink(email, callbackURL, headers) {
-      await ba.api.signInMagicLink({ body: { email, callbackURL, errorCallbackURL: "/_/" }, headers });
+      await ba.api.signInMagicLink({ body: { email, callbackURL, errorCallbackURL: "/_/", metadata: { confirm: true } }, headers });
     },
     async changePassword(currentPassword, newPassword, headers) {
       const result = await ba.api.changePassword({ body: { currentPassword, newPassword, revokeOtherSessions: true }, headers, returnHeaders: true });

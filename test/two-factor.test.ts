@@ -195,6 +195,28 @@ test("link bypass: with two-step sign-in on, an emailed link's session is no con
   app.close();
 });
 
+test("code bypass: with two-step sign-in on, the emailed code's session is no control plane session until the TOTP code is accepted", async () => {
+  const { app, mail, call } = await setup();
+  const { uri } = await enable(call, await superadminSignIn(call, mail, OWNER));
+  const before = mail.length;
+  await call("/_/auth/sign-in/magic-link", { json: { email: OWNER, callbackURL: "/_/", errorCallbackURL: "/_/" } });
+  const sent = mail.slice(before).find((m) => m.to === OWNER)!;
+  const res = await call("/_/auth/sign-in/email-otp", { json: { email: OWNER, otp: /^ {4}(\d{6})$/m.exec(sent.text)![1]! } });
+  assert.equal(res.status, 200);
+  const signed = jar("", res);
+  assert.match(signed, /session_token=/);
+  assert.equal(await status(call, "/_/api/describe", { cookie: signed }), 401);
+  assert.equal((await call("/_/", { cookie: signed })).headers.get("location"), "/_/two-factor?next=%2F_%2F");
+  const step = await (await call("/_/two-factor", { cookie: signed })).text();
+  assert.match(step, /<body class="kb kb-door kb-panel"/);
+  const ok = await call("/_/two-factor", { cookie: signed, form: { code: code(uri), next: "/_/" } });
+  assert.equal(ok.headers.get("location"), "/_/");
+  assert.equal(await status(call, "/_/api/describe", { cookie: signed }), 200);
+  const rows = app.db.prepare("SELECT action, detail FROM _kamubase_audit WHERE action IN ('superadmin.sign_in', 'superadmin.two_factor') ORDER BY id").all() as { action: string; detail: string }[];
+  assert.deepEqual(rows.slice(-2).map((r) => `${r.action} ${r.detail.split(" ")[0]}`), ["superadmin.sign_in code", "superadmin.two_factor totp"]);
+  app.close();
+});
+
 test("password sign-in: with two-step sign-in on there is no session until the code; without it, the password signs in as before", async () => {
   const { app, mail, call } = await setup();
   // OTHER has a password and no two-step sign-in.

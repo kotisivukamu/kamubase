@@ -66,6 +66,7 @@ export const USER_AUTH_CLOSED: EndpointTable = {
 export const SUPERADMIN_AUTH_OPEN: EndpointTable = {
   "POST /sign-in/magic-link": "the door's link (limits: control panel link request by client, control panel link by address; members only)",
   "GET /magic-link/verify": "the emailed link (a one-time token, 5 minutes)",
+  "POST /sign-in/email-otp": "the code in the same email as the link (6 digits, 5 minutes, 3 tries per code, members only; every refusal answers alike; limits: control panel sign-in code request by client, control panel sign-in code by address)",
   "POST /sign-in/email": "password sign-in once a superadmin set one (limits: control panel password by client, control panel failed password by address)",
   "POST /sign-out": "sign-out (auth request; the control plane's CSRF token)",
   "GET /error": "Better Auth's error redirect target (the agents' authorize errors); shows a sanitised code only",
@@ -78,6 +79,14 @@ export const SUPERADMIN_AUTH_OPEN: EndpointTable = {
 
 /** Everything else of the superadmin pool: 404, the library calls what it needs on the server after its own checks. */
 export const SUPERADMIN_AUTH_CLOSED: EndpointTable = {
+  "POST /email-otp/send-verification-otp": "the code is made with the link (POST /sign-in/magic-link), in the same email",
+  "POST /email-otp/check-verification-otp": "a code oracle that spends no try",
+  "POST /email-otp/verify-email": "the link or the code proves the address at sign-in",
+  "POST /email-otp/request-password-reset": "no reset mail; a link or a code signs in",
+  "POST /forget-password/email-otp": "no reset mail",
+  "POST /email-otp/reset-password": "no reset mail",
+  "POST /email-otp/request-email-change": "membership is by address",
+  "POST /email-otp/change-email": "membership is by address",
   "GET /get-session": "the control plane reads the session on the server",
   "POST /get-session": "the control plane reads the session on the server",
   "POST /sign-up/email": "no sign-up: members are named by the platform or added by a superadmin",

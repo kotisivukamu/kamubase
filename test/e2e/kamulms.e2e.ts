@@ -214,8 +214,8 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   const cpPage = await saCtx.newPage();
   await cpPage.goto("/_/");
   await cpPage.getByLabel("Sähköpostiosoite").first().fill("omistaja@example.fi");
-  await cpPage.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await cpPage.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await cpPage.getByRole("button", { name: "Jatka" }).click();
+  await cpPage.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await cpPage.goto(/^(http:\/\/\S+)$/m.exec(mail.filter((m) => m.to === "omistaja@example.fi").at(-1)!.text)![1]!);
   await cpPage.waitForURL(`${base}/_/`);
   await cpPage.goto("/_/users");

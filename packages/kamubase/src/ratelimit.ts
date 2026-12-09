@@ -71,6 +71,10 @@ export const LIBRARY_LIMITS = {
   cpLink: { name: "control panel link", by: "recipient", max: 5, per: 15 * 60, window: "sliding" },
   /** R4: asking for control panel links, per client. */
   cpLinkRequest: { name: "control panel link request", by: "client", max: 5, per: 60 },
+  /** R4: tries of the code in a control panel sign-in mail for one address (each code also takes at most 3), from any client; 429 while over, the same for any address. */
+  cpSignInCode: { name: "control panel sign-in code", by: "recipient", max: 10, per: 15 * 60, window: "sliding" },
+  /** R4: control panel code sign-ins, per client. */
+  cpSignInCodeRequest: { name: "control panel sign-in code request", by: "client", max: 10, per: 5 * 60 },
   /** R4: control panel password sign-ins, per client. */
   cpPassword: { name: "control panel password", by: "client", max: 5, per: 60 },
   /** R4: wrong control panel passwords for one address; kept across restarts. */

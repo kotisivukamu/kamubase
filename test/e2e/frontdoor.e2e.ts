@@ -53,6 +53,8 @@ before(async () => {
       trustedOrigins: ["https://example.com"],
       instanceId: "",
       ownerEmails: [OWNER],
+      // The tests below sign the owner in by mail many times within minutes.
+      limits: { "control panel link": { max: 100 }, "control panel link request": { max: 100 } },
     },
     env: {
       KAMUBASE_SITE_NAME: "Kylätalon blogin kommentit",
@@ -142,8 +144,8 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await page.getByRole("heading", { level: 1, name: "Hallintapaneeli" }).waitFor();
   await shoot(page, "cp-sign-in");
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.getByRole("button", { name: "Jatka" }).click();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   const link = linkFor(OWNER, "/_/auth/magic-link/verify");
   await page.goto(link);
   await page.waitForURL(`${base}/_/`);
@@ -333,7 +335,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await shoot(page, "cp-user-menu");
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
-  await page.getByText("Kirjaudu salasanalla").click();
+  await page.getByRole("tab", { name: "Salasana" }).click();
   const pw = page.locator("form[data-kb=password]");
   await pw.getByLabel("Sähköpostiosoite").fill(OWNER);
   await pw.getByLabel("Salasana").fill("omistajan salasana");
@@ -384,8 +386,8 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   const page = await context.newPage();
   await page.goto("/_/");
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.getByRole("button", { name: "Jatka" }).click();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
   await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
   // The settings recommend it; the account page turns it on.
@@ -419,8 +421,8 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-  await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-  await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+  await page.getByRole("button", { name: "Jatka" }).click();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
   await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
   await page.waitForURL(`${base}/_/two-factor?next=%2F_%2F`);
   await page.getByRole("heading", { level: 1, name: "Kaksivaiheinen kirjautuminen" }).waitFor();
@@ -436,7 +438,7 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await page.locator(".kb-user-menu > button").click();
   await page.getByRole("menuitem", { name: "Kirjaudu ulos" }).click();
   await page.waitForURL(`${base}/_/`);
-  await page.getByText("Kirjaudu salasanalla").click();
+  await page.getByRole("tab", { name: "Salasana" }).click();
   const pw = page.locator("form[data-kb=password]");
   await pw.getByLabel("Sähköpostiosoite").fill(OWNER);
   await pw.getByLabel("Salasana").fill("omistajan salasana");
@@ -456,6 +458,118 @@ test("two-step sign-in: turned on with the QR code and a code, then asked for af
   await page.getByRole("alertdialog").getByRole("button", { name: "Poista käytöstä" }).click();
   await page.getByText("Kaksivaiheinen kirjautuminen on poistettu käytöstä.").waitFor();
   await context.close();
+  assert.deepEqual(problems, []);
+});
+
+test("the control panel's door: two tabs by keyboard, the code step (paste, reload, back and forward, a new code), one request at a time", { timeout: 120_000 }, async () => {
+  const context = await newContext();
+  const page = await context.newPage();
+  const codeOf = () => /^ {4}(\d{6})$/m.exec([...mail].reverse().find((m) => m.to === OWNER && /kirjautumiskoodi/.test(m.subject))!.text)![1]!;
+  const noSideways = async () => {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 860 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+  };
+  await page.goto("/_/");
+  await page.getByRole("heading", { level: 1, name: "Hallintapaneeli" }).waitFor();
+  assert.equal(await page.locator("body.kb-panel").count(), 1);
+  const linkTab = page.getByRole("tab", { name: "Linkki tai koodi" });
+  const pwTab = page.getByRole("tab", { name: "Salasana" });
+  assert.equal(await linkTab.getAttribute("aria-selected"), "true");
+  await noSideways();
+  await shoot(page, "cp-login-link");
+
+  // The tabs by keyboard, at both widths: arrows, Home and End move the selection and the panel.
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 860 });
+    await linkTab.focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await pwTab.getAttribute("aria-selected"), "true");
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Salasana");
+    assert.equal(await page.locator("#kb-cp-panel-2").isVisible(), true);
+    assert.equal(await page.locator("#kb-cp-panel-1").isVisible(), false);
+    await page.keyboard.press("Home");
+    assert.equal(await linkTab.getAttribute("aria-selected"), "true");
+    await page.keyboard.press("End");
+    assert.equal(await pwTab.getAttribute("aria-selected"), "true");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await linkTab.getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator("#kb-cp-panel-1").isVisible(), true);
+  }
+  await page.setViewportSize({ width: 1280, height: 860 });
+  // An address typed in one tab is there in the other.
+  await page.locator("#kb-cp-email").fill(OWNER);
+  await pwTab.click();
+  assert.equal(await page.locator("#kb-cp-pw-email").inputValue(), OWNER);
+  await page.locator("#kb-cp-password").fill("väärä salasana tässä");
+  await page.locator("form[data-kb=password]").getByRole("button", { name: "Kirjaudu" }).click();
+  await page.locator("form[data-kb=password] .kb-status", { hasText: "Osoite tai salasana ei kelpaa." }).waitFor();
+  await page.locator("#kb-cp-password").fill("");
+  await noSideways();
+  await shoot(page, "cp-login-password");
+  await linkTab.click();
+
+  // One request at a time: a double click sends one mail.
+  const before = mail.length;
+  await page.getByRole("button", { name: "Jatka" }).dblclick();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
+  assert.equal(mail.filter((m, i) => i >= before && m.to === OWNER).length, 1);
+  assert.match(page.url(), /#code$/);
+  await page.locator(".kb-code-to strong", { hasText: OWNER }).waitFor();
+  await noSideways();
+  await shoot(page, "cp-login-code");
+
+  // Reload: still the code step for the same address. Back: the address; forward: the code again.
+  await page.reload();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
+  await page.locator(".kb-code-to strong", { hasText: OWNER }).waitFor();
+  await page.goBack();
+  await page.getByRole("tab", { name: "Linkki tai koodi" }).waitFor();
+  assert.equal(await page.locator(".kb-code-step").isVisible(), false);
+  await page.goForward();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
+  // "Use another address" goes back to the tabs; asking again comes back to the code.
+  await page.getByRole("button", { name: "Vaihda osoite" }).click();
+  await page.locator("#kb-cp-email").waitFor();
+  await page.locator("#kb-cp-email").fill(OWNER);
+  await page.getByRole("button", { name: "Jatka" }).click();
+  await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
+
+  // A new code: the old one stops working.
+  const old = codeOf();
+  const count = mail.length;
+  await page.getByRole("button", { name: "Lähetä uusi koodi" }).click();
+  await page.getByText("uusi viesti on matkalla").waitFor();
+  assert.equal(mail.length, count + 1);
+  const fresh = codeOf();
+
+  // A paste with words and spaces around the digits: the six digits only, sent at once.
+  const paste = (text: string) =>
+    page.locator("#kb-otp").evaluate((el, t) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", t);
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+  await page.locator("#kb-otp").focus();
+  const wrong = old === fresh ? String((Number(fresh) + 1) % 1_000_000).padStart(6, "0") : old;
+  await paste(`Kirjautumiskoodi ${wrong.slice(0, 3)} ${wrong.slice(3)}\n`);
+  await page.getByText("Koodi ei kelpaa.").waitFor();
+  assert.equal(await page.locator("#kb-otp").getAttribute("aria-invalid"), "true");
+  await shoot(page, "cp-login-code-wrong");
+  await paste(`${fresh.slice(0, 3)} ${fresh.slice(3)}`);
+  await page.waitForURL(`${base}/_/`);
+  await page.getByRole("heading", { level: 1, name: "Yleiskuva" }).waitFor();
+  const last = app.db.prepare("SELECT detail FROM _kamubase_audit WHERE action = 'superadmin.sign_in' ORDER BY id DESC LIMIT 1").get() as { detail: string };
+  assert.match(last.detail, /^code/);
+  await context.close();
+  // The wrong password (401) and the wrong code (400) are the door working; the browser logs them as failed loads.
+  for (const wanted of [/status of 401 .*\/_\/\)$/, /status of 400 .*\/_\/#code\)$/]) {
+    const at = problems.findIndex((p) => wanted.test(p));
+    assert.ok(at >= 0, `expected ${wanted}`);
+    problems.splice(at, 1);
+  }
   assert.deepEqual(problems, []);
 });
 
@@ -509,8 +623,8 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     await page.goto(`/_/auth/oauth2/authorize?${q}`);
     await page.waitForURL(`${base}/_/?next=%2Fmcp%2Fcontinue`);
     await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
-    await page.getByRole("button", { name: "Lähetä kirjautumislinkki" }).click();
-    await page.getByText("Jos osoite on pääkäyttäjän").waitFor();
+    await page.getByRole("button", { name: "Jatka" }).click();
+    await page.getByRole("heading", { name: "Tarkista sähköpostisi" }).waitFor();
     await page.goto(linkFor(OWNER, "/_/auth/magic-link/verify"));
     await page.waitForURL(/\/mcp\/approve\?/);
     await page.getByText("Claude Code pyytää pääsyä").waitFor();

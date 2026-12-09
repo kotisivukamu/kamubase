@@ -932,6 +932,20 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       }
       return next();
     }
+    if (cp && sub === "/sign-in/email-otp") {
+      limits.cpSignInCodeRequest.enforce(c);
+      const to = await emailIn(c);
+      if (to) {
+        const r = limits.cpSignInCode.check(c, to);
+        if (!r.ok) throw rateLimited(r.retryAfter);
+      }
+      await next();
+      // Every refusal answers alike (a wrong, expired, used up or never
+      // sent code, an address that is no superadmin's), so the answers
+      // tell nothing about which addresses are members.
+      if (c.res.status !== 200) c.res = c.json({ code: "INVALID_OTP", message: "Invalid code" }, 400, { "cache-control": "no-store" });
+      return;
+    }
     if (sub === "/sign-in/email") {
       (cp ? limits.cpPassword : limits.password).enforce(c);
       const account = await emailIn(c);

@@ -69,7 +69,8 @@
   let sentTo = "";
   // A reload keeps the code step while the code is valid: the address and
   // when it was sent, in this tab's sessionStorage (never in the URL).
-  const PENDING = "kb-code-pending";
+  // Each door keeps its own (the control panel's names another key on its card).
+  const PENDING = card?.dataset.pending || "kb-code-pending";
   const CODE_MS = 5 * 60 * 1000;
   const remember = (email) => {
     try {
@@ -175,6 +176,12 @@
     });
   }
 
+  // The control panel's tabs ask the address in each: one typed carries over to the other.
+  const addresses = emailStep ? [...emailStep.querySelectorAll('form input[type="email"]')] : [];
+  if (addresses.length > 1) {
+    for (const input of addresses) input.addEventListener("input", () => addresses.forEach((other) => other !== input && (other.value = input.value)));
+  }
+
   // Back on the page (a reload) with a code still valid: straight to the code.
   const waiting = codeForm && location.hash === "#code" ? pending() : null;
   if (waiting) toCode(emailStep.querySelector('form[data-kb="link"]'), waiting);
@@ -195,7 +202,8 @@
       try {
         res = await actions[kind](new FormData(form), form);
       } catch (err) {
-        const wrong = kind === "code" && (err.status === 400 || err.status === 401 || err.status === 403);
+        // A refused code, or a refused password where the form says how (the control panel's door).
+        const wrong = (kind === "code" && (err.status === 400 || err.status === 401 || err.status === 403)) || (kind === "password" && err.status === 401 && Boolean(form.dataset.wrong));
         show(form, err.status === 429 ? form.dataset.tooMany : wrong ? form.dataset.wrong : form.dataset.failed, "error");
         const otpInput = wrong ? form.querySelector('input[name="otp"]') : null;
         if (otpInput) {
