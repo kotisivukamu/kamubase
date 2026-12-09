@@ -88,7 +88,11 @@ test("src/server.ts as the image runs it: appType base, no default intro, /mcp w
     assert.deepEqual(doc.cron.jobs, []);
     const meta = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as Record<string, any>;
     assert.equal(meta.kamubase.app.type, "base");
-    assert.deepEqual(meta.kamubase.tools.map((t: { name: string }) => t.name), ["whoami", "db_schema", "db_query", "db_insert", "db_update", "db_delete", "users_find", "user_get", "audit_recent"]);
+    assert.deepEqual(meta.kamubase.tools.map((t: { name: string }) => t.name), [
+      ...["whoami", "overview", "db_schema", "db_query", "db_insert", "db_update", "db_delete"],
+      ...["users_find", "user_get", "user_sessions_end", "user_disable", "user_enable", "user_delete"],
+      ...["logs_recent", "usage_daily", "files_list", "files_upload_url", "files_delete", "export_list", "export_rows", "settings_get", "settings_test_mail", "backup_status", "audit_recent"],
+    ]);
     // No intro of its own: the door shows the name and the sign-in only.
     const door = await (await fetch(`${base}/`, { headers: HTML })).text();
     assert.match(door, /<h1>localhost<\/h1><\/header>/);

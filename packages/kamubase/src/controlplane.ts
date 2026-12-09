@@ -16,7 +16,7 @@ import { type CpTexts, cpTexts } from "./cptext.ts";
 import type { Agents } from "./mcp.ts";
 import { csvChunks, type DataExport, toCsv } from "./datapages.ts";
 import { listMigrations, type SchemaSources } from "./db.ts";
-import type { SendEmail } from "./email.ts";
+import type { SendEmail, SendResult } from "./email.ts";
 import type { MailServers } from "./mailservers.ts";
 import { type Content, html, type Html, type IconName, raw } from "./html.ts";
 import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
@@ -26,12 +26,13 @@ import type { Site } from "./site.ts";
 import type { FileEntry } from "./storage.ts";
 import type { RateLimit } from "./index.ts";
 import { qrSvg } from "./qr.ts";
-import type { Cron, CronStatus } from "./cron.ts";
-import { describeSchedule } from "./schedule.ts";
+import type { Cron, CronJobView, CronRunRow, CronStatus } from "./cron.ts";
+import { describeSchedule, type Schedule } from "./schedule.ts";
 import { AGENT_TABLES } from "./agentauth.ts";
 import { SECOND_FACTOR_TABLE, SUPERADMIN_FRESH_SECONDS, SUPERADMIN_MIN_PASSWORD, SUPERADMIN_TABLES, type SuperadminIdentity, type SuperadminPool } from "./superadmin.ts";
 import type { Ui } from "./ui.ts";
-import { METRICS, type Usage } from "./usage.ts";
+import { type DayUsage, METRICS, type RequestLogRow, type Usage } from "./usage.ts";
+import type { BackupHealth } from "./backup.ts";
 
 // The control plane at /_/: the superadmins' view into the instance, the
 // same in every app, after PocketBase's dashboard and Supabase's studio.
@@ -89,7 +90,19 @@ export interface CpDeps {
   places: () => { label: string; href?: string; roles?: readonly string[] }[];
   routes: () => { method: string; path: string }[];
   setupSteps: () => Promise<{ label: string; text?: string; href?: string; done: boolean }[]>;
-  files: { list(): Promise<FileEntry[]>; delete(key: string): Promise<void>; where: string };
+  files: {
+    list(): Promise<FileEntry[]>;
+    delete(key: string): Promise<void>;
+    /** A signed PUT URL for exactly `contentLength` bytes (app.storage.uploadUrl). */
+    uploadUrl(key: string, options: { contentType: string; contentLength: number; expiresIn: number }): Promise<string>;
+    /** The largest upload the instance takes. */
+    maxBytes: number;
+    where: string;
+  };
+  /** The app's type (createApp's appType). */
+  appType: string;
+  /** The continuous backup add-on's state, as /healthz reports it ({} without the add-on). */
+  backupStatus(): Promise<BackupHealth>;
   /** The app's scheduled jobs (app.cron). */
   cron: Cron;
   deleteUser(id: string): void;
@@ -174,10 +187,95 @@ export interface CpOps {
     grant(c: Context, actor: CpActor, email: string, role: string): InviteResult;
     /** As a user page's Revoke. Answers whether the account held it. */
     revoke(actor: CpActor, userId: string, role: string): boolean;
+    /** The Users page's waiting invites. */
+    invites(): { email: string; role: string; invitedBy: string; invitedAt: string; expired: boolean }[];
+    /** As the invite list's Cancel. Answers whether an invite was waiting. */
+    cancelInvite(actor: CpActor, email: string, role: string): boolean;
+    /** As a user page's End sessions, Disable, Enable and Delete (the apps' onUserDelete hooks run). 404 for no such user. */
+    change(actor: CpActor, userId: string, change: UserChange): CpUser;
   };
+  /** The overview's figures. */
+  overview(): Promise<CpOverview>;
+  /** The usage page's days (newest last), at most 30. */
+  usage(days: number): Promise<CpUsage>;
+  /** The logs page's rows, newest first; onlyErrors for 5xx only (its Errors tab). */
+  logs(limit: number, onlyErrors: boolean): RequestLogRow[];
+  files: {
+    /** The Files page: where files are kept, and what is stored (throws the storage's own error). */
+    list(): Promise<{ where: string; files: FileEntry[] }>;
+    /** As the Files page's Delete (`file.delete`). */
+    remove(actor: CpActor, key: string): Promise<void>;
+    /** A signed upload URL for exactly `size` bytes (`file.upload_url`); 409 if the key is taken and `replace` is not set. */
+    uploadUrl(actor: CpActor, key: string, contentType: string, size: number, replace: boolean): Promise<{ url: string; expiresAt: string }>;
+    maxBytes: number;
+  };
+  cron: {
+    jobs(): CronJobView[];
+    /** 404 for no such job. */
+    history(name: string): CronRunRow[];
+    /** As the Run now button (`cron.run`): 404 for no such job, 409 while it runs. */
+    run(actor: CpActor, name: string): void;
+  };
+  exports: {
+    list(): { id: string; label: string; description: string | null; columns: readonly string[] }[];
+    /** A dataset's rows from `offset` (`data.export`); 404 for no such export. */
+    rows(actor: CpActor, id: string, offset: number, limit: number): { columns: readonly string[]; rows: unknown[][]; more: boolean };
+  };
+  /** The Settings page as data: never a secret's value, nothing about the superadmins. */
+  settings(): CpSettings;
+  /** As Settings' test mail: to the actor's own address only (`mail.test`, the mail limit). */
+  testMail(c: Context, actor: CpActor): Promise<SendResult>;
+  /** The backup page's state: the database's size and the continuous backup add-on's state. */
+  backup(): Promise<{ databaseBytes: number; addOn: boolean } & BackupHealth>;
+}
+
+export type UserChange = "sessions_end" | "disable" | "enable" | "delete";
+
+export interface CpOverview {
+  /** Null without a user pool. */
+  users: number | null;
+  signUps30: number;
+  activeToday: number;
+  signInsToday: number;
+  requestsToday: number;
+  requests30: number;
+  errorsToday: number;
+  errors30: number;
+  databaseBytes: number;
+  setup: { label: string; text?: string; href?: string; done: boolean }[];
+}
+
+export interface CpUsage {
+  days: (DayUsage & { series: Record<string, number> })[];
+  series: string[];
+  databaseBytes: number;
+  /** Null when the storage could not be listed. */
+  filesBytes: number | null;
+}
+
+export interface CpSettings {
+  app: { type: string; version: string; url: string; instanceId: string | null };
+  site: { name: string; lang: string };
+  settings: SettingSource[];
+  secrets: { name: string; env: string }[];
+  mail: { sendApi: boolean; token: boolean; servers: { secret: string; host: string; port: number; username: string; state: "confirmed" | "requested"; at: string; by: string | null }[] };
+  roles: { name: string; label: string; description: string | null; crossSite: boolean; holders: number }[];
+  exports: { id: string; label: string; columns: readonly string[] }[];
+  cron: { name: string; schedule: Schedule; timeoutSeconds: number; next: string | null; last: { status: CronStatus; startedAt: string; durationMs: number | null } | null }[];
+  migrations: { name: string; applied_at: string }[];
 }
 
 const PER_PAGE = 50;
+/** How long an agent's upload link holds. */
+export const FILE_UPLOAD_SECONDS = 15 * 60;
+/** A cell of an export as JSON: text, a number, null; a blob as its size, a big integer as text. */
+const jsonCell = (v: unknown): unknown => {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
+  if (typeof v === "bigint") return Number.isSafeInteger(Number(v)) ? Number(v) : String(v);
+  if (v instanceof Uint8Array) return { blob_bytes: v.byteLength };
+  return String(v);
+};
 export const CP = "/_";
 
 export const isFresh = (sa: SuperadminIdentity): boolean => Date.now() - sa.signedInAt.getTime() <= SUPERADMIN_FRESH_SECONDS * 1000;
@@ -302,6 +400,26 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
     return column ? (src.columns.get(column) ?? src.file) : src.file;
   };
   const rowCount = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get() as { n: number }).n;
+  const dbBytes = () => fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
+
+  /** The overview's figures: the page shows them, the agents' overview tool answers them. */
+  const overview = async (): Promise<CpOverview> => {
+    const days = usage.daily(30);
+    const sum = (k: (typeof METRICS)[number], n = 30) => days.slice(-n).reduce((a, x) => a + x.metrics[k], 0);
+    const today = days.at(-1)!;
+    return {
+      users: d.roles ? (db.prepare(`SELECT count(*) AS n FROM "user"`).get() as { n: number }).n : null,
+      signUps30: sum("sign_ups"),
+      activeToday: today.active,
+      signInsToday: today.metrics.sign_ins,
+      requestsToday: today.metrics.requests,
+      requests30: sum("requests"),
+      errorsToday: today.metrics.errors,
+      errors30: sum("errors"),
+      databaseBytes: dbBytes(),
+      setup: await d.setupSteps(),
+    };
+  };
 
   // ---------- The door ----------
 
@@ -337,19 +455,15 @@ ${statusLine}
 <p class="kb-muted kb-door-other"><a href="/">${t.doorOther}</a></p>`;
       return d.renderPage(c, { layout: "focus", title: `${t.doorTitle} · ${site.name}`, main, scripts: ["/_kamubase/front.js"], noindex: true });
     }
-    const days = usage.daily(30);
-    const sum = (k: (typeof METRICS)[number], n = 30) => days.slice(-n).reduce((a, x) => a + x.metrics[k], 0);
-    const todayU = days.at(-1)!;
-    const users = d.roles ? (db.prepare(`SELECT count(*) AS n FROM "user"`).get() as { n: number }).n : null;
-    const dbBytes = fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
+    const o = await overview();
     const stats = ui.stats([
-      ...(users === null ? [] : [{ label: t.stat.users, value: String(users), delta: t.stat.newIn30(sum("sign_ups")) }]),
-      { label: t.stat.activeToday, value: String(todayU.active), delta: t.stat.signInsToday(todayU.metrics.sign_ins) },
-      { label: t.stat.requestsToday, value: String(todayU.metrics.requests), delta: t.stat.in30(sum("requests")) },
-      { label: t.stat.errorsToday, value: String(todayU.metrics.errors), tone: todayU.metrics.errors > 0 ? ("danger" as const) : ("neutral" as const), delta: t.stat.in30(sum("errors")) },
-      { label: t.stat.database, value: bytes(dbBytes) },
+      ...(o.users === null ? [] : [{ label: t.stat.users, value: String(o.users), delta: t.stat.newIn30(o.signUps30) }]),
+      { label: t.stat.activeToday, value: String(o.activeToday), delta: t.stat.signInsToday(o.signInsToday) },
+      { label: t.stat.requestsToday, value: String(o.requestsToday), delta: t.stat.in30(o.requests30) },
+      { label: t.stat.errorsToday, value: String(o.errorsToday), tone: o.errorsToday > 0 ? ("danger" as const) : ("neutral" as const), delta: t.stat.in30(o.errors30) },
+      { label: t.stat.database, value: bytes(o.databaseBytes) },
     ]);
-    const steps = await d.setupSteps();
+    const steps = o.setup;
     const todo = steps.filter((x) => !x.done);
     const setup = todo.length
       ? ui.card({
@@ -1091,6 +1205,12 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     return u;
   };
 
+  /** What a user's page adds: live sessions now, and whether the account has a password. */
+  const userExtras = (id: string) => ({
+    sessions: (db.prepare(`SELECT count(*) AS n FROM "session" WHERE userId = ? AND expiresAt > ?`).get(id, new Date().toISOString()) as { n: number }).n,
+    hasPassword: db.prepare(`SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(id) !== undefined,
+  });
+
   /** A role for an address: granted at once to a proven one, else an invite; the address is told by mail. */
   const giveRole = (c: Context, roles: RoleStore, actor: CpActor, rawEmail: string, role: string): InviteResult => {
     d.limits.mail(c, actor.email);
@@ -1113,11 +1233,16 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     return back(c, "/_/users", { done: result });
   });
 
+  const cancelInvite = (roles: RoleStore, actor: CpActor, email: string, role: string): boolean => {
+    const done = roles.cancelInvite(email, role);
+    if (done) act(actor, "role.invite_cancel", email, role);
+    return done;
+  };
   root.post("/_/users/invites/cancel", async (c) => {
     const roles = needRoles();
     const s = await d.requireSuperadmin(c);
     const f = await form(c);
-    if (roles.cancelInvite(f.email ?? "", f.role ?? "")) sa("superadmin", s.email, "role.invite_cancel", f.email, f.role);
+    cancelInvite(roles, { email: s.email }, f.email ?? "", f.role ?? "");
     return back(c, "/_/users", { done: "cancelled" });
   });
 
@@ -1126,8 +1251,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const roles = needRoles();
     const u = userById(c.req.param("id"));
     const grants = roles.grantsOf(u.id);
-    const sessions = (db.prepare(`SELECT count(*) AS n FROM "session" WHERE userId = ? AND expiresAt > ?`).get(u.id, new Date().toISOString()) as { n: number }).n;
-    const hasPassword = db.prepare(`SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(u.id) !== undefined;
+    const { sessions, hasPassword } = userExtras(u.id);
     const base = `/_/users/${encodeURIComponent(u.id)}`;
     const details = ui.card({
       title: t.users.account,
@@ -1182,26 +1306,42 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     });
   });
 
-  const userAction = (path: string, run: (u: UserRow, f: Record<string, string>) => string | null, action: string, done: string) =>
-    root.post(`/_/users/:id/${path}`, async (c) => {
-      needRoles();
-      const s = await d.requireSuperadmin(c);
-      const u = userById(c.req.param("id"));
-      const f = await form(c);
-      const detail = run(u, f);
-      sa("superadmin", s.email, action, u.email, detail);
-      return back(c, path === "delete" ? "/_/users" : `/_/users/${encodeURIComponent(u.id)}`, { done });
-    });
   const endSessions = (id: string) => db.prepare(`DELETE FROM "session" WHERE userId = ?`).run(id);
   const state = (id: string, disabled: boolean) =>
     db
       .prepare(`INSERT INTO _kamubase_user_state (user_id, disabled_at) VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET disabled_at = excluded.disabled_at`)
       .run(id, disabled ? new Date().toISOString() : null);
-  userAction("revoke", (u, f) => (needRoles().revoke(u.id, f.role ?? "") ? f.role! : null), "role.revoke", "revoked");
-  userAction("sessions/end", (u) => (endSessions(u.id), null), "user.sessions_end", "sessionsEnded");
-  userAction("disable", (u) => (state(u.id, true), endSessions(u.id), null), "user.disable", "disabled");
-  userAction("enable", (u) => (state(u.id, false), null), "user.enable", "enabled");
-  userAction("delete", (u) => (d.deleteUser(u.id), null), "user.delete", "userDeleted");
+  /** A role taken from an account (the user page's Revoke, the role_revoke tool). */
+  const revokeRole = (actor: CpActor, userId: string, role: string): boolean => {
+    const u = userById(userId);
+    const done = needRoles().revoke(u.id, role);
+    act(actor, "role.revoke", u.email, done ? role : null);
+    return done;
+  };
+  /** End sessions, disable, enable, delete: the user page's actions and the agents' user_ tools. */
+  const changeUser = (actor: CpActor, userId: string, change: UserChange): UserRow => {
+    needRoles();
+    const u = userById(userId);
+    if (change === "sessions_end") endSessions(u.id);
+    else if (change === "disable") (state(u.id, true), endSessions(u.id));
+    else if (change === "enable") state(u.id, false);
+    else d.deleteUser(u.id);
+    act(actor, `user.${change}`, u.email, null);
+    return u;
+  };
+  const userAction = (path: string, run: (actor: CpActor, id: string, f: Record<string, string>) => void, done: string) =>
+    root.post(`/_/users/:id/${path}`, async (c) => {
+      needRoles();
+      const s = await d.requireSuperadmin(c);
+      const id = userById(c.req.param("id")).id;
+      run({ email: s.email }, id, await form(c));
+      return back(c, path === "delete" ? "/_/users" : `/_/users/${encodeURIComponent(id)}`, { done });
+    });
+  userAction("revoke", (actor, id, f) => void revokeRole(actor, id, f.role ?? ""), "revoked");
+  userAction("sessions/end", (actor, id) => void changeUser(actor, id, "sessions_end"), "sessionsEnded");
+  userAction("disable", (actor, id) => void changeUser(actor, id, "disable"), "disabled");
+  userAction("enable", (actor, id) => void changeUser(actor, id, "enable"), "enabled");
+  userAction("delete", (actor, id) => void changeUser(actor, id, "delete"), "userDeleted");
 
   // ---------- SQL ----------
 
@@ -1336,21 +1476,31 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
 
   // ---------- Usage ----------
 
-  root.get("/_/usage", async (c) => {
-    const s = await d.requireSuperadmin(c);
-    const days = usage.daily(30);
+  /** The usage page's figures: the library's daily counters and each app's own series (app.addUsage), per day. */
+  const usageOf = async (n: number): Promise<CpUsage> => {
+    const days = usage.daily(n);
     const from = days[0]!.day;
     const series = d.usageSeries.map((x) => ({ label: x.label, data: new Map(x.perDay(from).map((r) => [r.day, r.n])) }));
+    const files = await d.files.list().catch(() => null);
+    return {
+      days: days.map((x) => ({ ...x, series: Object.fromEntries(series.map((sr) => [sr.label, sr.data.get(x.day) ?? 0])) })),
+      series: series.map((x) => x.label),
+      databaseBytes: dbBytes(),
+      filesBytes: files ? files.reduce((a, f) => a + f.size, 0) : null,
+    };
+  };
+  root.get("/_/usage", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const u = await usageOf(30);
+    const days = u.days;
     const sum = (k: (typeof METRICS)[number]) => days.reduce((a, x) => a + x.metrics[k], 0);
     const peakActive = Math.max(...days.map((x) => x.active));
-    const dbBytes = fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
-    const files = await d.files.list().catch(() => null);
     const stats = ui.stats([
       { label: t.usage.requests30, value: String(sum("requests")) },
       { label: t.usage.errors30, value: String(sum("errors")), tone: sum("errors") ? ("danger" as const) : ("neutral" as const) },
       { label: t.usage.signUps30, value: String(sum("sign_ups")) },
       { label: t.usage.peakActive, value: String(peakActive) },
-      { label: t.usage.storage, value: bytes(dbBytes + (files?.reduce((a, f) => a + f.size, 0) ?? 0)), delta: t.usage.storageSplit(bytes(dbBytes), files ? bytes(files.reduce((a, f) => a + f.size, 0)) : "?") },
+      { label: t.usage.storage, value: bytes(u.databaseBytes + (u.filesBytes ?? 0)), delta: t.usage.storageSplit(bytes(u.databaseBytes), u.filesBytes === null ? "?" : bytes(u.filesBytes)) },
     ]);
     const maxReq = Math.max(1, ...days.map((x) => x.metrics.requests));
     const table = ui.table({
@@ -1364,7 +1514,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
         { label: t.usage.signUps, numeric: true },
         { label: t.usage.signIns, numeric: true },
         { label: t.usage.active, numeric: true },
-        ...series.map((x) => ({ label: x.label, numeric: true })),
+        ...u.series.map((label) => ({ label, numeric: true })),
       ],
       rows: [...days].reverse().map((x) => [
         html`<time datetime="${x.day}">${dayFmt.format(new Date(`${x.day}T12:00:00Z`))}</time>`,
@@ -1375,7 +1525,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
         String(x.metrics.sign_ups),
         String(x.metrics.sign_ins),
         String(x.active),
-        ...series.map((sr) => String(sr.data.get(x.day) ?? 0)),
+        ...u.series.map((label) => String(x.series[label] ?? 0)),
       ]),
     });
     return page(c, s, { title: t.nav.usage, description: t.usage.description, width: "full", main: html`${stats}${ui.card({ flush: true, body: table })}<p class="kb-hint">${t.usage.retention}</p>` });
@@ -1437,11 +1587,13 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       : ui.alert({ tone: "danger", text: problem, role: "alert" });
     return page(c, s, { title: t.nav.files, description: t.files.description(d.files.where, list?.length ?? 0, bytes(total)), width: "full", main: html`${flash(c)}${table}` });
   });
+  const deleteFile = async (actor: CpActor, key: string) => {
+    await d.files.delete(key);
+    act(actor, "file.delete", key);
+  };
   root.post("/_/files/delete", async (c) => {
     const s = await d.requireSuperadmin(c);
-    const key = (await form(c)).key ?? "";
-    await d.files.delete(key);
-    sa("superadmin", s.email, "file.delete", key);
+    await deleteFile({ email: s.email }, (await form(c)).key ?? "");
     return back(c, "/_/files", { done: "fileDeleted" });
   });
 
@@ -1504,13 +1656,18 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
       main: html`${flash(c)}${ui.card({ body: facts })}${table}`,
     });
   });
+  /** Run now: 404 for no such job; false while it runs already (one run at a time). */
+  const runCron = (actor: CpActor, name: string): boolean => {
+    const started = d.cron.runNow(name);
+    if (started === "unknown") throw new HTTPException(404, { message: "No such job" });
+    if (started === "running") return false;
+    act(actor, "cron.run", name);
+    return true;
+  };
   root.post("/_/cron/:name/run", async (c) => {
     const s = await d.requireSuperadmin(c);
     const name = c.req.param("name");
-    const started = d.cron.runNow(name);
-    if (started === "unknown") throw new HTTPException(404, { message: "No such job" });
-    if (started === "running") return back(c, `/_/cron/${name}`, { error: "cronRunning" });
-    sa("superadmin", s.email, "cron.run", name);
+    if (!runCron({ email: s.email }, name)) return back(c, `/_/cron/${name}`, { error: "cronRunning" });
     return back(c, `/_/cron/${name}`, { done: "cronStarted" });
   });
 
@@ -1619,11 +1776,15 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     }
   });
 
+  const exportOf = (id: string): DataExport => {
+    const dataset = allExports().find((e) => e.id === id);
+    if (!dataset) throw new HTTPException(404, { message: "No such export" });
+    return dataset;
+  };
   root.get("/_/export/:file", async (c) => {
     const s = await d.requireSuperadmin(c);
     const id = c.req.param("file").replace(/\.csv$/, "");
-    const dataset = allExports().find((e) => e.id === id);
-    if (!dataset) throw new HTTPException(404, { message: "No such export" });
+    const dataset = exportOf(id);
     // Written to a file in pieces, in one go (no statement stays open across
     // requests), then streamed from it and unlinked as soon as it is open:
     // only a piece of the export is ever in memory, never the whole.
@@ -1793,19 +1954,53 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
     sa("superadmin", s.email, "mail.server_confirm", input.secret, `${server.host}:${server.port} ${server.username}`);
     return back(c, "/_/settings", { done: "mailServer" });
   });
+  /** A test mail to the superadmin themself, never to another address. */
+  const testMail = async (c: Context, actor: CpActor): Promise<SendResult> => {
+    d.limits.mail(c, actor.email);
+    const r = await d.sendEmail({ to: actor.email, ...t.mailTest(site.name) });
+    act(actor, "mail.test", null, r.status);
+    return r;
+  };
   root.post("/_/settings/test-mail", async (c) => {
     const s = await d.requireSuperadmin(c);
-    d.limits.mail(c, s.email);
-    const r = await d.sendEmail({ to: s.email, ...t.mailTest(site.name) });
-    sa("superadmin", s.email, "mail.test", null, r.status);
+    const r = await testMail(c, { email: s.email });
     return back(c, "/_/settings", { done: r.status === "suppressed" ? "mailSuppressed" : r.status === "logged" ? "mailLogged" : "mailQueued" });
   });
 
   // ---------- The instance, for an agent ----------
 
+  const rolesInfo = () =>
+    (d.roles?.definitions() ?? []).map((r) => ({ name: r.name, label: roleText(r.label, site.lang), description: roleText(r.description, site.lang) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length }));
+  const exportsInfo = () => allExports().map((e) => ({ id: e.id, label: e.label, columns: e.columns }));
+  const cronInfo = () =>
+    d.cron.jobs().map((j) => ({
+      name: j.name,
+      schedule: j.schedule,
+      timeoutSeconds: j.timeoutSeconds,
+      next: j.nextDue === null ? null : new Date(j.nextDue).toISOString(),
+      last: j.last && { status: j.last.status, startedAt: j.last.startedAt, durationMs: j.last.durationMs },
+    }));
+  /** The Settings page as data, for the agents' settings_get: values of settings, NAMES of secrets, the mail servers' state; nothing about the superadmins. */
+  const settingsInfo = (): CpSettings => {
+    const secrets = d.secretNames();
+    return {
+      app: { type: d.appType, version: d.version, url: d.config.baseUrl, instanceId: d.config.instanceId || null },
+      site: { name: site.name, lang: site.lang },
+      settings: d.settings(),
+      secrets: secrets.map((name) => ({ name, env: secretEnvName(name) })),
+      mail: {
+        sendApi: Boolean(d.config.mailUrl),
+        token: secrets.includes("KAMUBASE_MAIL_TOKEN"),
+        servers: d.mailServers.list().map((r) => ({ secret: r.secret, host: r.host, port: r.port, username: r.username, state: r.state, at: r.at, by: r.by })),
+      },
+      roles: rolesInfo(),
+      exports: exportsInfo(),
+      cron: cronInfo(),
+      migrations: listMigrations(db),
+    };
+  };
   root.get("/_/api/describe", async (c) => {
     await d.requireSuperadmin(c);
-    const roleDefs = d.roles?.definitions() ?? [];
     return c.json({
       principle: "The control plane looks and operates; what the app is lives in its repo (migrations, routes). Change code, not this.",
       instance: { url: d.config.baseUrl, version: d.version, instanceId: d.config.instanceId || null, site: site.name, language: site.lang },
@@ -1822,19 +2017,13 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
         names: (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name).filter((n) => !tables().some((x) => x.name === n)),
       },
       userPool: d.roles !== null,
-      roles: roleDefs.map((r) => ({ name: r.name, label: roleText(r.label, site.lang), description: roleText(r.description, site.lang) || null, crossSite: r.crossSite === true, holders: d.roles!.holders(r.name).length })),
+      roles: rolesInfo(),
       places: d.places(),
       routes: d.routes(),
       settings: d.settings().map((x) => ({ name: x.name, set: x.value !== "", source: x.source })),
       secrets: d.secretNames(),
-      exports: allExports().map((e) => ({ id: e.id, label: e.label, columns: e.columns })),
-      cron: d.cron.jobs().map((j) => ({
-        name: j.name,
-        schedule: j.schedule,
-        timeoutSeconds: j.timeoutSeconds,
-        next: j.nextDue === null ? null : new Date(j.nextDue).toISOString(),
-        last: j.last && { status: j.last.status, startedAt: j.last.startedAt, durationMs: j.last.durationMs },
-      })),
+      exports: exportsInfo(),
+      cron: cronInfo(),
       migrations: listMigrations(db),
     });
   });
@@ -1882,18 +2071,70 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", ic
           },
           get: (id) => {
             const u = userById(id);
-            const sessions = (db.prepare(`SELECT count(*) AS n FROM "session" WHERE userId = ? AND expiresAt > ?`).get(u.id, new Date().toISOString()) as { n: number }).n;
-            const hasPassword = db.prepare(`SELECT 1 FROM account WHERE userId = ? AND providerId = 'credential' AND password IS NOT NULL`).get(u.id) !== undefined;
+            const { sessions, hasPassword } = userExtras(u.id);
             return { ...toCpUser(u), has_password: hasPassword, sessions };
           },
           grant: (c, actor, email, role) => giveRole(c, needRoles(), actor, email, role),
-          revoke: (actor, userId, role) => {
-            const u = userById(userId);
-            const done = needRoles().revoke(u.id, role);
-            act(actor, "role.revoke", u.email, done ? role : null);
-            return done;
-          },
+          revoke: revokeRole,
+          invites: () => needRoles().invites(),
+          cancelInvite: (actor, email, role) => cancelInvite(needRoles(), actor, email, role),
+          change: (actor, userId, change) => toCpUser(changeUser(actor, userId, change)),
         }
       : null,
+    overview,
+    usage: (days) => usageOf(days),
+    logs: (limit, onlyErrors) => usage.recentRequests(limit, onlyErrors),
+    files: {
+      list: async () => ({ where: d.files.where, files: await d.files.list() }),
+      remove: deleteFile,
+      async uploadUrl(actor, key, contentType, size, replace) {
+        if (!Number.isSafeInteger(size) || size < 1 || size > d.files.maxBytes) throw new HTTPException(400, { message: `size must be 1 to ${d.files.maxBytes} bytes` });
+        if (!replace && (await d.files.list()).some((f) => f.key === key)) throw new HTTPException(409, { message: "A file with this key exists; set replace to overwrite it" });
+        const expiresIn = FILE_UPLOAD_SECONDS;
+        let url: string;
+        try {
+          url = await d.files.uploadUrl(key, { contentType, contentLength: size, expiresIn });
+        } catch (err) {
+          if (err instanceof HTTPException) throw err;
+          throw new HTTPException(400, { message: (err as Error).message });
+        }
+        act(actor, "file.upload_url", key, `${size} B ${contentType}`);
+        return { url, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString() };
+      },
+      maxBytes: d.files.maxBytes,
+    },
+    cron: {
+      jobs: () => d.cron.jobs(),
+      history: (name) => {
+        if (!d.cron.jobs().some((j) => j.name === name)) throw new HTTPException(404, { message: "No such job" });
+        return d.cron.history(name);
+      },
+      run: (actor, name) => {
+        if (!runCron(actor, name)) throw new HTTPException(409, { message: "The job is running already; one run at a time" });
+      },
+    },
+    exports: {
+      list: () => allExports().map((e) => ({ id: e.id, label: e.label, description: e.description ?? null, columns: e.columns })),
+      rows(actor, id, offset, limit) {
+        const dataset = exportOf(id);
+        const rows: unknown[][] = [];
+        let i = 0;
+        let more = false;
+        // Read only as far as the page needs: a generator over a statement is finished early, never held open.
+        for (const row of dataset.rows()) {
+          if (i++ < offset) continue;
+          if (rows.length === limit) {
+            more = true;
+            break;
+          }
+          rows.push(row.map(jsonCell));
+        }
+        act(actor, "data.export", id, `json ${offset}+${rows.length}`);
+        return { columns: dataset.columns, rows, more };
+      },
+    },
+    settings: settingsInfo,
+    testMail,
+    backup: async () => ({ databaseBytes: dbBytes(), addOn: Boolean(d.config.backup), ...(await d.backupStatus()) }),
   };
 }

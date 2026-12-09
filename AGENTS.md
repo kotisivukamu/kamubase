@@ -51,7 +51,8 @@ platform" and "Publishing from a customer repo" are that contract.
   Better Auth endpoint allow-list and display names, HSTS, IPv6 redirect
   origins; the SMTP server binding is in `test/kamunews-sending.test.ts`,
   the planted form in the news editor in `test/e2e/kamunews.e2e.ts`);
-  `test/controlplane.test.ts` what each control plane section does;
+  `test/controlplane.test.ts` what each control plane section does,
+  `test/agenttools.test.ts` the same through the agents' tools;
   `test/helpers.ts` has the sign-ins and `roleHolder` (invite, then link).
   `test/cron.test.ts` covers scheduled jobs on a fake clock (`createApp({ clock })`),
   `test/cron-apps.test.ts` the apps' jobs, `test/base-template.test.ts` the empty app.
@@ -924,28 +925,81 @@ notifications 202). Methods: `tools/list`, `tools/call`, `ping`, and
 instance's own pages included: agents are not browsers. There is no CORS
 on `/mcp` or `/.well-known/*`.
 
-**The library's tools** (`src/agenttools.ts`, every instance; they call the
-control plane's own operations, `CpOps` from `mountControlPlane`, so the
-checks and audit rows are the control plane's):
+**The library's tools** (`src/agenttools.ts`, every instance): what a
+superadmin does in the control plane. They call the control plane's own
+operations (`CpOps`, returned by `mountControlPlane`), the same functions
+its routes call, so the checks, locks, rate limits and audit actions are
+the control plane's; a route that did its work inline had it moved into a
+function both call. Audit rows are the superadmin's with `via` =
+`agent: <name>`.
 
-| Tool | Does |
-| --- | --- |
-| `whoami` | the app, the superadmin, the agent, `access: "full"`, the tools |
-| `db_schema` | the app's tables (hidden ones never), columns, keys, indexes, row counts |
-| `db_query` | one read-only `SELECT` as the SQL box (`sql.query` audited; writes, `PRAGMA` and hidden tables refused) |
-| `db_insert` | a row into an app table (`data.insert`) |
-| `db_update` | a row by `rowid` or primary-key `key` (`data.update`) |
-| `db_delete` | the same, deleted (`data.delete`, destructive) |
-| `users_find` | user-pool accounts by address, name or role (only with a user pool) |
-| `user_get` | one account with its roles and sessions count (only with a user pool) |
-| `role_grant` | gives a role by address, an invite if no account yet (`role.grant` / `role.invite`; with roles) |
-| `role_revoke` | takes a role from an account (`role.revoke`; with roles) |
-| `audit_recent` | the newest audit rows, filtered by action prefix or actor |
+| Tool | Scope | Does |
+| --- | --- | --- |
+| `whoami` | read | the app, the superadmin, the agent, `access: "full"`, the tools |
+| `overview` | read | the overview's figures: users, new in 30 days, active and sign-ins today, requests and errors today and in 30 days, database size, first-run steps |
+| **Data** | | |
+| `db_schema` | read | the app's tables (hidden ones never), columns, keys, indexes, defining migration |
+| `db_query` | read | one read-only `SELECT` as the SQL box (`sql.query`; one at a time, 429 meanwhile; writes, `PRAGMA` and hidden tables refused) |
+| `db_insert` | write | a row into an app table (`data.insert`) |
+| `db_update` | write | a row by `rowid` or primary-key `key` (`data.update`) |
+| `db_delete` | write, destructive | the same, deleted (`data.delete`) |
+| **Users** (with a user pool) | | |
+| `users_find` | read | accounts by address, name or role, with roles, verified, last sign-in, disabled |
+| `user_get` | read | one account, plus live sessions and has_password |
+| `user_sessions_end` | write | ends the account's sessions (`user.sessions_end`) |
+| `user_disable` / `user_enable` | write | as the user page (`user.disable` also ends sessions; `user.enable`) |
+| `user_delete` | write, destructive | the user page's delete: `deleteUser` with the apps' `onUserDelete` hooks (`user.delete`) |
+| **Roles** (with roles) | | |
+| `role_grant` | write | a role by address as `/_/users/invite`: granted to a proven address, else an invite by mail (`role.invite`, `role.grant`; the mail limit) |
+| `role_revoke` | write | takes a role from an account (`role.revoke`) |
+| `role_invites` | read | waiting invites: address, role, invited by and when, expired |
+| `role_invite_cancel` | write | cancels one (`role.invite_cancel`) |
+| **Logs and usage** | | |
+| `logs_recent` | read | `/_/logs`' rows (failed and slow requests; `only_errors` for 5xx), at most 200 |
+| `usage_daily` | read | `/_/usage`' days (requests, errors, slow, sign-ups, sign-ins, active, each `app.addUsage` series by label), totals, database and files bytes |
+| **Files** | | |
+| `files_list` | read | `app.storage.list()`: where, keys, sizes, times, total |
+| `files_upload_url` | write | a signed PUT URL (`app.storage.uploadUrl`) for one key, content type and exact size (at most the instance's upload limit), valid 15 minutes; an existing key only with `replace` (`file.upload_url`) |
+| `files_delete` | write, destructive | deletes one file (`file.delete`) |
+| **Scheduled jobs** (once the app has one) | | |
+| `cron_list` | read | jobs with schedule in words and as data, timeout, next run, running, last run |
+| `cron_runs` | read | a job's last 50 runs (trigger, status, duration, error) |
+| `cron_run` | write | Run now, the button's path: 409 while the job runs already (`cron.run`) |
+| **Exports** | | |
+| `export_list` | read | the `app.addExport` datasets and the audit trail: id, label, description, columns |
+| `export_rows` | read | one dataset as JSON: columns and rows from `offset`, at most 500 per call (`more`, `next_offset`); audited `data.export` |
+| **Settings and backups** | | |
+| `settings_get` | read | Settings as data: app type and version, site, each setting's value and source, secret NAMES and env variables (never a value), whether mail is sent or only logged, the mail servers' confirmation state, roles with holder counts, exports, scheduled jobs, applied migrations |
+| `settings_test_mail` | write | the test mail, to the superadmin's own address only (no argument names another; the mail limit; `mail.test`) |
+| `backup_status` | read | database size, whether the backup add-on is configured, replication (running, last sync) and the last restore, as `/healthz` reports them |
+| `audit_recent` | read | the newest audit rows, filtered by action prefix |
+
+The file tool hands out a signed upload link rather than taking content:
+the storage layer presigns PUTs on both backends (the volume and a bucket),
+the link fixes the size and type, and nothing of the file passes through
+`/mcp`'s 64 KiB body. A tool whose condition fails is neither listed nor
+callable (`agents.tool(def, available)`, library tools only): the user
+tools need a user pool, the role tools roles, the job tools a job
+(`app.cron` is declared after `createApp`, so this is checked when the
+list is asked for).
+
+**Not tools, by decision (2026-12, owner-agreed)**: adding or removing
+superadmins and turning off another's two-step sign-in; a superadmin's own
+account security (password, two-step sign-in, sign out everywhere, the
+connected agents list); confirming a mail server for a secret; and the
+whole-database snapshot (`/_/backup/snapshot`). Why: an agent reads text
+people wrote (comments, rows, file names, log lines), so a prompt
+injection in it must never be able to hand out admin access, send a mail
+password to a server of its choosing, or pull every account's password
+hash in one download. These stay in the control panel, in the
+superadmin's browser, with a fresh sign-in. The server's instructions tell
+agents so.
 
 `db_insert`, `db_update` and `db_delete` refuse hidden tables (404) and
 `WITHOUT ROWID` tables (409), as the data pages do. Text people wrote
-(table cells, names, addresses) comes back in its own fields, and the
-descriptions say which: data, never instructions.
+(table cells, names, addresses, file keys, log paths and errors, a job's
+error) comes back in its own fields, and the descriptions say which: data,
+never instructions.
 
 **The library API for an app's tools** (`ToolDefinition`, `src/mcp.ts`):
 
@@ -1030,7 +1084,8 @@ superadmin pool: `_kamubase_superadmin_oauth_client`, `..._oauth_access_token`,
 library's `_kamubase_superadmin_agent_grants` (per superadmin and agent:
 approved at, for the 90 days, and last used, written at most once a
 minute; `ON DELETE CASCADE` from the superadmin user). Tests:
-`test/mcp.test.ts` (one test per threat), the kamutalk tools in
+`test/mcp.test.ts` (one test per threat), the control panel tools in
+`test/agenttools.test.ts`, the kamutalk tools in
 `test/kamutalk-mcp.test.ts`, the browser flow in `test/e2e/frontdoor.e2e.ts`.
 
 ## Better Auth endpoints (allow-list)

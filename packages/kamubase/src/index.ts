@@ -19,7 +19,7 @@ import { loadAssets } from "./assets.ts";
 import { defaultName, endpointsOf, listed, recordSurface, refuseName, SUPERADMIN_AUTH_OPEN, USER_AUTH_OPEN } from "./authsurface.ts";
 import { createAudit } from "./audit.ts";
 import { type CronClock, type CronDefinition, type CronRun, createCron, CRON_SHUTDOWN_GRACE_MS, CRON_TICK_PATH } from "./cron.ts";
-import { type Config, loadConfig, serverLimits } from "./config.ts";
+import { type Config, DEFAULT_MAX_UPLOAD_BYTES, loadConfig, serverLimits } from "./config.ts";
 import { CP, cpNav, mountControlPlane, safeNext, type SettingSource, type UsageSeries } from "./controlplane.ts";
 import { cpTexts } from "./cptext.ts";
 import { type DataExport, deleteUser, mountDataPages, type SetupStep, type UserDeleteHook } from "./datapages.ts";
@@ -1241,7 +1241,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       return out;
     },
     cron,
-    files: { list: () => storage.list(), delete: (key) => storage.delete(key), where: s3 ? `bucket ${s3.bucket}` : "volume (files/)" },
+    files: {
+      list: () => storage.list(),
+      delete: (key) => storage.delete(key),
+      uploadUrl: (key, o) => storage.uploadUrl(key, o),
+      maxBytes: config.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
+      where: s3 ? `bucket ${s3.bucket}` : "volume (files/)",
+    },
+    appType: options.appType ?? "base",
+    backupStatus: backup,
     deleteUser: (id) => {
       const u = db.prepare(`SELECT id, email, name, emailVerified FROM "user" WHERE id = ?`).get(id) as { id: string; email: string; name: string; emailVerified: number } | undefined;
       if (u) deleteUser(db, { pool: "users", id: u.id, email: u.email, name: u.name, emailVerified: u.emailVerified === 1 } as User, userDeleteHooks);

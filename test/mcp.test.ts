@@ -19,7 +19,11 @@ const BASE = `https://${HOST}`;
 const OWNER = "omistaja@example.fi";
 const EDITOR = "toimittaja@example.fi";
 
-const LIBRARY_TOOLS = ["whoami", "db_schema", "db_query", "db_insert", "db_update", "db_delete", "users_find", "user_get", "role_grant", "role_revoke", "audit_recent"];
+const CORE_HEAD = ["whoami", "overview", "db_schema", "db_query", "db_insert", "db_update", "db_delete"];
+const USER_TOOLS = ["users_find", "user_get", "user_sessions_end", "user_disable", "user_enable", "user_delete"];
+const ROLE_TOOLS = ["role_grant", "role_revoke", "role_invites", "role_invite_cancel"];
+const CORE_TAIL = ["logs_recent", "usage_daily", "files_list", "files_upload_url", "files_delete", "export_list", "export_rows", "settings_get", "settings_test_mail", "backup_status", "audit_recent"];
+const LIBRARY_TOOLS = [...CORE_HEAD, ...USER_TOOLS, ...ROLE_TOOLS, ...CORE_TAIL];
 const AGENT_TABLES = [
   "_kamubase_superadmin_oauth_client",
   "_kamubase_superadmin_oauth_access_token",
@@ -365,7 +369,7 @@ test("an instance without a user pool serves /mcp too, without the user tools", 
   });
   const call = browser(app, BASE);
   const agent = await connectAgent(call, mail, BASE, OWNER);
-  assert.deepEqual((await rpc(call, agent.accessToken, "tools/list")).body.result.tools.map((t: any) => t.name), ["whoami", "db_schema", "db_query", "db_insert", "db_update", "db_delete", "audit_recent"]);
+  assert.deepEqual((await rpc(call, agent.accessToken, "tools/list")).body.result.tools.map((t: any) => t.name), [...CORE_HEAD, ...CORE_TAIL]);
   app.close();
 });
 
