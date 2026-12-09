@@ -30,13 +30,42 @@ export interface AppliedMigration {
 }
 
 /**
- * Applies `*.sql` files from each folder in the order given (an app's, then a
- * customer's), within a folder in filename order, each in its own
- * transaction. Files are recorded by bare filename, so names must be unique
- * across folders. An applied file must never change: a different checksum
+ * A folder of `*.sql` migration files and its label: a blueprint's name
+ * (`comments` for migrations/comments/) or, for a folder an app passes
+ * itself, the folder's own name (`app` for migrations/app/).
+ */
+export interface MigrationFolder {
+  label: string;
+  dir: string;
+}
+
+/** A migration folder's label: a folder name (letters, digits, ., - and _). */
+export const MIGRATION_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function sqlFiles(dir: string): string[] | null {
+  try {
+    return readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * Applies `*.sql` files from each folder in the order given (the blueprints'
+ * folders, then the app's own), within a folder in filename order, each in
+ * its own transaction. The ledger records each file by its folder's label
+ * and name, `comments/001_comments.sql`, so two folders may both have an
+ * `001_init.sql`. An applied file must never change: a different checksum
  * stops the boot, because the database no longer matches what the repo says.
  */
-export function runMigrations(db: DatabaseSync, dirs: string | string[]): string[] {
+export function runMigrations(db: DatabaseSync, folders: MigrationFolder[]): string[] {
+  const labels = new Set<string>();
+  for (const { label, dir } of folders) {
+    if (!MIGRATION_LABEL.test(label)) throw new Error(`Migration folder ${dir}: its label "${label}" must be a folder name of letters, digits, ., - and _.`);
+    if (labels.has(label)) throw new Error(`Two migration folders are both labelled "${label}" (${folders.filter((f) => f.label === label).map((f) => f.dir).join(" and ")}). Each folder needs a name of its own.`);
+    labels.add(label);
+  }
   db.exec(
     `CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
        name TEXT PRIMARY KEY,
@@ -44,30 +73,21 @@ export function runMigrations(db: DatabaseSync, dirs: string | string[]): string
        applied_at TEXT NOT NULL DEFAULT (datetime('now'))
      )`,
   );
-  const files: { name: string; dir: string }[] = [];
-  const folderOf = new Map<string, string>();
-  for (const dir of typeof dirs === "string" ? [dirs] : dirs) {
-    let names: string[];
-    try {
-      names = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw err;
-    }
-    for (const name of names) {
-      const other = folderOf.get(name);
-      if (other !== undefined) {
-        throw new Error(`Migration ${name} is in both ${other} and ${dir}. File names must be unique across migration folders.`);
-      }
-      folderOf.set(name, dir);
-      files.push({ name, dir });
-    }
+  const bare = db.prepare(`SELECT name FROM ${MIGRATIONS_TABLE} WHERE instr(name, '/') = 0 LIMIT 1`).get() as { name: string } | undefined;
+  if (bare) {
+    throw new Error(
+      `Migration ${bare.name} was recorded without its folder: this database was made by a kamubase before migration folders (0.2). Start from an empty database.`,
+    );
+  }
+  const files: { name: string; dir: string; file: string }[] = [];
+  for (const { label, dir } of folders) {
+    for (const file of sqlFiles(dir) ?? []) files.push({ name: `${label}/${file}`, dir, file });
   }
   const seen = db.prepare(`SELECT checksum FROM ${MIGRATIONS_TABLE} WHERE name = ?`);
   const record = db.prepare(`INSERT INTO ${MIGRATIONS_TABLE} (name, checksum) VALUES (?, ?)`);
   const applied: string[] = [];
-  for (const { name, dir } of files) {
-    const sql = readFileSync(join(dir, name), "utf8");
+  for (const { name, dir, file } of files) {
+    const sql = readFileSync(join(dir, file), "utf8");
     const checksum = createHash("sha256").update(sql).digest("hex");
     const row = seen.get(name) as { checksum: string } | undefined;
     if (row) {
@@ -118,42 +138,69 @@ export function volumeAuthSecret(dataDir: string): string {
   return secret;
 }
 
-/** Which migration file made each table, and each column added later by ALTER TABLE. */
+/** Which migration file made each table, and each column added later by ALTER TABLE (`<label>/<file>`). */
 export type SchemaSources = Map<string, { file: string; columns: Map<string, string> }>;
+
+const IDENT = String.raw`["\`\[]?([A-Za-z_][\w]*)["\`\]]?`;
+
+/** The tables a migration's SQL creates (a rough reading, comments dropped). */
+export function createdTables(sql: string): string[] {
+  const text = sql.replace(/--[^\n]*/g, "");
+  return [...text.matchAll(new RegExp(String.raw`CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${IDENT}`, "gi"))].map((m) => m[1]!);
+}
 
 /**
  * Reads the migration folders once (at boot) for the control plane's "defined
  * in": `CREATE TABLE name` gives a table its file, `ALTER TABLE name ADD
  * [COLUMN] col` a column its own. A rough reading of SQL, for showing where
- * to look, never for deciding anything.
+ * to look and for telling two blueprints that make the same table apart,
+ * never for deciding what runs.
  */
-export function schemaSources(dirs: string[]): SchemaSources {
+export function schemaSources(folders: MigrationFolder[]): SchemaSources {
   const out: SchemaSources = new Map();
-  const ident = String.raw`["\`\[]?([A-Za-z_][\w]*)["\`\]]?`;
-  for (const dir of dirs) {
+  for (const { label, dir } of folders) {
     let names: string[];
     try {
       names = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
     } catch {
       continue;
     }
-    for (const name of names) {
-      const sql = readFileSync(join(dir, name), "utf8").replace(/--[^\n]*/g, "");
-      for (const m of sql.matchAll(new RegExp(String.raw`CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${ident}`, "gi"))) {
-        out.set(m[1]!, { file: name, columns: new Map() });
-      }
-      for (const m of sql.matchAll(new RegExp(String.raw`ALTER\s+TABLE\s+${ident}\s+ADD\s+(?:COLUMN\s+)?${ident}`, "gi"))) {
+    for (const file of names) {
+      const name = `${label}/${file}`;
+      const sql = readFileSync(join(dir, file), "utf8").replace(/--[^\n]*/g, "");
+      for (const table of createdTables(sql)) out.set(table, { file: name, columns: new Map() });
+      for (const m of sql.matchAll(new RegExp(String.raw`ALTER\s+TABLE\s+${IDENT}\s+ADD\s+(?:COLUMN\s+)?${IDENT}`, "gi"))) {
         out.get(m[1]!)?.columns.set(m[2]!, name);
       }
-      for (const m of sql.matchAll(new RegExp(String.raw`ALTER\s+TABLE\s+${ident}\s+RENAME\s+TO\s+${ident}`, "gi"))) {
+      for (const m of sql.matchAll(new RegExp(String.raw`ALTER\s+TABLE\s+${IDENT}\s+RENAME\s+TO\s+${IDENT}`, "gi"))) {
         const was = out.get(m[1]!);
         if (was) {
           out.delete(m[1]!);
           out.set(m[2]!, was);
         }
       }
-      for (const m of sql.matchAll(new RegExp(String.raw`DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?${ident}`, "gi"))) out.delete(m[1]!);
+      for (const m of sql.matchAll(new RegExp(String.raw`DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?${IDENT}`, "gi"))) out.delete(m[1]!);
     }
   }
   return out;
+}
+
+/**
+ * One line for each table that the migrations of two folders both create
+ * (two blueprints with a `settings` table), naming both. Read before
+ * anything runs, so such a pair never half-migrates.
+ */
+export function tableClashes(folders: MigrationFolder[]): string[] {
+  const owner = new Map<string, string>();
+  const problems: string[] = [];
+  for (const { label, dir } of folders) {
+    const mine = new Set<string>();
+    for (const file of sqlFiles(dir) ?? []) for (const t of createdTables(readFileSync(join(dir, file), "utf8"))) mine.add(t.toLowerCase());
+    for (const t of mine) {
+      const other = owner.get(t);
+      if (other !== undefined) problems.push(`The table ${t} is created by the migrations of both ${other} and ${label}.`);
+      else owner.set(t, label);
+    }
+  }
+  return problems;
 }

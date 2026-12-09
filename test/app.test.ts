@@ -69,7 +69,7 @@ test("an edited migration stops the boot", async () => {
   void dir;
 });
 
-test("several migration folders apply in order, keep bare names, and refuse duplicate names", async () => {
+test("several migration folders apply in order, are recorded as folder/file, and two folders of one name are refused", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kamubase-"));
   const appDir = join(dir, "app");
   const customerDir = join(dir, "customer");
@@ -87,14 +87,29 @@ test("several migration folders apply in order, keep bare names, and refuse dupl
     instanceId: "",
   };
   const app = await createApp({ migrations: [appDir, new URL(`file://${customerDir}/`)], config });
-  const rows = app.db.prepare("SELECT name FROM _kamubase_migrations ORDER BY rowid").all() as { name: string }[];
-  assert.deepEqual(rows.map((r) => r.name), ["001_courses.sql", "000_extra.sql"]);
+  const names = (a: { db: import("node:sqlite").DatabaseSync }) => (a.db.prepare("SELECT name FROM _kamubase_migrations ORDER BY rowid").all() as { name: string }[]).map((r) => r.name);
+  assert.deepEqual(names(app), ["app/001_courses.sql", "customer/000_extra.sql"]);
   app.close();
-  // A second boot applies nothing new.
-  const again = await createApp({ migrations: [appDir, customerDir], config });
-  again.close();
+  // A second boot applies nothing new; the same file name in another folder is another migration.
   writeFileSync(join(customerDir, "001_courses.sql"), "SELECT 1;");
-  await assert.rejects(createApp({ migrations: [appDir, customerDir], config }), /001_courses\.sql is in both .*unique across migration folders/);
+  const again = await createApp({ migrations: [appDir, customerDir], config });
+  assert.deepEqual(names(again), ["app/001_courses.sql", "customer/000_extra.sql", "customer/001_courses.sql"]);
+  again.close();
+  // Two folders named alike would share ledger names.
+  const other = join(dir, "elsewhere", "app");
+  mkdirSync(other, { recursive: true });
+  await assert.rejects(createApp({ migrations: [appDir, other], config }), /Two migration folders are both labelled "app"/);
+  // A table two folders both create is refused before anything runs.
+  const third = join(dir, "third");
+  mkdirSync(third);
+  writeFileSync(join(third, "001_more.sql"), "CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY);");
+  await assert.rejects(createApp({ migrations: [appDir, third], config }), /The table courses is created by the migrations of both app and third/);
+  // A ledger from before migration folders (bare names) stops the boot.
+  const legacy = await createApp({ config: { ...config, dataDir: join(dir, "legacy") } });
+  legacy.db.exec("CREATE TABLE _kamubase_migrations (name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL DEFAULT (datetime('now')))");
+  legacy.db.prepare("INSERT INTO _kamubase_migrations (name, checksum) VALUES ('001_old.sql', 'x')").run();
+  legacy.close();
+  await assert.rejects(createApp({ migrations: [appDir], config: { ...config, dataDir: join(dir, "legacy") } }), /recorded without its folder/);
 });
 
 test("CORS answers only the trusted site origin", async () => {

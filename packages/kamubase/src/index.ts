@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import type { Server as HttpServer } from "node:http";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import { serve, type ServerType } from "@hono/node-server";
@@ -24,7 +25,8 @@ import { CP, cpNav, mountControlPlane, safeNext, type SettingSource, type UsageS
 import { cpTexts } from "./cptext.ts";
 import { type DataExport, deleteUser, mountDataPages, type SetupStep, type UserDeleteHook } from "./datapages.ts";
 import { backupHealth } from "./backup.ts";
-import { openDatabase, runMigrations, schemaSources, volumeAuthSecret } from "./db.ts";
+import { BLUEPRINT_NAME, type Blueprint } from "./blueprint.ts";
+import { type MigrationFolder, openDatabase, runMigrations, schemaSources, tableClashes, volumeAuthSecret } from "./db.ts";
 import { createMailServers } from "./mailservers.ts";
 import { CSRF_FIELD, CSRF_HEADER, csrfTokens, withCsrf } from "./csrf.ts";
 import { createOwnMailer, type OwnMailer, type TransportSettings } from "./outbound.ts";
@@ -50,6 +52,10 @@ import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolArea, type ToolDefinitio
 import { createUsage } from "./usage.ts";
 
 export { HTTPException } from "hono/http-exception";
+// The user pool's link sign-in with an app's own mail (`createApp({ auth })`), from the library's one copy of Better Auth.
+export { magicLink } from "better-auth/plugins";
+export { BLUEPRINT_NAME, type Blueprint, defineBlueprint } from "./blueprint.ts";
+export type { MigrationFolder } from "./db.ts";
 export type { Context } from "hono";
 export type { DatabaseSync } from "node:sqlite";
 export type { BackupConfig, Config, S3Config, ServerLimits } from "./config.ts";
@@ -147,6 +153,8 @@ export interface AuthHelpers {
   sendEmail: SendEmail;
   config: Config;
   env: Env;
+  /** The site settings, its language included (for the wording of an app's own sign-in mail). */
+  site: Site;
 }
 
 /** Role powers count only for a sign-in at most this old (a sliding session renewal does not extend them). */
@@ -159,11 +167,20 @@ export const MAX_BODY_LIMIT = 64 * 1024 * 1024;
 
 export interface CreateAppOptions {
   /**
-   * Folder of `*.sql` migration files, usually `new URL("../migrations", import.meta.url)`,
-   * or several folders applied in the order given (an app's, then a customer's).
-   * File names must be unique across the folders.
+   * The app's own folder of `*.sql` migration files, usually
+   * `new URL("../migrations/app", import.meta.url)`, or several folders,
+   * applied in the order given after the blueprints'. The ledger records a
+   * file as `<folder name>/<file>` (`app/001_notes.sql`), so folder names
+   * must differ from each other and from the blueprints' names.
    */
   migrations?: string | URL | (string | URL)[];
+  /**
+   * The blueprints mounted on this app (`blueprints: [comments(), courses()]`),
+   * in this order: their migrations first (each folder recorded under the
+   * blueprint's name), then the app's own, then each blueprint's `install`.
+   * See AGENTS.md, "Blueprints".
+   */
+  blueprints?: readonly Blueprint<any>[];
   /**
    * The user pool, at `/auth`: the audience and the role-holders. `true`
    * (default): anyone may sign up. `"invite-only"`: no sign-up surface at
@@ -318,6 +335,12 @@ export interface App {
   cron(job: CronJob): void;
   /** Roles of user accounts. Granted by superadmins in the control plane only. */
   roles: Roles;
+  /** What a mounted blueprint's `install` returned (its API), by the blueprint itself. Throws for one not mounted. */
+  blueprint<API>(blueprint: Blueprint<API>): API;
+  /** Runs at the start of `close()`, before the database closes (a blueprint's timers, a flag its loops check). */
+  onClose(hook: () => void): void;
+  /** Runs once `listen()` has started the server (work a blueprint does at start, such as a first sync). */
+  onListen(hook: () => void): void;
   storage: Storage;
   /** The instance's secrets, from env `KB_SECRET_<NAME>` as it was at start (`app.secrets.get("NAME")`). Read-only. */
   secrets: Secrets;
@@ -421,8 +444,28 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const userPool = options.users !== false;
   const inviteOnly = options.users === "invite-only";
   if (!userPool && options.auth) throw new Error("createApp: `auth` configures the user pool, and `users: false` turns it off. Pass one of them.");
-  if (!userPool && options.roles?.length) throw new Error("createApp: roles belong to user accounts; `users: false` has none.");
-  const roleDefs = options.roles ?? [];
+  const blueprints = options.blueprints ?? [];
+  const blueprintNames = new Set<string>();
+  for (const b of blueprints) {
+    if (typeof b?.name !== "string" || !BLUEPRINT_NAME.test(b.name) || typeof b.install !== "function") {
+      throw new Error(`createApp: blueprints must be made with defineBlueprint (a name of lowercase letters, digits and -, and install), not ${JSON.stringify(b?.name)}`);
+    }
+    if (blueprintNames.has(b.name)) throw new Error(`createApp: the blueprint ${b.name} is mounted twice`);
+    blueprintNames.add(b.name);
+  }
+  // Who registered what, for an error that names both sides of a clash.
+  const ownerName = (owner: string) => (owner === "" ? "the app itself" : `the blueprint ${owner}`);
+  const roleOwner = new Map<string, string>();
+  const roleDefs: RoleDefinition[] = [];
+  for (const [owner, defs] of [["", options.roles ?? []] as const, ...blueprints.map((b) => [b.name, b.roles ?? []] as const)]) {
+    for (const d of defs) {
+      const other = roleOwner.get(d.name);
+      if (other !== undefined) throw new Error(`createApp: the role ${d.name} is declared by both ${ownerName(other)} and ${ownerName(owner)}. Rename one of them (a blueprint's code is in src/<name>/).`);
+      roleOwner.set(d.name, owner);
+      roleDefs.push(d);
+    }
+  }
+  if (!userPool && roleDefs.length) throw new Error("createApp: roles belong to user accounts; `users: false` has none.");
   validateRoles(roleDefs);
   const env = options.env ?? readEnv();
   const config = options.config ?? loadConfig(env);
@@ -450,7 +493,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // ---------- The user pool: the audience and the role-holders ----------
 
-  const extraAuth = typeof options.auth === "function" ? options.auth({ sendEmail, config, env }) : options.auth;
+  const extraAuth = typeof options.auth === "function" ? options.auth({ sendEmail, config, env, site }) : options.auth;
   if (extraAuth && "databaseHooks" in extraAuth) throw new Error("createApp: the user pool's databaseHooks are the library's (roles, sign-in records).");
   const ownMagicLink = (extraAuth?.plugins ?? []).some((p) => p.id === "magic-link");
   if (inviteOnly && ownMagicLink) throw new Error("createApp: an invite-only user pool uses the library's own sign-in link.");
@@ -593,14 +636,28 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         secretAccessKey: secrets.find("AWS_SECRET_ACCESS_KEY"),
       }))
     : local!.storage;
-  const migrationDirs = (options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) =>
-    typeof d === "string" ? d : fileURLToPath(d),
-  );
-  if (migrationDirs.length) {
-    const applied = runMigrations(db, migrationDirs);
+  // The blueprints' folders first (labelled with their names), then the app's own (labelled with the folder's name).
+  const pathOf = (d: string | URL) => (typeof d === "string" ? d : fileURLToPath(d)).replace(/[\\/]+$/, "");
+  const migrationFolders: MigrationFolder[] = [
+    ...blueprints.flatMap((b) => (b.migrations === undefined ? [] : [{ label: b.name, dir: pathOf(b.migrations) }])),
+    ...(options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) => ({ label: basename(pathOf(d)), dir: pathOf(d) })),
+  ];
+  const tableProblems = tableClashes(migrationFolders);
+  if (tableProblems.length) {
+    db.close();
+    throw new Error(`createApp: ${tableProblems.join(" ")} Rename the table in one of them (a blueprint's migrations are in migrations/<name>/).`);
+  }
+  if (migrationFolders.length) {
+    let applied: string[];
+    try {
+      applied = runMigrations(db, migrationFolders);
+    } catch (err) {
+      db.close();
+      throw err;
+    }
     if (applied.length > 0) console.log(`kamubase: applied migrations ${applied.join(", ")}`);
   }
-  const schema = schemaSources(migrationDirs);
+  const schema = schemaSources(migrationFolders);
 
   // ---------- Superadmins: the control plane ----------
 
@@ -1056,7 +1113,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     base,
     version,
     appType: options.appType ?? "base",
-    instructions: options.agentInstructions,
+    instructions: [...blueprints.map((b) => b.agentInstructions), options.agentInstructions].filter((t): t is string => Boolean(t?.trim())).join("\n\n") || undefined,
     pool: superadmins,
     getSuperadmin,
     record: (email, action, target, detail, via) => audit.record("superadmin", email, action, target ?? null, detail ?? null, via ?? null),
@@ -1339,8 +1396,30 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     root.get("/site.css", (c) => c.body("", 200, { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }));
   };
 
+  // The blueprint installing now ("" outside an install: the app's own code), and who registered each name.
+  let installing = "";
+  const owners = new Map<string, string>();
+  const claim = (kind: string, name: string) => {
+    const key = `${kind} ${name}`;
+    const other = owners.get(key);
+    if (other !== undefined && other !== installing) {
+      throw new Error(`${ownerName(installing)} adds the ${kind} ${name}, which ${ownerName(other)} already has. Rename one of them (a blueprint's code is in src/<name>/).`);
+    }
+    owners.set(key, installing);
+  };
+  const installed = new Map<Blueprint<unknown>, unknown>();
+  const closeHooks: (() => void)[] = [];
+  const listenHooks: (() => void)[] = [];
+
   let server: ServerType | undefined;
   const close = () => {
+    for (const hook of closeHooks.splice(0)) {
+      try {
+        hook();
+      } catch (err) {
+        console.error("kamubase: a close hook failed:", err);
+      }
+    }
     server?.close();
     // close() only stops new connections: a kept-alive one would go on being
     // served by this app after its database is closed (a 500 for the client).
@@ -1390,9 +1469,18 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       if (actor.pool !== "superadmin" || !via) throw new Error("app.audit: records what a user (a role-holder) did, or a tool's ctx.superadmin");
       audit.record("superadmin", actor.email, action, target ?? null, detail ?? null, via);
     },
-    toolArea: (def) => agents.area(def),
-    tool: (def) => agents.tool(def),
-    cron: (job) => cron.define(job),
+    toolArea: (def) => {
+      claim("tool area", def.name);
+      agents.area(def);
+    },
+    tool: (def) => {
+      claim("tool", def.name);
+      agents.tool(def);
+    },
+    cron: (job) => {
+      claim("scheduled job", job.name);
+      cron.define(job);
+    },
     sendEmail,
     sendEmailBatch: mailer.sendBatch,
     mailEvents: mailer.events,
@@ -1412,7 +1500,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         smtp: { clientName: new URL(config.baseUrl).hostname, allowPrivate: config.mailAllowPrivate ?? false, ca: options.smtpCa },
       }),
     clientIp: callerIp,
-    rateLimit,
+    rateLimit: (rule) => {
+      claim("rate limit", rule.name);
+      return rateLimit(rule);
+    },
     tooMany,
     bodyLimit: (path, maxBytes) => {
       const prefix = path.endsWith("/*");
@@ -1424,6 +1515,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     },
     addSetupStep: (step) => void setupSteps.push(step),
     addExport: (dataset) => {
+      claim("export", dataset.id);
       if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(dataset.id) || dataset.id === "audit" || exports.some((e) => e.id === dataset.id)) {
         throw new Error(`addExport: id must be a unique slug, not ${dataset.id}`);
       }
@@ -1436,6 +1528,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     },
     addAuditLabels: (labels) => void Object.assign(auditLabels, labels),
     roles,
+    blueprint: <API>(blueprint: Blueprint<API>): API => {
+      if (!installed.has(blueprint as Blueprint<unknown>)) throw new Error(`app.blueprint: ${blueprint?.name ?? "that"} is not mounted on this app (createApp({ blueprints }))`);
+      return installed.get(blueprint as Blueprint<unknown>) as API;
+    },
+    onClose: (hook) => void closeHooks.push(hook),
+    onListen: (hook) => void listenHooks.push(hook),
     storage,
     secrets,
     listen() {
@@ -1469,6 +1567,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       }
       // What fell due while the machine slept runs now (once), then the timer takes over.
       cron.start();
+      for (const hook of listenHooks) hook();
       return server;
     },
     close,
@@ -1479,6 +1578,37 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     },
   };
   recordSurface(self, auth ? endpointsOf(auth.api as unknown as Record<string, unknown>) : [], superadmins.endpoints);
+
+  // ---------- Blueprints ----------
+
+  // Each blueprint's routes are those it added while installing; a method
+  // and path another blueprint has already is a clash (the second would never answer).
+  const routeKey = (r: { method: string; path: string }) => `${r.method} ${r.path}`;
+  const routeOwner = new Map<string, string>();
+  for (const b of blueprints) {
+    const [rootBefore, pagesBefore] = [root.routes.length, pages.routes.length];
+    installing = b.name;
+    try {
+      installed.set(b, await b.install(self));
+      const added = [...root.routes.slice(rootBefore).map((r) => ({ ...r, where: "route" })), ...pages.routes.slice(pagesBefore).map((r) => ({ ...r, where: "page" }))];
+      for (const r of added) {
+        // Middleware (`use`) is registered for ALL methods; only handlers clash.
+        if (r.method === "ALL") continue;
+        const key = `${r.where} ${routeKey(r)}`;
+        const other = routeOwner.get(key);
+        if (other !== undefined && other !== b.name) {
+          throw new Error(`the blueprints ${other} and ${b.name} both add the ${r.where} ${routeKey(r)}. Change the path in one of them (a blueprint's code is in src/<name>/).`);
+        }
+        routeOwner.set(key, b.name);
+      }
+    } catch (err) {
+      close();
+      const message = (err as Error)?.message ?? String(err);
+      throw new Error(`createApp: blueprint ${b.name}: ${message}`, { cause: err });
+    } finally {
+      installing = "";
+    }
+  }
   return self;
 }
 
