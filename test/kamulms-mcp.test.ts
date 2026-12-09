@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { createLms } from "../apps/kamulms/src/app.ts";
+import { createLms } from "./blueprint-apps.ts";
 import { browser, callTool, connectAgent, type Mail, rpc, userSignIn } from "./helpers.ts";
 
 const HOST = "kurssit.example.fi";

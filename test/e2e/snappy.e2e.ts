@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
-import { createTalk, type Talk } from "../../apps/kamutalk/src/app.ts";
+import { createTalk, type Talk } from "../blueprint-apps.ts";
 import { html } from "../../packages/kamubase/dist/index.js";
 import { browser as caller, type Call, cookiesOf, linkIn, type Mail, roleHolder, superadminSignIn, userSignUp } from "../helpers.ts";
 import { freePort, type Proxy, startProxy } from "./proxy.ts";

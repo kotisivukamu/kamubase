@@ -32,7 +32,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 const p90 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * 0.9))]!;
 
 async function measure(label: string, root: string) {
-  const { createTalk } = (await import(pathToFileURL(join(root, "apps/kamutalk/src/app.ts")).href)) as typeof import("../../apps/kamutalk/src/app.ts");
+  const { createTalk } = (await import(pathToFileURL(join(root, "test/blueprint-apps.ts")).href)) as typeof import("../blueprint-apps.ts");
   const [appPort, proxyPort] = [await freePort(), await freePort()];
   const base = `http://127.0.0.1:${proxyPort}`;
   const dataDir = mkdtempSync(join(tmpdir(), "kamubase-measure-"));

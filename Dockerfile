@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
-# Builds one workspace package into an image, by package name:
-#   docker build --build-arg APP=@kamubase/comments .   (or @kamubase/courses, @kamubase/newsletter,
-#   kamubase-template: the empty app, templates/base, the default)
-# The deploy copies the package's published files (dist, src, migrations,
-# public for the apps) plus its production dependencies.
+# Builds the empty app (templates/base, package kamubase-template) into an
+# image: docker build . An app with a blueprint is run from a customer repo
+# made by scripts/repo-template/generate.ts (see "Running an instance by
+# hand" in AGENTS.md). The deploy copies the template's files plus its
+# production dependencies.
 FROM node:26-slim AS build
 ARG APP=kamubase-template
 RUN npm install -g pnpm@11.3.0

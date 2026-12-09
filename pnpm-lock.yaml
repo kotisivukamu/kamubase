@@ -21,14 +21,11 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
 
-  apps/kamulms:
+  blueprints/comments:
     dependencies:
       '@kamubase/core':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/kamubase
-      better-auth:
-        specifier: ^1.7.29
-        version: 1.7.29(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -37,10 +34,23 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
-  apps/kamunews:
+  blueprints/courses:
     dependencies:
       '@kamubase/core':
-        specifier: workspace:^
+        specifier: workspace:*
+        version: link:../../packages/kamubase
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  blueprints/newsletter:
+    dependencies:
+      '@kamubase/core':
+        specifier: workspace:*
         version: link:../../packages/kamubase
     devDependencies:
       '@emotion/cache':
@@ -64,19 +74,6 @@ importers:
       react-dom:
         specifier: 19.2.9
         version: 19.2.9(react@19.2.9)
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-
-  apps/kamutalk:
-    dependencies:
-      '@kamubase/core':
-        specifier: workspace:^
-        version: link:../../packages/kamubase
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -111,45 +108,6 @@ importers:
       '@kamubase/core':
         specifier: workspace:^
         version: link:../../packages/kamubase
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-
-  templates/lms:
-    dependencies:
-      '@kamubase/courses':
-        specifier: workspace:^
-        version: link:../../apps/kamulms
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-
-  templates/news:
-    dependencies:
-      '@kamubase/newsletter':
-        specifier: workspace:^
-        version: link:../../apps/kamunews
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-
-  templates/talk:
-    dependencies:
-      '@kamubase/comments':
-        specifier: workspace:^
-        version: link:../../apps/kamutalk
     devDependencies:
       '@types/node':
         specifier: ^26.6.11

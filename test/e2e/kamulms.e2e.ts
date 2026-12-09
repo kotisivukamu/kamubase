@@ -13,7 +13,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
-import { createLms, type Lms } from "../../apps/kamulms/src/app.ts";
+import { createLms, type Lms } from "../blueprint-apps.ts";
 import { selfSigned } from "../smtp-helpers.ts";
 
 interface Mail {

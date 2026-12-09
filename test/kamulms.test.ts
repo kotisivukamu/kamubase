@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createLms, fileKeyName, LMS_LIMITS, type LmsOptions } from "../apps/kamulms/src/app.ts";
+import { fileKeyName, LMS_LIMITS } from "../blueprints/courses/src/courses/index.ts";
+import { createLms, type LmsOptions } from "./blueprint-apps.ts";
 import { csrfHeaders } from "./helpers.ts";
 
 const HOST = "kurssit.example.fi";
@@ -214,7 +215,7 @@ test("KAMUBASE_SITE_LANG=en sends English email; a bad value stops the boot", as
   assert.equal(ctx.mail.at(-1)!.subject, "Sign-in link");
   assert.match(ctx.mail.at(-1)!.text, /valid for a limited time and works once/);
   ctx.app.close();
-  await assert.rejects(setup({ env: { KAMUBASE_SITE_LANG: "sv" } }), /KAMUBASE_SITE_LANG must be fi or en for @kamubase\/courses/);
+  await assert.rejects(setup({ env: { KAMUBASE_SITE_LANG: "sv" } }), /blueprint courses: KAMUBASE_SITE_LANG must be fi or en for the courses/);
 });
 
 // ---------- Visibility and gates ----------
@@ -975,14 +976,14 @@ test("input is validated with clear 400 errors", async () => {
 
 test("a customer's extra migrations folder runs after the LMS's", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kamulms-extra-"));
-  mkdirSync(join(dir, "migrations"));
+  mkdirSync(join(dir, "migrations", "app"), { recursive: true });
   writeFileSync(
-    join(dir, "migrations", "100_certificates.sql"),
+    join(dir, "migrations", "app", "100_certificates.sql"),
     "CREATE TABLE certificates (course_id INTEGER NOT NULL REFERENCES courses(id), email TEXT NOT NULL);",
   );
-  const ctx = await setup({ migrations: join(dir, "migrations") });
+  const ctx = await setup({ migrations: join(dir, "migrations", "app") });
   const names = ctx.app.db.prepare("SELECT name FROM _kamubase_migrations ORDER BY rowid").all() as { name: string }[];
-  assert.deepEqual(names.map((r) => r.name), ["001_lms.sql", "100_certificates.sql"]);
+  assert.deepEqual(names.map((r) => r.name), ["courses/001_courses.sql", "app/100_certificates.sql"]);
   ctx.app.close();
 });
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { createTalk } from "../apps/kamutalk/src/app.ts";
+import { createTalk } from "./blueprint-apps.ts";
 import { type App, type Config, createApp } from "../packages/kamubase/dist/index.js";
 import { browser, type Call, cookiesOf, inviteRole, linkIn, type Mail, roleHolder, superadminSignIn, userSignIn, userSignUp } from "./helpers.ts";
 

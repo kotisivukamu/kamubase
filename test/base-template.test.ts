@@ -61,7 +61,8 @@ test("the front page is the library's front door: what this is, a sign-in, the s
 });
 
 test("the template is the bare starting point: no migrations, no features", () => {
-  assert.deepEqual(readdirSync(join(template, "migrations")), [".gitkeep"]);
+  assert.deepEqual(readdirSync(join(template, "migrations")), ["app"]);
+  assert.deepEqual(readdirSync(join(template, "migrations", "app")), [".gitkeep"]);
   assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts"]);
 });
 

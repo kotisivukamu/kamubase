@@ -6,7 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createNews, NEWS_LIMITS, type News } from "../apps/kamunews/src/app.ts";
+import { NEWS_LIMITS } from "../blueprints/newsletter/src/newsletter/index.ts";
+import { createNews, type News } from "./blueprint-apps.ts";
 import type { Config, EmailMessage } from "../packages/kamubase/dist/index.js";
 import { csrfHeaders } from "./helpers.ts";
 

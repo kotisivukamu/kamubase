@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
-import { createNews, type News } from "../../apps/kamunews/src/app.ts";
+import { createNews, type News } from "../blueprint-apps.ts";
 import { fakeSmtp, type FakeSmtp, selfSigned } from "../smtp-helpers.ts";
 
 const shots = process.env.KAMUNEWS_E2E_SHOTS || join(tmpdir(), "kamunews-e2e");

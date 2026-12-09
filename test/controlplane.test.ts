@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createTalk } from "../apps/kamutalk/src/app.ts";
+import { createTalk } from "./blueprint-apps.ts";
 import { browser, type Mail, roleHolder, superadminSignIn, userSignUp } from "./helpers.ts";
 
 const BASE = "https://talk.example.fi";
@@ -47,9 +47,9 @@ test("data: each table says which migration made it and each later column which 
   writeFileSync(join(extra, "custom_001_mood.sql"), "ALTER TABLE comments ADD COLUMN mood TEXT;");
   const { app, call, sa } = await setup(extra);
   const list = await (await call("/_/data", { cookie: sa })).text();
-  assert.match(list, /href="\/_\/data\/comments">comments<\/a>[\s\S]*?001_comments\.sql/);
+  assert.match(list, /href="\/_\/data\/comments">comments<\/a>[\s\S]*?comments\/001_comments\.sql/);
   const structure = await (await call("/_/data/comments?view=structure", { cookie: sa })).text();
-  assert.match(structure, /held_reason[\s\S]*?001_comments\.sql/);
+  assert.match(structure, /held_reason[\s\S]*?comments\/001_comments\.sql/);
   assert.match(structure, /mood[\s\S]*?custom_001_mood\.sql/);
   assert.match(structure, /user_id[\s\S]*?user<\/a>\(id\)/);
   app.close();
@@ -73,7 +73,7 @@ test("users and roles: list with roles and verified state, invite, revoke, end s
   await call("/api/comments", { cookie: anna, json: { page: "/a", body: "hei" }, origin: SITE });
   assert.match(await (await call(`/_/users/${annaId}`, { cookie: sa })).text(), /Salasanalla luotu tunnus/);
   await call(`/_/users/${annaId}/sessions/end`, { cookie: sa, form: {} });
-  assert.equal(((await (await call("/api/me", { cookie: anna })).json()) as any).user, null);
+  assert.equal(((await (await call("/api/comments/me", { cookie: anna })).json()) as any).user, null);
   assert.equal((await call(`/_/users/${annaId}/delete`, { cookie: sa, form: {} })).headers.get("location"), "/_/users?done=userDeleted");
   assert.equal(app.db.prepare("SELECT 1 FROM user WHERE id = ?").get(annaId), undefined);
   assert.equal((app.db.prepare("SELECT count(*) AS n FROM comments").get() as { n: number }).n, 0);
@@ -155,8 +155,8 @@ test("the agent's description: tables with columns and defining migration, roles
   assert.doesNotMatch(text, /sk_live_hidden/);
   const d = JSON.parse(text);
   const comments = d.tables.find((t: any) => t.name === "comments");
-  assert.equal(comments.definedIn, "001_comments.sql");
-  assert.equal(comments.columns.find((c: any) => c.name === "held_reason").definedIn, "001_comments.sql");
+  assert.equal(comments.definedIn, "comments/001_comments.sql");
+  assert.equal(comments.columns.find((c: any) => c.name === "held_reason").definedIn, "comments/001_comments.sql");
   assert.ok(!d.tables.some((t: any) => t.name.startsWith("_") || ["user", "session", "account", "verification"].includes(t.name)));
   assert.ok(d.hiddenTables.names.includes("_kamubase_audit"));
   assert.deepEqual(d.roles.map((r: any) => [r.name, r.crossSite]), [["moderator", true]]);

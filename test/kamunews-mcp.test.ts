@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { createNews } from "../apps/kamunews/src/app.ts";
+import { createNews } from "./blueprint-apps.ts";
 import type { EmailMessage } from "../packages/kamubase/dist/index.js";
 import { browser, callTool, connectAgent, type Mail, rpc } from "./helpers.ts";
 

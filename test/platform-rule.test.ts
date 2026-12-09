@@ -17,7 +17,7 @@ const ALLOWED: Record<string, string> = {};
 
 function appSourceDirs(): string[] {
   const dirs: string[] = [];
-  for (const group of ["apps", "templates"]) {
+  for (const group of ["blueprints", "templates"]) {
     for (const entry of readdirSync(join(root, group), { withFileTypes: true })) {
       if (entry.isDirectory()) dirs.push(join(root, group, entry.name, "src"));
     }
@@ -25,9 +25,9 @@ function appSourceDirs(): string[] {
   return dirs;
 }
 
-test("app and template code uses no Node APIs; only @kamubase/core does", () => {
+test("blueprint and template code uses no Node APIs; only @kamubase/core does", () => {
   const dirs = appSourceDirs();
-  assert.ok(dirs.length >= 5, `expected the apps and templates, found ${dirs.join(", ")}`);
+  assert.ok(dirs.length >= 4, `expected the blueprints and the template, found ${dirs.join(", ")}`);
   const problems: string[] = [];
   for (const dir of dirs) {
     for (const file of sourceFiles(dir)) {

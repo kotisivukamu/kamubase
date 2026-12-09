@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
-import { createTalk, type Talk } from "../../apps/kamutalk/src/app.ts";
+import { createTalk, type Talk } from "../blueprint-apps.ts";
 
 const shots = process.env.KAMUBASE_E2E_SHOTS || join(tmpdir(), "kamubase-e2e");
 mkdirSync(shots, { recursive: true });

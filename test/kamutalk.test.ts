@@ -3,7 +3,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createTalk, HAS_LINK, TALK_LIMITS } from "../apps/kamutalk/src/app.ts";
+import { HAS_LINK, TALK_LIMITS } from "../blueprints/comments/src/comments/index.ts";
+import { createTalk } from "./blueprint-apps.ts";
 import { browser, type Mail, roleHolder, superadminSignIn, userSignIn, userSignUp } from "./helpers.ts";
 
 const HOST = "talk.example.fi";
@@ -123,7 +124,7 @@ test("moderators are users a superadmin gave the role; the widget moderates in p
   const { app, call, signUp, moderator, own, mail, superadmin } = await setup();
   const anna = await signUp("anna@example.fi", "Anna");
   // The widget knows only the commenter.
-  const me = (await call("/api/me", "GET", undefined, anna)).data;
+  const me = (await call("/api/comments/me", "GET", undefined, anna)).data;
   assert.deepEqual(me, { user: { id: me.user.id, name: "Anna" }, moderator: false });
   // The old ways in are gone.
   assert.equal((await call("/api/moderator/claim", "POST", { code: "guess" }, anna)).res.status, 404);
@@ -132,7 +133,7 @@ test("moderators are users a superadmin gave the role; the widget moderates in p
 
   // A moderator in the widget, on the customer's own site (a trusted origin): sees waiting comments and acts on them.
   const mod = await moderator();
-  assert.equal((await call("/api/me", "GET", undefined, mod)).data.moderator, true);
+  assert.equal((await call("/api/comments/me", "GET", undefined, mod)).data.moderator, true);
   const seen = (await call("/api/comments?page=/a", "GET", undefined, mod)).data.comments;
   assert.equal(seen.length, 1);
   assert.equal(seen[0].status, "pending");
@@ -141,7 +142,7 @@ test("moderators are users a superadmin gave the role; the widget moderates in p
   // From any other site: no moderator powers (and no write at all from an untrusted one).
   assert.equal((await call(`/api/comments/${waiting.data.id}/approve`, "POST", {}, mod, "https://sibling.example.fi")).res.status, 403);
   assert.equal((await call("/api/pending", "GET", undefined, mod, "https://evil.test")).res.status, 403);
-  assert.equal((await call("/api/me", "GET", undefined, mod, "https://evil.test")).data.moderator, false);
+  assert.equal((await call("/api/comments/me", "GET", undefined, mod, "https://evil.test")).data.moderator, false);
   // The admin pages stay this instance's own: the role's cross-site allowance is for the widget's API only.
   assert.equal((await call("/admin/comments", "GET", undefined, mod, SITE)).res.status, 403);
 
@@ -296,7 +297,7 @@ test("A13 a reply attaches only to a comment everyone sees", async () => {
   assert.equal(waiting.data.status, "pending");
   assert.equal((await call("/api/comments", "POST", { page: "/r", body: "x", parent_id: waiting.data.id }, bert)).res.status, 400);
   // A moderator may answer a waiting comment.
-  assert.equal((await moderate("/api/me", "GET", mod)).data.moderator, true);
+  assert.equal((await moderate("/api/comments/me", "GET", mod)).data.moderator, true);
   assert.equal((await call("/api/comments", "POST", { page: "/r", body: "vastaan", parent_id: waiting.data.id }, mod, BASE)).res.status, 201);
   await moderate(`/api/comments/${waiting.data.id}/approve`, "POST", mod);
   const ok = await call("/api/comments", "POST", { page: "/r", body: "y", parent_id: waiting.data.id }, bert);

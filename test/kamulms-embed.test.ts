@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { embedPageUrl, embedSrc, parseEmbed } from "../apps/kamulms/src/embed.ts";
+import { embedPageUrl, embedSrc, parseEmbed } from "../blueprints/courses/src/courses/embed.ts";
 
 const YT = "dQw4w9WgXcQ";
 

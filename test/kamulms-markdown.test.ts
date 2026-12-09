@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-expect-error: a plain browser module without types
-import { parse, parseInline, safeHref } from "../apps/kamulms/public/markdown.js";
+import { parse, parseInline, safeHref } from "../blueprints/courses/public/courses/markdown.js";
 
 const text = (t: string) => ({ type: "text", text: t });
 

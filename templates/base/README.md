@@ -1,31 +1,39 @@
-# Customer backend: the empty app (`@kamubase/core`)
+# Customer backend on `@kamubase/core`
 
-A customer's own repo for a backend built directly on the library: user
-accounts, the control panel, the superadmins' MCP endpoint and a front page, and
-no features of its own yet. Everything else is added here, by the rules in
-`AGENTS.md`.
+A customer's own repo for a backend built on the library: user accounts,
+the control panel, the superadmins' MCP endpoint and a front page, plus the
+features (blueprints) this repo was made with, listed in `kamubase.json`.
+Each blueprint's code is in `src/<name>/` with a `README.md` of its own,
+and it is this repo's code: change anything. Everything else is added
+here, by the rules in `AGENTS.md`.
 
 | File | What it is |
 | --- | --- |
-| `package.json` | Depends on `@kamubase/core` only. Routes import `HTTPException`, `Context`, `html` and the rest from it. |
-| `src/server.ts` | Creates the app (`createApp`, `appType: "base"`) with this repo's migrations, adds the routes, listens. |
-| `src/routes.ts` | This customer's own routes: the front page at `/` and `/site.css` from `public/`. |
+| `package.json` | Depends on `@kamubase/core` only. Code imports `HTTPException`, `Context`, `html` and the rest from it. |
+| `src/server.ts` | Creates the app (`createApp`) with its blueprints and this repo's migrations, adds the routes, listens. |
+| `src/routes.ts` | This repo's own routes: `/site.css` from `public/`, and whatever the site needs. |
+| `src/<name>/` | A blueprint's code and its `README.md` (paths, role, settings). |
 | `public/site.css` | This site's look, loaded last on every page of the instance. |
-| `migrations/` | This customer's own SQL, applied in name order at every boot. Empty to begin with; name files `custom_NNN_*.sql`. |
+| `migrations/app/` | This repo's own SQL, applied in name order at every boot after the blueprints' (`migrations/<name>/`). |
+| `kamubase.json` | The blueprints the repo was made from, and the core version each was copied at. |
 | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.npmrc` | `@kamubase/core` pinned to one version, from the public npm registry. |
 | `test/boot.test.ts` | `pnpm test`: boots the server on an empty database and checks it answers. |
 | `AGENTS.md` | The rules for a coding agent working in this repo. |
 
-## What it has
+## What every app has
 
-- **Front page** (`/`, `src/routes.ts`): the site's name and intro, whether
+The library's part, the same with or without blueprints (a blueprint may
+replace the front page with its own):
+
+- **Front page** (`/`, the library's front door): the site's name and intro, whether
   the visitor is signed in, a link to sign in (`/sign-in`, the library's
   page: emailed link or password) and, signed in, to the account page
   (`/profile`: address, delete the account) and to
   `/admin` for anyone holding a role. In Finnish, English or Swedish after
   `KAMUBASE_SITE_LANG`.
-- **Accounts** (`/auth`): anyone may sign up; `app.requireUser(c)` in a
-  route. **Roles**: none yet. Declare them in `src/server.ts`
+- **Accounts** (`/auth`): anyone may sign up (unless `src/server.ts` says
+  otherwise); `app.requireUser(c)` in a route. **Roles**: the blueprints'
+  (see their READMEs), and any declared in `src/server.ts`
   (`createApp({ roles })`); superadmins give them by address in the control
   panel, and `app.requireRole(c, "<role>")` checks them. Role-holders' pages
   go under `/admin/` (`app.renderAppPage`).
@@ -41,7 +49,7 @@ no features of its own yet. Everything else is added here, by the rules in
   roles, the audit log, and any tools the repo adds (`app.tool`). Every
   change is audited as the superadmin, marked "agent: <name>". Connected
   agents are listed on `/_/account`, where access is removed.
-- **Scheduled jobs**: none yet; `app.cron` (see `AGENTS.md`).
+- **Scheduled jobs**: the blueprints', and any added with `app.cron` (see `AGENTS.md`).
 
 ## Settings
 
@@ -56,7 +64,8 @@ read with `app.secrets.get("NAME")`.
 ## Packages and builds
 
 `@kamubase/core` comes from the public npm registry,
-pinned to one exact version in `package.json` and `pnpm-lock.yaml`. Nothing
+pinned to one exact version in `package.json` and `pnpm-lock.yaml`; it is
+the only package the platform offers updates of. Nothing
 in this repo builds or deploys it: the backend goes live only when its owner
 publishes in the Kotisivukamu dashboard ("Koodi ja julkaisu"), which builds
 the head of `main`, runs `node src/server.ts` on the platform's base image,

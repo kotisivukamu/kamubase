@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createTalk } from "../apps/kamutalk/src/app.ts";
+import { createTalk } from "./blueprint-apps.ts";
 import { createUi } from "../packages/kamubase/dist/index.js";
 import { extractRegions } from "../packages/kamubase/dist/partial.js";
 import { browser, cookiesOf, linkIn, type Mail, roleHolder, superadminSignIn, userSignUp } from "./helpers.ts";
@@ -175,10 +175,10 @@ test("speculative requests never reach a GET that does something", async () => {
   assert.equal((await call("/", { headers: { ...PREFETCH, accept: "text/html" } })).status, 200);
 
   // An app adds its own; the pages tell ui.js the same list.
-  assert.equal((await call("/api/me", { headers: PREFETCH })).status, 200);
+  assert.equal((await call("/api/comments/me", { headers: PREFETCH })).status, 200);
   app.noPrefetch("/api/");
-  assert.equal((await call("/api/me", { headers: PREFETCH })).status, 503);
-  assert.equal((await call("/api/me")).status, 200);
+  assert.equal((await call("/api/comments/me", { headers: PREFETCH })).status, 503);
+  assert.equal((await call("/api/comments/me")).status, 200);
   const door = await (await call("/", { headers: { accept: "text/html" } })).text();
   const list = JSON.parse(/data-kb-prefetch="([^"]*)"/.exec(door)![1]!.replaceAll("&quot;", '"')) as string[];
   assert.deepEqual(list, ["/auth/", "/_/auth/", "/_files/", "/_/backup/snapshot", "/_/export/", "/_/sql/csv", "/api/"]);

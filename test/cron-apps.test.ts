@@ -6,8 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createLms } from "../apps/kamulms/src/app.ts";
-import { createNews } from "../apps/kamunews/src/app.ts";
+import { createLms } from "./blueprint-apps.ts";
+import { createNews } from "./blueprint-apps.ts";
 import { browser, type Mail, superadminSignIn } from "./helpers.ts";
 
 const OWNER = "omistaja@example.fi";

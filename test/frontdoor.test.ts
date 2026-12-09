@@ -6,8 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createLms } from "../apps/kamulms/src/app.ts";
-import { createTalk } from "../apps/kamutalk/src/app.ts";
+import { createLms } from "./blueprint-apps.ts";
+import { createTalk } from "./blueprint-apps.ts";
 import { loadConfig } from "../packages/kamubase/dist/config.js";
 import { clientIp, type Config, createApp, type EmailMessage, loadSite } from "../packages/kamubase/dist/index.js";
 
@@ -77,7 +77,7 @@ async function talkSetup(env: Record<string, string> = {}, extra: Partial<Config
     assert.equal(res.status, 200, await res.clone().text());
     return cookiesOf(res);
   };
-  const me = async (cookie: string) => (await (await call("/api/me", { cookie })).json()) as { user: { name: string } | null };
+  const me = async (cookie: string) => (await (await call("/api/comments/me", { cookie })).json()) as { user: { name: string } | null };
   /** Whether the cookie opens the moderators' API. */
   const isStaff = async (cookie: string) => (await call("/api/pending", { cookie })).status === 200;
   return { talk, call, mail, signInByLink, signUp, me, isStaff };
@@ -252,7 +252,7 @@ test("over https the link sign-in sets __Host- cookies that sign the browser in;
 
   // A cookie under a name a sibling subdomain could plant is not a session.
   const planted = cookie.replaceAll("__Host-kamubase.", "__Secure-better-auth.");
-  assert.equal(((await (await call("/api/me", { cookie: planted })).json()) as any).user, null);
+  assert.equal(((await (await call("/api/comments/me", { cookie: planted })).json()) as any).user, null);
   talk.close();
 });
 
@@ -320,17 +320,16 @@ test("rate limiting keeps a bucket per visitor behind Fly's proxy, and ignores f
   offFly.close();
 });
 
-test("the customer templates serve their own /site.css over the default", async () => {
-  const { addRoutes: talkRoutes } = await import("../templates/talk/src/routes.ts");
-  const { addRoutes: lmsRoutes } = await import("../templates/lms/src/routes.ts");
-  const talk = await createTalk({ config: config(), env: {}, migrations: new URL("../templates/talk/migrations", import.meta.url) });
-  await talkRoutes(talk);
+test("the base template's routes serve its own /site.css over the default, with a blueprint mounted too", async () => {
+  const { addRoutes } = await import("../templates/base/src/routes.ts");
+  const talk = await createTalk({ config: config(), env: {} });
+  await addRoutes(talk);
   const css = await (await client(talk)("/site.css")).text();
   assert.match(css, /loaded last/);
   assert.equal((await client(talk)("/")).status, 200);
   talk.close();
-  const lms = await createLms({ config: config(), env: {}, sendEmail: async () => {}, migrations: new URL("../templates/lms/migrations", import.meta.url) });
-  await lmsRoutes(lms);
+  const lms = await createLms({ config: config(), env: {}, sendEmail: async () => {} });
+  await addRoutes(lms);
   assert.match(await (await client(lms)("/site.css")).text(), /loaded last/);
   lms.close();
 });
