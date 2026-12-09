@@ -25,14 +25,22 @@
 # platform builds the image itself from the layer (its own runtime base plus
 # this one layer); a Dockerfile in the repo is not used.
 #
-# Update mode (KAMU_MODE=update): moves the repo to another kamubase version
-# without building it. Gets KAMU_SOURCE_URL and KAMU_RESULT_URL as above, plus
-#   KAMU_UPDATE_VERSION  x.y.z, the version every @kamubase/* dependency gets
+# Update mode (KAMU_MODE=update): moves the repo to another version of its
+# @kamubase package without building it. Gets KAMU_SOURCE_URL and
+# KAMU_RESULT_URL as above, plus
+#   KAMU_UPDATE_VERSION  x.y.z, the version of the repo's own @kamubase
+#                        package (an app repo's app package, a base repo's
+#                        @kamubase/core; bump.mjs)
+#   KAMU_UPDATE_PACKAGE  optional: the package the version is of, for a repo
+#                        that depends on more than one app package
 #   KAMU_FILES_URL       presigned PUT: {"package.json": "...",
 #                        "pnpm-lock.yaml": "..."}, the two changed files
 # Steps: source, rules, bump, lock. `lock` resolves the new lockfile from the
 # registry the repo's .npmrc names (`pnpm install --lockfile-only
-# --ignore-scripts`: nothing is installed or run). The platform commits the
+# --ignore-scripts`, then `pnpm update --lockfile-only "@kamubase/*"` so
+# @kamubase/core under an app package is the newest its range allows, not
+# the one the old lockfile had; nothing is installed or run). The same
+# version as now only refreshes core within the range. The platform commits the
 # two files to a version branch, and an ordinary publish of that branch then
 # builds, tests and checks the new version.
 #
@@ -98,9 +106,10 @@ step source fetch_source
 step rules node "$HOME_DIR/platform-rule.mjs" src
 
 if [ "$MODE" = update ]; then
-  step bump node "$HOME_DIR/bump.mjs" package.json "$KAMU_UPDATE_VERSION"
+  step bump node "$HOME_DIR/bump.mjs" package.json "$KAMU_UPDATE_VERSION" "${KAMU_UPDATE_PACKAGE:-}"
   lock() {
     pnpm install --lockfile-only --ignore-scripts --store-dir "$STORE" &&
+      pnpm update --lockfile-only --ignore-scripts --store-dir "$STORE" "@kamubase/*" &&
       node -e 'const fs=require("fs");process.stdout.write(JSON.stringify({"package.json":fs.readFileSync("package.json","utf8"),"pnpm-lock.yaml":fs.readFileSync("pnpm-lock.yaml","utf8")}))' \
         >"$WORK/files.json" &&
       curl -fsS --retry 3 -X PUT -H 'content-type: application/json' \

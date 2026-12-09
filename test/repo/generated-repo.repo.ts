@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { lockedKamuPackages } from "../../build/kamu-packages.mjs";
 import { type App, APPS, buildTemplate, renderTemplate, type RepoTemplate, writeRepo } from "../../scripts/repo-template/generate.ts";
 import { type LocalBucket, spawnBucket } from "./bucket.ts";
-import { type LocalRegistry, packWorkspace, spawnRegistry } from "./registry.ts";
+import { addPublishedCores, type LocalRegistry, packWorkspace, spawnRegistry } from "./registry.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "kamu-repo-test-"));
@@ -43,6 +43,7 @@ const bucketDir = join(work, "bucket");
 
 before(async () => {
   packWorkspace(root, tarballs, [...new Set(["@kamubase/core", ...Object.values(APPS).map((a) => a.pkg)])]);
+  addPublishedCores(tarballs);
   registry = await spawnRegistry(tarballs);
   mkdirSync(bucketDir);
   bucket = await spawnBucket(bucketDir);
@@ -59,6 +60,14 @@ const run = (cwd: string, cmd: string, args: string[], env: Record<string, strin
 
 const repoName = (app: App) => `test-${app}-abc123`;
 
+test("the packed apps take @kamubase/core as a caret range, the workspace's version or a published one", () => {
+  for (const app of ["comments", "courses", "newsletter"]) {
+    const file = join(tarballs, `kamubase-${app}-${registry!.versions[`@kamubase/${app}`]}.tgz`);
+    const manifest = JSON.parse(execFileSync("tar", ["-xzOf", file, "package/package.json"], { encoding: "utf8" }));
+    assert.match(manifest.dependencies["@kamubase/core"], /^\^\d+\.\d+\.\d+$/, `@kamubase/${app}`);
+  }
+});
+
 for (const app of Object.keys(APPS) as App[]) {
   test(`a generated ${app} repo installs from the registry, typechecks and passes its test`, () => {
     const version = registry!.versions[APPS[app].pkg]!;
@@ -73,6 +82,15 @@ for (const app of Object.keys(APPS) as App[]) {
     run(dir, "pnpm", ["typecheck"]);
     run(dir, "pnpm", ["test"]);
   });
+}
+
+/** Whether x.y.z is in ^a.b.c (enough semver for the @kamubase ranges). */
+function inCaret(version: string, range: string): boolean {
+  const [v, r] = [version, range.replace(/^\^/, "")].map((s) => s.split(".").map(Number)) as [number[], number[]];
+  const fixed = r[0] === 0 ? 2 : 1;
+  for (let i = 0; i < fixed; i++) if (v[i] !== r[i]) return false;
+  for (let i = 0; i < 3; i++) if (v[i] !== r[i]) return v[i]! > r[i]!;
+  return true;
 }
 
 /** Runs build/build.sh in update mode; returns result.json and the files it put. */
@@ -114,7 +132,7 @@ function updateRun(app: App, id: string, version: string, edit?: (dir: string) =
 // repo whose package.json names another version and has no lockfile, as
 // after a hand edit: the update must set the version and resolve a lockfile
 // that a frozen install accepts.
-test("update mode sets every @kamubase dependency and resolves a lockfile a frozen install accepts", () => {
+test("update mode sets the repo's app package and resolves a lockfile a frozen install accepts", () => {
   const pkgName = APPS.talk.pkg;
   const version = registry!.versions[pkgName]!;
   const { result, files } = updateRun("talk", "talk-update", version, (dir) => {
@@ -129,7 +147,11 @@ test("update mode sets every @kamubase dependency and resolves a lockfile a froz
   assert.equal(JSON.parse(files["package.json"]!).dependencies[pkgName], version);
   const locked = lockedKamuPackages(files["pnpm-lock.yaml"]!) as { name: string; version: string }[];
   assert.ok(locked.some((p) => p.name === pkgName && p.version === version));
-  assert.ok(locked.some((p) => p.name === "@kamubase/core" && p.version === registry!.versions["@kamubase/core"]));
+  // The core the app's range takes: the workspace's, or a published old one
+  // while the app is not migrated (addPublishedCores).
+  const packed = JSON.parse(execFileSync("tar", ["-xzOf", join(tarballs, `kamubase-comments-${version}.tgz`), "package/package.json"], { encoding: "utf8" }));
+  const core = locked.find((p) => p.name === "@kamubase/core");
+  assert.ok(core && inCaret(core.version, packed.dependencies["@kamubase/core"]), `core ${core?.version} in ${packed.dependencies["@kamubase/core"]}`);
 
   const dir = join(work, "updated", "talk");
   writeRepo(dir, renderTemplate({ ...templates.get("talk")!.files, ...files }, { siteName: "Testisivu", repoName: repoName("talk") }));

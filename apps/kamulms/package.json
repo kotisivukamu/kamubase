@@ -1,6 +1,6 @@
 {
   "name": "@kamubase/courses",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "description": "A small course platform (LMS) backend on @kamubase/core, with optional enrolment from shop orders.",
@@ -45,7 +45,7 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
-    "@kamubase/core": "workspace:*",
+    "@kamubase/core": "workspace:^",
     "better-auth": "^1.7.29"
   },
   "devDependencies": {

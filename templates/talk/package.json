@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@kamubase/comments": "workspace:*"
+    "@kamubase/comments": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

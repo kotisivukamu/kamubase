@@ -35,7 +35,8 @@ A kamubase update offered in the dashboard is a branch of its own whose only
 change is the `@kamubase/*` versions in `package.json` and `pnpm-lock.yaml`.
 When its publish fails at `typecheck` or `test`, the new version changed
 something this repo's code uses: read that version's release notes
-("Breaking"), fix the code on that branch and publish again.
+(the GitHub release `%%PKG%%@<version>` of kotisivukamu/kamubase, heading
+"Breaking"), fix the code on that branch and publish again.
 
 ## Files
 

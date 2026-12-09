@@ -1,53 +1,73 @@
 ---
 name: release
-description: Cut a semver release of the @kamubase packages — check CI, pick the version, bring the READMEs and AGENTS.md up to date, write the notes and create the draft GitHub release whose publishing runs the npm publish
+description: Prepare a release of the @kamubase packages (independent versions, Changesets) — check CI, review the pending changesets and their headings, bring the docs up to date, run `pnpm version-packages` and push the version commit; the owner then runs the publish workflow
 ---
 
 ## How releases ship
 
-`.github/workflows/publish.yml` runs on **`release: published`** (or
-`workflow_dispatch` with a tag, to re-run). Pushing a tag alone publishes
-nothing. The workflow sets the version of all four packages from the tag
-(`scripts/set-version.ts`; there is no version commit), runs the tests
-including `test:repo`, publishes `@kamubase/core`, `/comments`, `/courses`
-and `/newsletter` to npm with trusted publishing and provenance, then
-attaches the customer repo templates (`talk.json`, `lms.json`, `news.json`,
-`base.json`) to the release. A version on npm is immutable: a mistake means
-a new version, never a re-publish.
+Each package (`@kamubase/core`, `/comments`, `/courses`, `/newsletter`) has
+its own version and is released only when it changed. The full description
+is "Releases" in `AGENTS.md`; in short:
+
+- Changes carry changesets (`.changeset/*.md`). `pnpm version-packages` turns
+  them into versions and CHANGELOG.md sections, and that commit goes to the
+  branch being released.
+- `.github/workflows/publish.yml` runs only when the owner runs it
+  (`workflow_dispatch`, on `main` or a maintenance branch `release/*`). It
+  tests, publishes every package whose version is not on npm (trusted
+  publishing, provenance; an older line under the dist-tag `release-x.y`,
+  never `latest`), and creates one GitHub release per package version, tag
+  `<name>@<version>`, notes = that CHANGELOG.md section, with the package's
+  repo template attached (`talk.json` on comments, `lms.json` on courses,
+  `news.json` on newsletter, `base.json` on core).
+- A hosting platform flags updates by the `### Breaking` and `### Security`
+  headings of the notes. A version on npm is immutable: a mistake means a
+  new version.
+
+You prepare; the owner publishes. Do not run the workflow yourself unless
+the owner says so.
 
 ## Steps
 
 1. **Pre-flight.** Run these together:
    ```bash
    git status --short
-   git rev-parse --abbrev-ref HEAD    # must be main
+   git rev-parse --abbrev-ref HEAD    # main, or release/* for an older line
    git fetch --tags origin
    ```
-   Stop on uncommitted changes or a branch other than `main`.
+   Stop on uncommitted changes or another branch.
 
 2. **Check CI on HEAD:**
    ```bash
    gh run list --commit $(git rev-parse HEAD) --json name,status,conclusion
    ```
-   Wait while `ci` is running. If it failed, stop and tell the user: do not
-   release on red CI. Note the SHA you checked; the release targets it.
+   Wait while `ci` is running. If it failed, stop and tell the owner: do not
+   release on red CI.
 
-3. **Find the last release and the commits since:**
+3. **What is pending:**
    ```bash
-   gh release list --limit 1
-   git log <latest-tag>..HEAD --oneline
+   pnpm changeset status --verbose
+   ls .changeset/*.md
+   git log $(git describe --tags --abbrev=0 --match '@kamubase/*')..HEAD --oneline   # or since v0.2.0
    ```
    Read the diffs of anything that changes a public API, a migration, a
    config option, an env var or the customer repo template, not just the
-   commit messages.
+   commit messages. For each change a user would notice without a
+   changeset, write one (`.changeset/<name>.md`) and commit it.
+   Check every changeset:
+   - the right packages and bumps (patch: fixes; minor: features and, on
+     0.x, anything breaking; major only after 1.0);
+   - a breaking change starts with `### Breaking` and says what to change
+     in a customer repo; a vulnerability fix starts with `### Security`;
+     plain summaries are one line in a user's words, no internals;
+   - a core change that app customers must get now (security): a patch
+     changeset for each app too ("Requires `@kamubase/core` x.y.z, which
+     ..."), otherwise core alone is fine;
+   - a breaking core change: each app is either migrated (its own
+     changeset, `### Breaking`) or depends on the published old range
+     (`"@kamubase/core": "^0.2.0"`); see "Releases" in `AGENTS.md`.
 
-4. **Pick the version** (`npm view @kamubase/core versions` is the truth):
-   - **Patch** (x.y.+1): fixes, docs, dependency bumps, CI-only changes
-   - **Minor** (x.+1.0): new features, options, exports, migrations — and,
-     while on 0.x, anything breaking
-   - **Major**: only after declaring 1.0
-
-5. **Bring the docs up to date.** For each change a user of the packages
+4. **Bring the docs up to date.** For each change a user of the packages
    would notice, find where it is described and fix what is now wrong or
    missing, checking against the code:
    - `README.md`, `packages/kamubase/README.md`, `apps/*/README.md` (these
@@ -55,46 +75,53 @@ a new version, never a re-publish.
    - `templates/*/README.md` and `scripts/repo-template/AGENTS.md` (these
      land in every new customer repo)
    - `AGENTS.md` (the repo's own contract)
-   English, plain and dry, like the existing text. Run `pnpm test` (it
-   checks the packages and the generated repos), commit with an English
-   message and no AI attribution, push to `main`, and wait for CI on that
-   commit; that commit is the release target. Nothing to update → skip.
+   English, plain and dry, like the existing text.
 
-6. **Write the notes.** One line per logical change, in a user's words, no
-   internals or fluff. Groups in this order, empty ones left out:
-   ```
-   ### Breaking
-
-   - `createApp` takes `roles` as objects with a `label`; plain strings are refused.
-
-   ### New
-
-   - `@kamubase/newsletter`: scheduled campaigns.
-
-   ### Fixes
-
-   - The control panel keeps the filter after a page change.
-   ```
-   Name the package when a line concerns only one. Anything under Breaking
-   says what to change in a customer repo.
-
-7. **Create a draft release** pinned to the commit whose CI you checked:
+5. **Make the versions:**
    ```bash
-   gh release create v<version> --draft --target <checked-sha> --title "v<version>" --notes "<notes>"
+   pnpm version-packages
+   git diff
    ```
+   It refuses an app that would be released only because core left its
+   range: fix the changesets (step 3), not the script. Review the new
+   versions and each new CHANGELOG.md section (they become the release
+   notes verbatim). Run `pnpm test`, commit with an English message and no
+   AI attribution ("Version packages: @kamubase/core 0.2.1, ..."), push, and
+   wait for CI on that commit.
 
-8. **Show the user** the release URL, the notes and the docs you changed,
-   and tell them that publishing the draft publishes to npm, which cannot be
-   undone. Once they publish, offer to watch it:
+6. **Show the owner** the versions, the notes of each package and the docs
+   you changed, and tell them the next step publishes to npm, which cannot
+   be undone:
+   ```bash
+   gh workflow run publish.yml --ref main          # or --ref release/core-0.2
+   ```
+   (or Actions > publish > Run workflow, choosing the branch). Once it runs,
+   offer to watch it:
    ```bash
    gh run list --workflow publish.yml --limit 1
    gh run watch <id>
    ```
 
+## An older line (security patch)
+
+Core is at a newer minor on `main` but an app still depends on the old range:
+fix on `main` and release first; then `git switch -c release/core-0.2
+@kamubase/core@0.2.<n>` (for the 0.2.0 line: the first commit on `main` after
+`v0.2.0`), cherry-pick the fix, add a `"@kamubase/core": patch` changeset
+starting with `### Security`, run steps 5 and 6 on that branch (push the
+branch; the owner runs the workflow with `--ref release/core-0.2`). It goes
+out under the npm dist-tag `release-0.2` and its GitHub release is not
+marked latest. Then on `main` move the app's range to the fixed version with
+a `### Security` patch changeset for the app, and release `main` as usual.
+"Releases" in `AGENTS.md` has the steps.
+
 ## Things to not do
 
-- Don't edit the `version` fields by hand or commit a version bump.
-- Don't publish the release yourself unless the user says so.
-- Don't create a second release for the same tag to retry: re-run the
-  workflow (`gh run rerun <id>`, or `gh workflow run publish.yml -f tag=v<version>`).
+- Don't edit `version` fields or CHANGELOG.md sections of released versions
+  by hand; `pnpm version-packages` makes them.
+- Don't run `changeset publish`, `npm publish` or push release tags: only
+  the workflow publishes (with `latest` handled for older lines).
+- Don't run the workflow unless the owner says so.
+- Don't create GitHub releases by hand; the workflow creates them with the
+  templates. To retry, run the workflow again on the same branch.
 - Don't release on red or missing CI.

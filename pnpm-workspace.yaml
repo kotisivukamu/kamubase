@@ -6,3 +6,8 @@ packages:
 # from the platform package; its install script only checks it, so none runs.
 allowBuilds:
   esbuild: false
+# An app not yet migrated to a breaking core depends on the published old
+# core range instead of workspace:^ (AGENTS.md, "Releases"); pnpm holds back
+# versions younger than a day, the @kamubase ones are taken at once.
+minimumReleaseAgeExclude:
+  - "@kamubase/*"

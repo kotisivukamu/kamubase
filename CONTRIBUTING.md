@@ -10,6 +10,8 @@ Pull requests:
 - Every change comes with tests. `pnpm typecheck`, `pnpm test` and, for
   pages, `pnpm test:e2e` must pass; CI runs them on every pull request.
 - Keep a pull request to one topic, with commit messages in English.
+- A change a user of a published package would notice comes with a
+  changeset (`pnpm changeset`; "Releases" in `AGENTS.md`).
 
 Security issues are not reported through public issues or pull requests:
 see [SECURITY.md](SECURITY.md).

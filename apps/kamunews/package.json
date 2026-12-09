@@ -1,6 +1,6 @@
 {
   "name": "@kamubase/newsletter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "description": "A newsletter for one organisation (double opt-in, campaigns, unsubscribe), as a backend on @kamubase/core.",
@@ -45,7 +45,7 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
-    "@kamubase/core": "workspace:*"
+    "@kamubase/core": "workspace:^"
   },
   "devDependencies": {
     "@emotion/cache": "^11.14.0",

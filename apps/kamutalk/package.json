@@ -1,6 +1,6 @@
 {
   "name": "@kamubase/comments",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "description": "Comment sections for a website, as a backend on @kamubase/core.",
@@ -45,7 +45,7 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
-    "@kamubase/core": "workspace:*"
+    "@kamubase/core": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
