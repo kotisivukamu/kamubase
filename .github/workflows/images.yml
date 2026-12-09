@@ -1,9 +1,10 @@
-# On every push to main: tests, then one image per app plus the publish
-# builder and runtime images, pushed to the Fly.io registry under the app
-# named by the repository variable IMAGES_APP (an app that holds images only
-# and never runs a machine). Tags are <app>-<sha12>: a hosting platform pins
-# one tag per app, so rolling an app forward is a visible change there, never
-# a moving "latest".
+# On every push to main: tests, then the publish builder and runtime images,
+# pushed to the Fly.io registry under the app named by the repository
+# variable IMAGES_APP (an app that holds images only and never runs a
+# machine). No app images: every customer app is built from its own repo
+# with these two. Tags are builder-<sha12> and runtime-<sha12>: a hosting
+# platform pins one of each, so moving them is a visible change there,
+# never a moving "latest".
 #
 # Runs only on pushes to main of this repository, never on pull requests
 # (ci.yml tests those without secrets). Secret: FLY_API_TOKEN, a token that
@@ -46,17 +47,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - app: talk
-            package: "@kamubase/comments"
-          - app: lms
-            package: "@kamubase/courses"
-          - app: news
-            package: "@kamubase/newsletter"
-          # The empty app (templates/base): accounts, control panel, /mcp
-          # with whoami, a front page; the fourth app type.
-          - app: base
-            package: kamubase-template
-          # Publishing from a customer repo: the builder runs build/build.sh
+          # Only the platform's build tools: every customer app is built
+          # from its own repo. The builder runs build/build.sh
           # in a throwaway machine, and the platform puts the built /app as
           # one layer on the runtime base. Single-platform manifests (no
           # provenance index), which a platform's image assembly can read
@@ -81,12 +73,11 @@ jobs:
         run: echo "TAG=${{ matrix.app }}-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: ${{ matrix.context || '.' }}
-          file: ${{ matrix.file || 'Dockerfile' }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/amd64
           provenance: false
           push: true
-          build-args: APP=${{ matrix.package || 'kamubase-template' }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
           tags: registry.fly.io/${{ env.IMAGES_APP }}:${{ env.TAG }}

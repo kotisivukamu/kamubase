@@ -1959,13 +1959,13 @@ CI (`.github/workflows/`):
 
 - `ci.yml`: typecheck, `pnpm test`, `pnpm test:repo` and `pnpm test:e2e` on
   every push and pull request, with no secrets and a read-only token.
-- `images.yml`: on pushes to `main` only, tests, then builds `talk-<sha12>`,
-  `lms-<sha12>`, `news-<sha12>`, `base-<sha12>` (the empty app,
-  `templates/base`, package `kamubase-template`), `builder-<sha12>` and
-  `runtime-<sha12>` and pushes them to the image registry the repository
-  variable `IMAGES_APP` names (secret `FLY_API_TOKEN`). A hosting platform
-  pins one tag per app; a new build reaches customers only when the platform
-  changes its pin.
+- `images.yml`: on pushes to `main` only, tests, then builds
+  `builder-<sha12>` and `runtime-<sha12>` (the publish build's tools, see
+  `build/`) and pushes them to the image registry the repository variable
+  `IMAGES_APP` names (secret `FLY_API_TOKEN`). There are no app images:
+  every customer app is built from its own repo, and the app package version
+  it runs is the one its lockfile pins. A hosting platform pins one builder
+  and one runtime tag.
 - `publish.yml`: on a published GitHub release only, see "Releases" below.
 
 Every workflow has `permissions: contents: read` at the top; only
