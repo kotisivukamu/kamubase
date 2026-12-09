@@ -1,0 +1,6 @@
+/* Skeleton */
+@layer components {
+  .skeleton {
+    @apply animate-pulse motion-reduce:animate-none;
+  }
+}
