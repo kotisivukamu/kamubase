@@ -16,7 +16,8 @@ Nothing in this repo deploys, and a push never changes what runs.
    julkaisu"). Publishing builds the head of `main` with the platform's own,
    fixed steps: the rules below on `src/` (before any code here runs),
    `pnpm install --frozen-lockfile`, `tsc --noEmit -p tsconfig.json`,
-   `pnpm run build` if there is such a script, then a production install.
+   `pnpm test` (at most 10 minutes), `pnpm run build` if there is such a
+   script, then a production install.
    The image runs `node src/server.ts`. A failed step deploys nothing and the
    dashboard shows its output.
 3. The new version must answer `/healthz`, or the previous one is put back
@@ -29,6 +30,12 @@ added stay. So write each migration so the version before it still works
 
 Keep `main` publishable: `pnpm typecheck` and `pnpm test` pass, and
 `pnpm-lock.yaml` is committed and matches `package.json`.
+
+A kamubase update offered in the dashboard is a branch of its own whose only
+change is the `@kamubase/*` versions in `package.json` and `pnpm-lock.yaml`.
+When its publish fails at `typecheck` or `test`, the new version changed
+something this repo's code uses: read that version's release notes
+("Breaking"), fix the code on that branch and publish again.
 
 ## Files
 

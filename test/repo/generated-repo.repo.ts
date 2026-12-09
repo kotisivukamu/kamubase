@@ -75,6 +75,78 @@ for (const app of Object.keys(APPS) as App[]) {
   });
 }
 
+/** Runs build/build.sh in update mode; returns result.json and the files it put. */
+function updateRun(app: App, id: string, version: string, edit?: (dir: string) => void): { result: BuildResult; files: Record<string, string> | null } {
+  sourceArchive(app, `${id}-source.tar.gz`, edit);
+  const appDir = join(work, "machines", id, "app");
+  try {
+    execFileSync("bash", [join(root, "build/build.sh")], {
+      stdio: ["ignore", "inherit", "inherit"],
+      env: {
+        PATH: process.env.PATH!,
+        HOME: process.env.HOME!,
+        CI: "true",
+        KAMU_MODE: "update",
+        KAMU_SOURCE_URL: bucket.url(`${id}-source.tar.gz`),
+        KAMU_UPDATE_VERSION: version,
+        KAMU_FILES_URL: bucket.url(`${id}-files.json`),
+        KAMU_RESULT_URL: bucket.url(`${id}-result.json`),
+        KAMU_BUILD_HOME: join(root, "build"),
+        KAMU_APP_DIR: appDir,
+        KAMU_STORE_DIR: join(work, "update-store"),
+      },
+    });
+  } catch {
+    // A failed step exits 1 after writing result.json.
+  }
+  rmSync(join(work, "machines", id), { recursive: true, force: true });
+  const filesPath = join(bucketDir, `${id}-files.json`);
+  let files: Record<string, string> | null = null;
+  try {
+    files = JSON.parse(readFileSync(filesPath, "utf8")) as Record<string, string>;
+  } catch {
+    // No files on a failed update.
+  }
+  return { result: JSON.parse(readFileSync(join(bucketDir, `${id}-result.json`), "utf8")) as BuildResult, files };
+}
+
+// The workspace has one version of each package, so the update starts from a
+// repo whose package.json names another version and has no lockfile, as
+// after a hand edit: the update must set the version and resolve a lockfile
+// that a frozen install accepts.
+test("update mode sets every @kamubase dependency and resolves a lockfile a frozen install accepts", () => {
+  const pkgName = APPS.talk.pkg;
+  const version = registry!.versions[pkgName]!;
+  const { result, files } = updateRun("talk", "talk-update", version, (dir) => {
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    pkg.dependencies[pkgName] = "0.0.1";
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
+    rmSync(join(dir, "pnpm-lock.yaml"));
+  });
+  assert.deepEqual(result, { ok: true });
+  assert.ok(files);
+  assert.deepEqual(Object.keys(files).sort(), ["package.json", "pnpm-lock.yaml"]);
+  assert.equal(JSON.parse(files["package.json"]!).dependencies[pkgName], version);
+  const locked = lockedKamuPackages(files["pnpm-lock.yaml"]!) as { name: string; version: string }[];
+  assert.ok(locked.some((p) => p.name === pkgName && p.version === version));
+  assert.ok(locked.some((p) => p.name === "@kamubase/core" && p.version === registry!.versions["@kamubase/core"]));
+
+  const dir = join(work, "updated", "talk");
+  writeRepo(dir, renderTemplate({ ...templates.get("talk")!.files, ...files }, { siteName: "Testisivu", repoName: repoName("talk") }));
+  run(dir, "pnpm", ["install", "--frozen-lockfile"]);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("update mode fails at lock when the version is not in the registry, and at bump when it is not x.y.z", () => {
+  const missing = updateRun("talk", "talk-update-missing", "9.9.9");
+  assert.equal(missing.result.ok, false);
+  assert.equal(missing.result.step, "lock");
+  assert.equal(missing.files, null);
+  const bad = updateRun("talk", "talk-update-bad", "latest");
+  assert.equal(bad.result.ok, false);
+  assert.equal(bad.result.step, "bump");
+});
+
 test("the registry goes away: a publish build does not need it for the @kamubase packages", async () => {
   await registry!.close();
   registry = null;
@@ -93,10 +165,11 @@ function bundleFor(lockfile: string, tamper = false) {
 }
 
 /** The repo at its commit as a git host archives it: one top directory. */
-function sourceArchive(app: App, name: string): void {
+function sourceArchive(app: App, name: string, edit?: (dir: string) => void): void {
   const src = join(work, "archive", app);
   const top = `${repoName(app)}-0123456`;
   writeRepo(join(src, top), renderTemplate(templates.get(app)!.files, { siteName: "Testisivu", repoName: repoName(app) }));
+  edit?.(join(src, top));
   execFileSync("tar", ["-czf", join(bucketDir, name), "-C", src, top]);
   rmSync(src, { recursive: true, force: true });
 }
@@ -108,8 +181,8 @@ interface BuildResult {
 }
 
 /** Runs build/build.sh as the build machine does; returns result.json. */
-function publishBuild(app: App, id: string, opts: { tamper?: boolean } = {}): { result: BuildResult; layer: string } {
-  sourceArchive(app, `${id}-source.tar.gz`);
+function publishBuild(app: App, id: string, opts: { tamper?: boolean; edit?: (dir: string) => void } = {}): { result: BuildResult; layer: string } {
+  sourceArchive(app, `${id}-source.tar.gz`, opts.edit);
   const lockfile = templates.get(app)!.files["pnpm-lock.yaml"]!;
   writeFileSync(join(bucketDir, `${id}-packages.json`), JSON.stringify(bundleFor(lockfile, opts.tamper)));
   const appDir = join(work, "machines", id, "app");
@@ -198,6 +271,16 @@ test("a bundle whose tarball does not match pnpm-lock.yaml fails the build at in
   assert.equal(result.ok, false);
   assert.equal(result.step, "install");
   assert.match(result.output ?? "", /@kamubase\/comments@[\d.]+: the provided tarball does not match the integrity in pnpm-lock.yaml/);
+});
+
+test("a repo whose own test fails fails the build at test, and nothing is packaged", () => {
+  const { result, layer } = publishBuild("talk", "talk-test-fails", {
+    edit: (dir) => writeFileSync(join(dir, "test", "broken.test.ts"), `import { test } from "node:test";\nimport assert from "node:assert/strict";\ntest("the customer's check", () => assert.equal(1, 2));\n`),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.step, "test");
+  assert.match(result.output ?? "", /the customer's check/);
+  assert.throws(() => readFileSync(layer));
 });
 
 test("the builder and runtime images build the talk repo and the image answers /healthz", { skip: process.env.KAMUBASE_TEST_DOCKER !== "1" }, async () => {

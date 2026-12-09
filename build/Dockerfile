@@ -13,6 +13,6 @@ RUN apt-get update \
 # The store sits outside /app, so it never lands in the image layer; no
 # install prompts (CI).
 ENV CI=true
-COPY build.sh platform-rule.mjs kamu-packages.mjs /kamu-build/
+COPY build.sh platform-rule.mjs kamu-packages.mjs bump.mjs /kamu-build/
 RUN chmod +x /kamu-build/build.sh
 ENTRYPOINT ["/kamu-build/build.sh"]

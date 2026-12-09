@@ -2033,10 +2033,25 @@ from `build/`:
   runs), `install` (`build/kamu-packages.mjs` checks the bundle's tarballs
   against the lockfile's integrity and puts them in the pnpm store, then
   `pnpm install --frozen-lockfile` takes them from there and everything
-  else from npmjs), `typecheck` (`tsc --noEmit -p tsconfig.json`), `build`
-  (`pnpm run --if-present build`), `package` (a fresh production install,
-  `/app` as one `.tar.gz`). `result.json` is `{"ok": true}` or names the
-  failed step with the last lines of its output, for the platform to show.
+  else from npmjs), `typecheck` (`tsc --noEmit -p tsconfig.json`), `test`
+  (the repo's own `pnpm run --if-present test`, at most 10 minutes; a
+  generated repo's boots the app), `build` (`pnpm run --if-present build`),
+  `package` (a fresh production install, `/app` as one `.tar.gz`).
+  `result.json` is `{"ok": true}` or names the failed step with the last
+  lines of its output, for the platform to show.
+- The same image in **update mode** (`KAMU_MODE=update`) moves a repo to
+  another kamubase version without building it: `KAMU_SOURCE_URL`,
+  `KAMU_UPDATE_VERSION` (x.y.z), `KAMU_FILES_URL` (upload slot) and
+  `KAMU_RESULT_URL`. Steps `source`, `rules`, `bump` (`build/bump.mjs`:
+  every `@kamubase/*` dependency in `package.json` to that exact version),
+  `lock` (`pnpm install --lockfile-only --ignore-scripts` against the
+  registry the repo's `.npmrc` names; nothing installed or run), then it puts
+  `{"package.json": "...", "pnpm-lock.yaml": "..."}` to `KAMU_FILES_URL`.
+  The platform commits the two files to a version branch and publishes it as
+  any other: the publish build installs, typechecks, tests and builds the
+  new version, and the health check decides. Same result.json. No package
+  bundle: the lockfile does not exist yet, so `lock` reads the public
+  registry.
 - `runtime-<sha12>` (`build/runtime.Dockerfile`): the platform adds the built
   `/app` as one layer on it and keeps its config (entrypoint
   `/kamu-runtime/kamubase-start`, command `node src/server.ts`), so the
@@ -2062,7 +2077,10 @@ typechecks and runs the repo's own `pnpm test`, as a developer would, and
 (2) with the registry stopped, runs `build/build.sh` itself on the repo's
 archive and the package bundle behind presigned-URL stand-ins
 (`test/repo/bucket.ts`), boots the resulting layer with `node src/server.ts`
-and checks `/healthz`; a tampered bundle must fail at `install`. With
+and checks `/healthz`; a tampered bundle must fail at `install`, a failing
+customer test at `test`. Update mode is run against the local registry: a
+repo with another version and no lockfile gets the version and a lockfile a
+frozen install accepts; a version not in the registry fails at `lock`. With
 `KAMUBASE_TEST_DOCKER=1` it also builds the builder and runtime images and
 runs the same build and the composed image in Docker. Local tarballs rather
 than a dev publish, so the code here is tested before anything exists in the
