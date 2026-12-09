@@ -14,15 +14,10 @@ test("a version below npm's latest (an older line) never goes out as latest", ()
   assert.throws(() => distTag("0.3.0-beta.1", "0.2.0"), /x\.y\.z/);
 });
 
-test("each published package is released with its repo template, core first", () => {
+test("only @kamubase/core is published, and its release carries every repo template", () => {
   assert.deepEqual(
-    publishedPackages().map((p) => [p.name, p.app]),
-    [
-      ["@kamubase/core", "base"],
-      ["@kamubase/courses", "lms"],
-      ["@kamubase/newsletter", "news"],
-      ["@kamubase/comments", "talk"],
-    ],
+    publishedPackages().map((p) => [p.name, p.apps]),
+    [["@kamubase/core", ["talk", "lms", "news", "base"]]],
   );
   for (const p of publishedPackages()) assert.match(p.version, /^\d+\.\d+\.\d+$/);
 });

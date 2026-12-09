@@ -1,5 +1,5 @@
-// A throwaway npm registry for the @kamubase packages, serving `pnpm pack`
-// tarballs of this workspace: the generated customer repos install from it
+// A throwaway npm registry for @kamubase/core, serving a `pnpm pack`
+// tarball of this workspace: the generated customer repos install from it
 // exactly as they install from npmjs (same .npmrc line, same
 // `pnpm install --frozen-lockfile`), without publishing anything.
 //
@@ -29,26 +29,6 @@ export function packWorkspace(root: string, dir: string, packages: string[]): vo
   for (const name of packages) {
     execFileSync("pnpm", ["--filter", name, "pack", "--pack-destination", dir], { cwd: root, stdio: "ignore" });
   }
-}
-
-/**
- * The @kamubase/core an app in dir names but the workspace does not have:
- * while an app is not migrated to a breaking core, it depends on the
- * published old range (`^0.2.0`) instead of workspace:^, so that core
- * comes from npmjs (`npm pack`), as a customer repo would get it.
- */
-export function addPublishedCores(dir: string): string[] {
-  const manifests = readdirSync(dir)
-    .filter((f) => f.endsWith(".tgz"))
-    .map((f) => JSON.parse(execFileSync("tar", ["-xzOf", join(dir, f), "package/package.json"], { encoding: "utf8" })) as { name: string; version: string; dependencies?: Record<string, string> });
-  const core = manifests.find((m) => m.name === "@kamubase/core");
-  const added: string[] = [];
-  for (const m of manifests) {
-    const range = m.dependencies?.["@kamubase/core"];
-    if (!range || !core || range === `^${core.version}`) continue;
-    added.push(execFileSync("npm", ["pack", `@kamubase/core@${range}`, "--pack-destination", dir, "--silent"], { encoding: "utf8" }).trim());
-  }
-  return added;
 }
 
 /** Starts `node registry.ts <tarballDir>` and waits for the URL it prints. */

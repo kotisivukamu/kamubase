@@ -125,7 +125,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 /** The directories of the workspace's packages that are published. */
 export function publishedDirs(): string[] {
-  return ["packages", "apps"]
+  return ["packages"]
     .flatMap((top) => readdirSync(join(root, top)).map((d) => join(top, d)))
     .filter((dir) => {
       const file = join(root, dir, "package.json");

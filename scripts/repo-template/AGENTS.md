@@ -1,10 +1,55 @@
-# {{siteName}}: backend (`%%PKG%%`)
+# {{siteName}}: backend
 
 This repo is the backend of {{siteName}}: %%WHAT%%, one small server
-with its own SQLite database. Almost everything comes from the package
-`%%PKG%%`%%REEXPORT%%; this repo holds only
-this customer's own settings, routes, tables and look. Read `README.md` for
-what the app does, its paths and its roles.
+with its own SQLite database. Read `README.md` first.
+
+## What is whose
+
+- **The code in this repo is this repo's own.** Everything under `src/`,
+  `migrations/` and `public/` may be changed, including the blueprints'
+  code. A blueprint is a feature (comments, courses, a newsletter) whose
+  code was copied here when the repo was made; from then on it is ordinary
+  code of this repo, so change it as freely as `src/routes.ts`. Blueprints
+  here: %%BLUEPRINT_LIST%%.
+- **`@kamubase/core` is the library**, from npm, pinned in `package.json`.
+  It is the only thing the platform updates: accounts and sign-in, roles,
+  sessions, the control panel at `/_/`, the origin and form-token checks,
+  rate limits, secrets, the agents' `/mcp`, mail, files, scheduled jobs and
+  the design system. The security-critical parts live there, so a fix
+  reaches this repo as a core update, never as a change to the blueprints'
+  copies. Never copy core code into the repo to change it.
+- **`kamubase.json`** records which blueprints the repo was made from and
+  the core version each was copied at (`{"blueprints": [{"name":
+  "comments", "from": "0.3.0"}]}`). Keep it; a later tool may use it to
+  offer a blueprint's upstream changes. Never edit it by hand.
+
+## How the app is put together
+
+`src/server.ts` makes **one** app and mounts the blueprints on it:
+
+    const app = await createApp({
+      blueprints: [comments()],
+      migrations: new URL("../migrations/app", import.meta.url),
+    });
+    await addRoutes(app);
+    app.listen();
+
+`createApp` applies each blueprint's migrations (`migrations/<name>/`), then
+this app's own (`migrations/app/`), then calls each blueprint's `install`,
+which registers its routes, roles, tools, scheduled jobs and pages on the
+app. `src/routes.ts` then adds this repo's own routes. A blueprint is a
+module: `src/<name>/index.ts` exports a function that returns
+`defineBlueprint({ name, migrations, roles, agentInstructions, install(app) { ... } })`.
+Two blueprints that would take the same route, role, tool area or tool,
+scheduled job, rate limit, export or table stop the start with an error
+naming both: rename one of them.
+
+New work: a small change to a feature goes where that feature's code is
+(`src/<name>/`). A feature of this site's own goes in `src/routes.ts`, or
+in a module of its own (`src/<thing>.ts`, or a folder) called from
+`src/routes.ts`; if it is big, make it a blueprint of its own
+(`src/<thing>/index.ts` with `defineBlueprint`, added to `blueprints` in
+`src/server.ts`, tables in `migrations/<thing>/`).
 
 ## How a change goes live
 
@@ -32,23 +77,26 @@ Keep `main` publishable: `pnpm typecheck` and `pnpm test` pass, and
 `pnpm-lock.yaml` is committed and matches `package.json`.
 
 A kamubase update offered in the dashboard is a branch of its own whose only
-change is the `@kamubase/*` versions in `package.json` and `pnpm-lock.yaml`.
+change is the `@kamubase/core` version in `package.json` and `pnpm-lock.yaml`.
 When its publish fails at `typecheck` or `test`, the new version changed
 something this repo's code uses: read that version's release notes
-(the GitHub release `%%PKG%%@<version>` of kotisivukamu/kamubase, heading
-"Breaking"), fix the code on that branch and publish again.
+(the GitHub release `@kamubase/core@<version>` of kotisivukamu/kamubase,
+heading "Breaking"), fix the code on that branch and publish again.
 
 ## Files
 
 | Path | What |
 | --- | --- |
-| `src/server.ts` | Creates the app (`%%FACTORY%%`) with this repo's migrations, adds the routes, listens. Rarely changes. |
-| `src/routes.ts` | This customer's own routes. Most work happens here. |
-| `migrations/` | This customer's own SQL, applied in name order after the app's at every boot. |
-| `public/` | Files the routes serve; `site.css` is this site's look, loaded last on every page. |
+| `src/server.ts` | Creates the app (`createApp`) with its blueprints and this repo's migrations, adds the routes, listens. |
+| `src/routes.ts` | This repo's own routes. |
+| `src/<name>/` | A blueprint's code (and its `README.md`): this repo's own, change it freely. |
+| `migrations/<name>/` | A blueprint's SQL; `migrations/app/` this repo's own. Each folder applied in name order at every boot. |
+| `public/` | Files the routes serve; `site.css` is this site's look, loaded last on every page; `public/<name>/` a blueprint's. |
+| `vendor/<name>/` | Prebuilt third-party bundles a blueprint uses (the newsletter's email editor), if any. Not edited by hand. |
+| `kamubase.json` | The blueprints the repo was made from and the core version each was copied at. |
 | `test/boot.test.ts` | Boots the server on an empty database and checks it answers. |
-| `package.json`, `pnpm-lock.yaml` | `%%PKG%%` pinned to one version. Publishing installs exactly what the lockfile says. |
-| `.npmrc`, `pnpm-workspace.yaml` | Where `@kamubase/*` comes from; lets pnpm take fresh `@kamubase` releases. |
+| `package.json`, `pnpm-lock.yaml` | `@kamubase/core` pinned to one version. Publishing installs exactly what the lockfile says. |
+| `.npmrc`, `pnpm-workspace.yaml` | Where `@kamubase/core` comes from; lets pnpm take a fresh release at once. |
 
 ## Run and test locally
 
@@ -72,49 +120,51 @@ On `http://localhost:8787` the design system's style guide is at
 
 - **No Node APIs in `src/`.** Never import `node:*` modules or Node
   built-ins, never use `process.*`, `Buffer` or `NodeJS.*` types: the same
-  code is meant to run in a browser later. Use what `%%PKG%%` gives:
-  `%%HANDLE%%.env` for settings, `loadAssets(new URL("../public", import.meta.url))`
-  for files, `randomToken()`, `sha256Hex()`, `verifyHmacSha256Hex()` for
-  crypto, `%%HANDLE%%.storage` for uploaded files, `%%HANDLE%%.sendEmail(...)`
+  code is meant to run in a browser later. Use what `@kamubase/core` gives:
+  `app.env` for settings, `loadAssets(new URL("../public", import.meta.url))`
+  for files (`../../public/<name>` from a blueprint's folder), `randomToken()`, `sha256Hex()`, `verifyHmacSha256Hex()` for
+  crypto, `app.storage` for uploaded files, `app.sendEmail(...)`
   for mail. Import library names (`HTTPException`, `Context`, `html`, ...)
-  from `%%PKG%%`, never from %%NOT_FROM%% directly.
+  from `@kamubase/core`, never from `hono` directly.
 - TypeScript runs as it is (`node src/server.ts`): erasable syntax only, so
   no enums, namespaces or parameter properties. Relative imports end in
   `.ts`.
 - **Access checks are code, on the first line of a route.**
-  `await %%HANDLE%%.requireUser(c)` for anyone signed in,
-  `await %%HANDLE%%.requireRole(c, "%%ROLE%%")` for the app's role-holders,
+  `await app.requireUser(c)` for anyone signed in,
+  `await app.requireRole(c, "%%ROLE%%")` for the app's role-holders,
   then query only what that caller may see. Pages for role-holders go under
-  `/admin/` and use `%%HANDLE%%.renderAppPage(c, ...)`. Record what a
-  role-holder does with `%%HANDLE%%.audit(user, "thing.action", id)`.%%ROLES_NOTE%%
-- **Schema changes are new files** `migrations/custom_NNN_<what>.sql`, next
-  number up. Never edit or rename a migration that has been pushed: the
-  server refuses to boot on a changed one. Never touch tables whose name
+  `/admin/` and use `app.renderAppPage(c, ...)`. Record what a
+  role-holder does with `app.audit(user, "thing.action", id)`.%%ROLES_NOTE%%
+- **Schema changes are new files**: `migrations/app/NNN_<what>.sql` for
+  this repo's own tables, or `migrations/<name>/NNN_<what>.sql` next to a
+  blueprint's own, next number up in that folder. Never edit, rename or
+  move a migration that has been pushed: the server refuses to boot on a
+  changed one, and the database records each as `<folder>/<file>`. Never touch tables whose name
   starts with `_`, nor `user`, `session`, `account`, `verification`: they are
   the library's and hold credentials.
 - **Secrets are read by name, never written anywhere.**
-  `%%HANDLE%%.secrets.get("NAME")` (throws while it is not set) or
-  `%%HANDLE%%.secrets.find("NAME")` for an optional one, at the point of
+  `app.secrets.get("NAME")` (throws while it is not set) or
+  `app.secrets.find("NAME")` for an optional one, at the point of
   use. Names match `^[A-Z][A-Z0-9_]{0,63}$` and must not start with
   `KAMUBASE_`, `KAMULMS_`, `KAMUTALK_`, `KAMUNEWS_`, `AWS_` or `BUCKET_`. The
   customer enters the value in the Kotisivukamu dashboard; tell them the name
   to use. The platform sets it on the server as the environment variable
   `KB_SECRET_NAME` and restarts it, so a new or changed value is seen from
-  the next start. Read secrets only through `%%HANDLE%%.secrets`, never as
-  `%%HANDLE%%.env.KB_SECRET_...`. Never put a real secret value in code,
+  the next start. Read secrets only through `app.secrets`, never as
+  `app.env.KB_SECRET_...`. Never put a real secret value in code,
   `.env`, a config file, a commit, a test or a log line, and never ask for one.
 - **Limit what anyone can call.** A route that sends mail to an address
   someone typed, or that anyone may call often (a form, a public API, a
   webhook), gets a rate limit, defined once next to the routes:
-  `const limit = %%HANDLE%%.rateLimit({ name: "contact form", by: "client", max: 5, per: 3600 })`,
+  `const limit = app.rateLimit({ name: "contact form", by: "client", max: 5, per: 3600 })`,
   then `limit.enforce(c)` in the route (`by: "network"` counts the
   caller's IPv4 /24 or IPv6 /48 together, for a public form; `by:
   "recipient"` or `"account"` takes the address or user id:
   `limit.enforce(c, email)`). Over the limit
   the library answers 429. Request bodies are capped at 1 MiB; a route that
   needs more (or, for a webhook, less) says so with
-  `%%HANDLE%%.bodyLimit("/path", bytes)`. The caller's address is
-  `%%HANDLE%%.clientIp(c)`; never read `X-Forwarded-For` or other headers
+  `app.bodyLimit("/path", bytes)`. The caller's address is
+  `app.clientIp(c)`; never read `X-Forwarded-For` or other headers
   for it.
 - **Tools for agents.** End users never use MCP. This service's
   superadmins connect their own agents (Claude Code, claude.ai) at `/mcp`;
@@ -125,14 +175,14 @@ On `http://localhost:8787` the design system's style guide is at
   `db_delete`, `users_find`, `user_get`, `role_grant`, `role_revoke`,
   `audit_recent`, `whoami`). Add an app tool next to the route that does
   the same thing, in an area declared once:
-  `%%HANDLE%%.toolArea({ name: "tickets", title: { fi: "Tiketit", en: "Tickets" } })`, then
-  `%%HANDLE%%.tool({ name: "close_ticket", area: "tickets", title: { fi, en }, description, scope: "write", input: { properties: { id: { type: "integer", minimum: 1 } }, required: ["id"] }, handler: ({ id }, { superadmin, c }) => ({ id, closed: closeTicket(superadmin, id as number) }) })`.
+  `app.toolArea({ name: "tickets", title: { fi: "Tiketit", en: "Tickets" } })`, then
+  `app.tool({ name: "close_ticket", area: "tickets", title: { fi, en }, description, scope: "write", input: { properties: { id: { type: "integer", minimum: 1 } }, required: ["id"] }, handler: ({ id }, { superadmin, c }) => ({ id, closed: closeTicket(superadmin, id as number) }) })`.
   The approval page grants each area none, read (its `read` tools) or
   write (all of them); a tool with an undeclared area throws at startup.
   The library's areas are `data`, `users`, `files`, `cron`, `monitoring`
   and `settings`. Tools have no role. The handler calls the **same function the route
   calls** (move the route's work into one first) and passes
-  `ctx.superadmin` to `%%HANDLE%%.audit`, so checks, audit rows and rate
+  `ctx.superadmin` to `app.audit`, so checks, audit rows and rate
   limits are the same; never a second, looser path. `scope: "read"` for
   tools that only look. Return a JSON object with clear fields; text people
   wrote (comments, names, messages) goes in its own field and the
@@ -141,7 +191,7 @@ On `http://localhost:8787` the design system's style guide is at
 - **Scheduled jobs**, never `setInterval` or `setTimeout`: the server stops
   when nobody uses it, and a timer of your own then never fires. Declare a
   job next to the routes:
-  `%%HANDLE%%.cron({ name: "send-reminders", title: { fi: "Muistutukset", en: "Reminders" }, schedule: { at: "08:00", timeZone: "Europe/Helsinki" }, handler: async ({ db, sendEmail, log, audit, signal }) => { ... } })`.
+  `app.cron({ name: "send-reminders", title: { fi: "Muistutukset", en: "Reminders" }, schedule: { at: "08:00", timeZone: "Europe/Helsinki" }, handler: async ({ db, sendEmail, log, audit, signal }) => { ... } })`.
   Schedules: `{ every: "15m" }` (5 minutes to 7 days, `m`/`h`/`d`, on
   whole multiples in UTC: `"1h"` on the hour) or `{ at: "08:00" }` (or a
   list of times) with `days: ["mon", "thu"]` if not every day, and a
@@ -160,20 +210,21 @@ On `http://localhost:8787` the design system's style guide is at
   does is audited with `audit("thing.action", id)` as `cron: <name>`.
 - Routes of the app and the library are taken: `/auth*`, `/admin` (the
   role-holders' home), `/_/*`, `/_cron/*`, `/_kamubase/*`, `/_files/*`, `/mcp*`,
-  `/.well-known/*`, `/healthz`, plus the app's own listed in `README.md`. `/`, `/site.css`
-  and the icons are defaults a route here replaces.
+  `/.well-known/*`, `/healthz`, plus the blueprints' own (each blueprint's
+  `README.md` lists them). `/`, `/site.css` and the icons are defaults a
+  route here replaces.
 - One server, one volume: no background workers or timers of your own (use
   scheduled jobs), no second database, no files written outside
-  `%%HANDLE%%.storage`.
+  `app.storage`.
 
 ## Pages and the design system
 
-Every page uses `@kamubase/core`'s design system%%THROUGH%%: build with
-`%%HANDLE%%.ui` helpers and the `html` tag, never hand-rolled buttons,
+Every page uses `@kamubase/core`'s design system: build with
+`app.ui` helpers and the `html` tag, never hand-rolled buttons,
 fields, tables or page frames, and never a second palette.
 
-- Shells: `%%HANDLE%%.renderAppPage(c, { title, main, ... })` for
-  role-holders' views (sidebar, header; checks the role); `%%HANDLE%%.renderPage(c, { main })`
+- Shells: `app.renderAppPage(c, { title, main, ... })` for
+  role-holders' views (sidebar, header; checks the role); `app.renderPage(c, { main })`
   for public pages, `layout: "focus"` for a single card.
 - Lists: `ui.tabs` -> `ui.toolbar` -> `ui.table` -> `ui.pagination`. Forms:
   `ui.formSection` + `ui.saveBar`. Settings: a stack of `ui.card`s. Messages:
@@ -194,8 +245,8 @@ fields, tables or page frames, and never a second palette.
 
 - Never add a dependency to reach around the rules above (a Node polyfill,
   a second web framework, an ORM, another database driver).
-- Never change the version of `%%PKG%%` unless asked. When asked, change
-  `package.json` and `pnpm-lock.yaml` together (`pnpm add %%PKG%%@x.y.z
+- Never change the version of `@kamubase/core` unless asked. When asked, change
+  `package.json` and `pnpm-lock.yaml` together (`pnpm add @kamubase/core@x.y.z
   --save-exact`); the new version goes live with the next publish.
 - Never commit a token, a password, an `.env` file or a database file.
 - Never add a CI workflow, a Dockerfile or a deploy script: nothing here is

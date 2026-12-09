@@ -2,9 +2,10 @@
 // so they are tested (test/release.test.ts):
 //
 //   node scripts/release.ts packages
-//       one line per published package: <dir> <name> <version> <app>, where
-//       <app> is the repo template released with it (talk, lms, news, base);
-//       @kamubase/core first
+//       one line per published package: <dir> <name> <version> <apps>, where
+//       <apps> are the repo templates released with it, comma-separated
+//       (`-` for none). Only @kamubase/core is published, and every
+//       template (talk, lms, news, base) goes with its release.
 //   node scripts/release.ts dist-tag <version> [<npm latest>]
 //       the npm dist-tag to publish <version> under: `latest`, or for a
 //       patch of an older line (a maintenance branch) `release-<major>.<minor>`
@@ -40,24 +41,23 @@ export interface Published {
   dir: string;
   name: string;
   version: string;
-  app: string;
+  /** The repo templates (app ids, `<id>.json`) attached to its release. */
+  apps: string[];
 }
 
-/** Core first: the apps' published range names the core version of the workspace. */
+/** The published packages: @kamubase/core alone, with every repo template (a repo depends on core only). */
 export function publishedPackages(): Published[] {
-  const all = publishedDirs().map((dir) => {
+  return publishedDirs().map((dir) => {
     const pkg = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as { name: string; version: string };
-    const app = Object.entries(APPS).find(([, a]) => a.pkg === pkg.name)?.[0];
-    if (!app) throw new Error(`${pkg.name} has no repo template in scripts/repo-template/generate.ts`);
-    return { dir, name: pkg.name, version: pkg.version, app };
+    if (pkg.name !== "@kamubase/core") throw new Error(`${dir}: only @kamubase/core is published; mark ${pkg.name} private`);
+    return { dir, name: pkg.name, version: pkg.version, apps: Object.keys(APPS) };
   });
-  return [...all.filter((p) => p.name === "@kamubase/core"), ...all.filter((p) => p.name !== "@kamubase/core")];
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [command, ...args] = process.argv.slice(2);
   if (command === "packages") {
-    for (const p of publishedPackages()) console.log(`${p.dir} ${p.name} ${p.version} ${p.app}`);
+    for (const p of publishedPackages()) console.log(`${p.dir} ${p.name} ${p.version} ${p.apps.join(",") || "-"}`);
   } else if (command === "dist-tag") {
     if (!args[0]) throw new Error("usage: release.ts dist-tag <version> [<latest>]");
     console.log(distTag(args[0], args[1] || undefined));

@@ -1,31 +1,32 @@
 # A release (the owner's action: Actions > publish > Run workflow, on main or
-# on a maintenance branch release/*). Each package has its own version
-# (Changesets); the versions and CHANGELOG.md sections are already committed
+# on a maintenance branch release/*). Only @kamubase/core is published; its
+# version comes from Changesets, and the version and CHANGELOG.md section are already committed
 # by `pnpm version-packages` (see "Releases" in AGENTS.md and the release
 # skill, .claude/skills/release/SKILL.md). This workflow, on that commit:
 #
 # 1. test: refuses pending changesets (versions not made yet), then runs
 #    typecheck, the tests and test:repo with the images.
-# 2. publish: every published package whose version is not on npm yet, with
-#    provenance. A version below npm's `latest` of that package (a patch of
-#    an older line, from a maintenance branch) goes out under the dist-tag
+# 2. publish: @kamubase/core if its version is not on npm yet, with
+#    provenance. A version below npm's `latest` (a patch of an older line,
+#    from a maintenance branch) goes out under the dist-tag
 #    `release-<major>.<minor>` (0.x) or `release-<major>`, never `latest`.
-# 3. releases: for every package whose version has a CHANGELOG.md section and
-#    no GitHub release yet, the release `<name>@<version>` (which creates
-#    that tag at the commit) with the section as its notes and the customer
-#    repo template of the package attached: talk.json on @kamubase/comments,
-#    lms.json on @kamubase/courses, news.json on @kamubase/newsletter,
-#    base.json on @kamubase/core. A hosting platform fetches them and reads
-#    the `### Breaking` and `### Security` headings of the notes. An older
-#    line's release is not marked latest.
+# 3. releases: if the version has a CHANGELOG.md section and no GitHub
+#    release yet, the release `@kamubase/core@<version>` (which creates that
+#    tag at the commit) with the section as its notes and every customer
+#    repo template attached: talk.json (the comments blueprint), lms.json
+#    (courses), news.json (newsletter) and base.json (the empty app), each
+#    depending on that core version. A hosting platform fetches them and
+#    reads the `### Breaking` and `### Security` headings of the notes. An
+#    older line's release is not marked latest. The blueprints are not npm
+#    packages: their code is in the templates.
 #
-# Packages that did not change are left alone. Versions are immutable (npm
-# refuses a second publish), so a re-run after a partial failure only adds
-# what is missing. Pushing a commit or a tag publishes nothing.
+# Versions are immutable (npm refuses a second publish), so a re-run after a
+# partial failure only adds what is missing. Pushing a commit or a tag
+# publishes nothing.
 #
-# npm auth: trusted publishing (OIDC), no token. Each package on npmjs.com has
-# a trusted publisher for this repository and this file, publish.yml: keep the
-# file name.
+# npm auth: trusted publishing (OIDC), no token. @kamubase/core on npmjs.com
+# has a trusted publisher for this repository and this file, publish.yml:
+# keep the file name.
 name: publish
 
 on:
@@ -74,8 +75,8 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: pnpm typecheck
       - run: pnpm test
-      # The generated repos against the packages as they will be published
-      # (pnpm pack tarballs on a local registry): local work, then the
+      # The generated repos against core as it will be published
+      # (a pnpm pack tarball on a local registry): local work, then the
       # platform's publish build (build/build.sh) with the builder and
       # runtime images.
       - run: pnpm test:repo
@@ -103,17 +104,16 @@ jobs:
       - run: pnpm build
       # Not `changeset publish`: it publishes under `latest` (which would move
       # back for an older line) and through pnpm, not npm's trusted
-      # publishing. Instead: pnpm pack turns `workspace:^` into `^<version in
-      # the workspace>`; npm publishes the tarball, authenticated by the
-      # job's OIDC token, which also signs the provenance statement. Core
-      # first (the apps' range names its version). A version already there
-      # (another package's, or a re-run) is skipped, never replaced.
+      # publishing. Instead: pnpm pack, then npm publishes the tarball,
+      # authenticated by the job's OIDC token, which also signs the
+      # provenance statement. A version already there (a re-run) is
+      # skipped, never replaced.
       - name: Publish the changed packages
         run: |
           mkdir -p "$RUNNER_TEMP/tarballs"
           node scripts/release.ts packages > "$RUNNER_TEMP/packages"
           # Read on fd 3: npm and pnpm get no stdin to eat the list from.
-          while read -r dir name version app <&3; do
+          while read -r dir name version apps <&3; do
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is already published"
               continue
@@ -142,15 +142,19 @@ jobs:
         with:
           node-version: 26
       - run: npm install -g pnpm@11.3.0
+      # The templates copy the blueprints, the newsletter's prebuilt email
+      # editor included (made by pnpm build).
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       # A version without a CHANGELOG.md section (0.2.0, released before
-      # Changesets) gets no per-package release; neither does one that has
-      # its release already. A draft left by a failed run is replaced.
+      # Changesets) gets no release here; neither does one that has its
+      # release already. A draft left by a failed run is replaced.
       - name: The versions to release
         run: |
           : > "$RUNNER_TEMP/todo"
           node scripts/release.ts packages > "$RUNNER_TEMP/packages"
           # Read on fd 3 here and below: gh, npm and pnpm get no stdin to eat the list from.
-          while read -r dir name version app <&3; do
+          while read -r dir name version apps <&3; do
             tag="$name@$version"
             node scripts/changelog.ts notes "$dir" "$version" > /dev/null 2>&1 || continue
             draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo none)
@@ -159,7 +163,7 @@ jobs:
               continue
             fi
             if [ "$draft" = true ]; then gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes; fi
-            echo "$dir $name $version $app" >> "$RUNNER_TEMP/todo"
+            echo "$dir $name $version $apps" >> "$RUNNER_TEMP/todo"
           done 3< "$RUNNER_TEMP/packages"
           cat "$RUNNER_TEMP/todo"
       # npm takes a minute or two to serve a version it has just accepted.
@@ -169,7 +173,7 @@ jobs:
         run: |
           for i in $(seq 1 40); do
             missing=""
-            while read -r dir name version app <&3; do
+            while read -r dir name version apps <&3; do
               code=$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$name/$version")
               [ "$code" = 200 ] || missing="$missing $name@$version"
             done 3< "$RUNNER_TEMP/todo"
@@ -184,15 +188,19 @@ jobs:
       - name: Make and check the repo templates
         run: |
           mkdir -p out
-          while read -r dir name version app <&3; do
-            node scripts/repo-template/generate.ts template --app "$app" --version "$version" --out "out/$app.json"
-            rm -rf "repo-$app"
-            node scripts/repo-template/generate.ts render "out/$app.json" "repo-$app" --site-name "Release check" --repo-name release-check
-            (cd "repo-$app" && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test)
+          while read -r dir name version apps <&3; do
+            for app in ${apps//,/ }; do
+              [ "$app" = - ] && continue
+              node scripts/repo-template/generate.ts template --app "$app" --version "$version" --out "out/$app.json"
+              rm -rf "repo-$app"
+              node scripts/repo-template/generate.ts render "out/$app.json" "repo-$app" --site-name "Release check" --repo-name release-check
+              (cd "repo-$app" && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test)
+              rm -rf "repo-$app"
+            done
           done 3< "$RUNNER_TEMP/todo"
       - name: Create the releases
         run: |
-          while read -r dir name version app <&3; do
+          while read -r dir name version apps <&3; do
             tag="$name@$version"
             node scripts/changelog.ts notes "$dir" "$version" > "$RUNNER_TEMP/notes.md"
             # An older line's release (published under release-x.y) is not
@@ -200,7 +208,9 @@ jobs:
             latest=$(npm view "$name" dist-tags.latest 2>/dev/null || true)
             mark=""
             if [ "$(node scripts/release.ts dist-tag "$version" "$latest")" != latest ]; then mark="--latest=false"; fi
-            gh release create "$tag" "out/$app.json" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            assets=""
+            for app in ${apps//,/ }; do [ "$app" = - ] || assets="$assets out/$app.json"; done
+            gh release create "$tag" $assets --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" $mark
-            echo "Released $tag with $app.json" >> "$GITHUB_STEP_SUMMARY"
+            echo "Released $tag with$assets" >> "$GITHUB_STEP_SUMMARY"
           done 3< "$RUNNER_TEMP/todo"

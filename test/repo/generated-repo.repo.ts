@@ -1,6 +1,7 @@
-// A generated customer repo, outside the workspace, against the packages of
-// this workspace as they would be published (`pnpm pack` tarballs on a local
-// registry, named in .npmrc as npmjs is in a real repo), in two ways:
+// A generated customer repo (the empty app, or one blueprint copied in),
+// outside the workspace, against @kamubase/core of this workspace as it
+// would be published (a `pnpm pack` tarball on a local registry, named in
+// .npmrc as npmjs is in a real repo), in two ways:
 //
 // 1. Local work in the repo (a developer or agent):
 //    `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`.
@@ -16,6 +17,9 @@
 //   KAMUBASE_TEST_DOCKER=1 pnpm test:repo  also the real builder and runtime
 //                                          images (build/), for one app
 //
+// Each repo's files are deleted once its checks are done (the disk of a
+// runner is small; the newsletter's carries its editor bundle).
+//
 // Needs the network for third-party packages from npmjs.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -28,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { lockedKamuPackages } from "../../build/kamu-packages.mjs";
 import { type App, APPS, buildTemplate, renderTemplate, type RepoTemplate, writeRepo } from "../../scripts/repo-template/generate.ts";
 import { type LocalBucket, spawnBucket } from "./bucket.ts";
-import { addPublishedCores, type LocalRegistry, packWorkspace, spawnRegistry } from "./registry.ts";
+import { type LocalRegistry, packWorkspace, spawnRegistry } from "./registry.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "kamu-repo-test-"));
@@ -42,8 +46,7 @@ let bucket: LocalBucket;
 const bucketDir = join(work, "bucket");
 
 before(async () => {
-  packWorkspace(root, tarballs, [...new Set(["@kamubase/core", ...Object.values(APPS).map((a) => a.pkg)])]);
-  addPublishedCores(tarballs);
+  packWorkspace(root, tarballs, ["@kamubase/core"]);
   registry = await spawnRegistry(tarballs);
   mkdirSync(bucketDir);
   bucket = await spawnBucket(bucketDir);
@@ -60,20 +63,12 @@ const run = (cwd: string, cmd: string, args: string[], env: Record<string, strin
 
 const repoName = (app: App) => `test-${app}-abc123`;
 
-test("the packed apps take @kamubase/core as a caret range, the workspace's version or a published one", () => {
-  for (const app of ["comments", "courses", "newsletter"]) {
-    const file = join(tarballs, `kamubase-${app}-${registry!.versions[`@kamubase/${app}`]}.tgz`);
-    const manifest = JSON.parse(execFileSync("tar", ["-xzOf", file, "package/package.json"], { encoding: "utf8" }));
-    assert.match(manifest.dependencies["@kamubase/core"], /^\^\d+\.\d+\.\d+$/, `@kamubase/${app}`);
-  }
-});
-
 for (const app of Object.keys(APPS) as App[]) {
   test(`a generated ${app} repo installs from the registry, typechecks and passes its test`, () => {
-    const version = registry!.versions[APPS[app].pkg]!;
+    const version = registry!.versions["@kamubase/core"]!;
     const template = buildTemplate(app, version, registry!.url);
     templates.set(app, template);
-    assert.match(template.files["pnpm-lock.yaml"]!, new RegExp(`'?${APPS[app].pkg}'?: *\\n *specifier: ${version.replace(/\./g, "\\.")}`));
+    assert.match(template.files["pnpm-lock.yaml"]!, new RegExp(`'?@kamubase/core'?: *\\n *specifier: ${version.replace(/\./g, "\\.")}`));
 
     const dir = join(work, "local", app);
     writeRepo(dir, renderTemplate(template.files, { siteName: "Testisivu", repoName: repoName(app) }));
@@ -81,16 +76,8 @@ for (const app of Object.keys(APPS) as App[]) {
     run(dir, "pnpm", ["install", "--frozen-lockfile"]);
     run(dir, "pnpm", ["typecheck"]);
     run(dir, "pnpm", ["test"]);
+    rmSync(dir, { recursive: true, force: true });
   });
-}
-
-/** Whether x.y.z is in ^a.b.c (enough semver for the @kamubase ranges). */
-function inCaret(version: string, range: string): boolean {
-  const [v, r] = [version, range.replace(/^\^/, "")].map((s) => s.split(".").map(Number)) as [number[], number[]];
-  const fixed = r[0] === 0 ? 2 : 1;
-  for (let i = 0; i < fixed; i++) if (v[i] !== r[i]) return false;
-  for (let i = 0; i < 3; i++) if (v[i] !== r[i]) return v[i]! > r[i]!;
-  return true;
 }
 
 /** Runs build/build.sh in update mode; returns result.json and the files it put. */
@@ -132,8 +119,8 @@ function updateRun(app: App, id: string, version: string, edit?: (dir: string) =
 // repo whose package.json names another version and has no lockfile, as
 // after a hand edit: the update must set the version and resolve a lockfile
 // that a frozen install accepts.
-test("update mode sets the repo's app package and resolves a lockfile a frozen install accepts", () => {
-  const pkgName = APPS.talk.pkg;
+test("update mode sets the repo's @kamubase/core and resolves a lockfile a frozen install accepts", () => {
+  const pkgName = "@kamubase/core";
   const version = registry!.versions[pkgName]!;
   const { result, files } = updateRun("talk", "talk-update", version, (dir) => {
     const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
@@ -146,12 +133,7 @@ test("update mode sets the repo's app package and resolves a lockfile a frozen i
   assert.deepEqual(Object.keys(files).sort(), ["package.json", "pnpm-lock.yaml"]);
   assert.equal(JSON.parse(files["package.json"]!).dependencies[pkgName], version);
   const locked = lockedKamuPackages(files["pnpm-lock.yaml"]!) as { name: string; version: string }[];
-  assert.ok(locked.some((p) => p.name === pkgName && p.version === version));
-  // The core the app's range takes: the workspace's, or a published old one
-  // while the app is not migrated (addPublishedCores).
-  const packed = JSON.parse(execFileSync("tar", ["-xzOf", join(tarballs, `kamubase-comments-${version}.tgz`), "package/package.json"], { encoding: "utf8" }));
-  const core = locked.find((p) => p.name === "@kamubase/core");
-  assert.ok(core && inCaret(core.version, packed.dependencies["@kamubase/core"]), `core ${core?.version} in ${packed.dependencies["@kamubase/core"]}`);
+  assert.deepEqual(locked.map((p) => `${p.name}@${p.version}`), [`${pkgName}@${version}`]);
 
   const dir = join(work, "updated", "talk");
   writeRepo(dir, renderTemplate({ ...templates.get("talk")!.files, ...files }, { siteName: "Testisivu", repoName: repoName("talk") }));
@@ -180,7 +162,7 @@ function bundleFor(lockfile: string, tamper = false) {
     packages: lockedKamuPackages(lockfile).map((p: { name: string; version: string; integrity: string }) => {
       const file = join(tarballs, `${p.name.slice(1).replace("/", "-")}-${p.version}.tgz`);
       const bytes = readFileSync(file);
-      if (tamper && p.name !== "@kamubase/core") bytes[bytes.length - 1] ^= 1;
+      if (tamper) bytes[bytes.length - 1] ^= 1;
       return { ...p, tarball: bytes.toString("base64") };
     }),
   };
@@ -281,9 +263,13 @@ for (const app of Object.keys(APPS) as App[]) {
     try {
       assert.equal(await waitHealthy(`http://localhost:${port}/healthz`, () => exited), 200);
       assert.equal((await fetch(`http://localhost:${port}/site.css`)).status, 200);
+      // The blueprint's files came along and are served (the comments' widget).
+      if (app === "talk") assert.equal((await fetch(`http://localhost:${port}/embed.js`)).status, 200);
     } finally {
       child.kill();
       rmSync(rootfs, { recursive: true, force: true });
+      rmSync(layer, { force: true });
+      rmSync(dataDir, { recursive: true, force: true });
     }
   });
 }
@@ -292,7 +278,7 @@ test("a bundle whose tarball does not match pnpm-lock.yaml fails the build at in
   const { result } = publishBuild("talk", "talk-tampered", { tamper: true });
   assert.equal(result.ok, false);
   assert.equal(result.step, "install");
-  assert.match(result.output ?? "", /@kamubase\/comments@[\d.]+: the provided tarball does not match the integrity in pnpm-lock.yaml/);
+  assert.match(result.output ?? "", /@kamubase\/core@[\d.]+: the provided tarball does not match the integrity in pnpm-lock.yaml/);
 });
 
 test("a repo whose own test fails fails the build at test, and nothing is packaged", () => {

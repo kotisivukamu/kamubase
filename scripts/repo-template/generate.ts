@@ -1,18 +1,26 @@
-// The file set of a new customer backend repo, made from templates/<app>/.
-// This is the one place that says what a customer repo is: the release
-// workflow turns it into a JSON template per app (with a lockfile resolved
-// against the registry) and attaches it to the GitHub release, and a hosting
-// platform fetches that JSON when it creates a repo and fills in the two
-// placeholders.
+// The file set of a new customer backend repo: the empty app
+// (templates/base/) with the picked blueprint's code copied in
+// (blueprints/<name>/). This is the one place that says what a customer repo
+// is: the release workflow turns it into a JSON template per app id (with a
+// lockfile resolved against the registry) and attaches all of them to the
+// release of @kamubase/core, and a hosting platform fetches the one it needs
+// when it creates a repo and fills in the two placeholders.
 //
-//   node scripts/repo-template/generate.ts template --app talk --version 0.2.0 --out talk.json
+//   node scripts/repo-template/generate.ts template --app talk --version 0.3.0 --out talk.json
 //       the JSON template: files with {{siteName}} and {{repoName}} left in,
 //       plus pnpm-lock.yaml (runs `pnpm install --lockfile-only` against the
-//       registry)
+//       registry); --version is @kamubase/core's
 //   node scripts/repo-template/generate.ts render talk.json <dir> --site-name "Blogi" --repo-name acme-talk
 //       writes a repo from a JSON template, the same substitution a platform does
 //
 // --registry <url> replaces the public npm registry (tests run a local one).
+//
+// A blueprint (blueprints/<name>/) is laid out as the files it adds to a
+// repo: src/<name>/, migrations/<name>/, public/<name>/ and, for prebuilt
+// bundles, vendor/<name>/, copied as they are; its server.ts becomes the
+// repo's src/server.ts. Its package.json and tsconfig.json are this
+// workspace's, not copied. The repo records what it was made from in
+// kamubase.json: {"blueprints": [{"name": "comments", "from": "<core version>"}]}.
 //
 // Not in the file set, on purpose: no workflow (.github/, .forgejo/) and no
 // Dockerfile. Nothing in a customer repo builds or deploys it: the
@@ -23,7 +31,7 @@
 // (README.md). No fly.toml either: the platform configures the machine.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,38 +40,53 @@ import { parseArgs } from "node:util";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const here = fileURLToPath(new URL(".", import.meta.url));
 
-/** Where the @kamubase packages are published: the public npm registry. */
+/** Where @kamubase/core is published: the public npm registry. */
 export const DEFAULT_REGISTRY = "https://registry.npmjs.org/";
 
-export const APPS = {
-  talk: { pkg: "@kamubase/comments", factory: "createTalk", handle: "talk", role: "moderator", what: "comments (kamutalk)", rolesNote: "" },
-  lms: { pkg: "@kamubase/courses", factory: "createLms", handle: "lms", role: "teacher", what: "courses (kamulms)", rolesNote: "" },
-  news: { pkg: "@kamubase/newsletter", factory: "createNews", handle: "news", role: "editor", what: "a newsletter (kamunews)", rolesNote: "" },
-  // The empty app: accounts, the control panel, the superadmins' /mcp; no roles until the repo declares one.
-  base: {
-    pkg: "@kamubase/core",
-    factory: "createApp",
-    handle: "app",
-    role: "staff",
-    what: "an app built on the library itself, with no features of its own yet",
-    rolesNote:
-      ' This app declares no roles yet: before using one, add it in `src/server.ts` (`createApp({ roles: [{ name: "staff", label: { fi: "Henkilökunta", en: "Staff", sv: "Personal" } }] })`); a superadmin then gives it to people by address in the control panel.',
-  },
+/** The blueprints of blueprints/<name>/, with what the repo's AGENTS.md says of them. */
+export const BLUEPRINTS = {
+  comments: { role: "moderator", what: "comment sections for the website (a widget the site embeds, moderators)" },
+  courses: { role: "teacher", what: "courses (lessons with videos and files, students, certificates)" },
+  newsletter: { role: "editor", what: "a newsletter (double opt-in, campaigns, unsubscribe)" },
 } as const;
+export type BlueprintName = keyof typeof BLUEPRINTS;
+
+/**
+ * The app ids a platform creates repos by, each the asset `<id>.json` on a
+ * @kamubase/core release, and the blueprints a new repo of that id gets.
+ * The ids are the app types of before blueprints (`createApp({ appType })`
+ * in the repo's server.ts says the same).
+ */
+export const APPS = {
+  talk: { blueprints: ["comments"] },
+  lms: { blueprints: ["courses"] },
+  news: { blueprints: ["newsletter"] },
+  // The empty app: accounts, the control panel, the superadmins' /mcp; no roles until the repo declares one.
+  base: { blueprints: [] },
+} as const satisfies Record<string, { blueprints: readonly BlueprintName[] }>;
 export type App = keyof typeof APPS;
 
 /** Filled in by the platform when it creates the repo. */
 export const PLACEHOLDERS = { siteName: "{{siteName}}", repoName: "{{repoName}}" } as const;
 
-/** Copied as they are from templates/<app>/. */
-const COPIED_DIRS = ["src", "migrations", "public"];
-const COPIED_FILES = ["tsconfig.json", "README.md"];
+/** Copied as they are from templates/base/. */
+const BASE_DIRS = ["src", "migrations", "public"];
+const BASE_FILES = ["tsconfig.json", "README.md"];
+/** Copied as they are from blueprints/<name>/: each holds a folder of the blueprint's own name. */
+const BLUEPRINT_DIRS = ["src", "migrations", "public", "vendor"];
 
 export interface RepoTemplate {
   app: App;
+  /** The @kamubase/core version the repo depends on (and its blueprints were copied at). */
   version: string;
   /** Path -> content (all text), placeholders still in. */
   files: Record<string, string>;
+}
+
+/** What kamubase.json at the root of a customer repo holds. */
+export interface KamubaseJson {
+  /** The blueprints copied into the repo, and the @kamubase/core version each was copied at. */
+  blueprints: { name: string; from: string }[];
 }
 
 function walk(dir: string): string[] {
@@ -81,34 +104,61 @@ function fill(text: string, values: Record<string, string>): string {
   });
 }
 
+/** The files one blueprint adds to a repo (src/<name>/, migrations/<name>/, ...), and its server.ts. */
+export function blueprintFiles(name: BlueprintName): { files: Record<string, string>; server: string } {
+  if (!(name in BLUEPRINTS)) throw new Error(`unknown blueprint ${name}; one of ${Object.keys(BLUEPRINTS).join(", ")}`);
+  const dir = join(root, "blueprints", name);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies?: Record<string, string>; scripts?: Record<string, string> };
+  // A repo depends on @kamubase/core alone; a blueprint may not need more.
+  if (Object.keys(pkg.dependencies ?? {}).join() !== "@kamubase/core") throw new Error(`blueprints/${name}/package.json must depend on @kamubase/core alone`);
+  // A blueprint with a build step ships what it built (vendor/<name>/), made by `pnpm build`.
+  if (pkg.scripts?.build && !existsSync(join(dir, "vendor", name))) throw new Error(`blueprints/${name}/vendor/${name} is missing: run pnpm build first`);
+  const files: Record<string, string> = {};
+  for (const sub of BLUEPRINT_DIRS) {
+    if (!existsSync(join(dir, sub))) continue;
+    const top = readdirSync(join(dir, sub));
+    if (top.join() !== name) throw new Error(`blueprints/${name}/${sub}/ must hold only the folder ${name}/, not ${top.join(", ")}`);
+    for (const file of walk(join(dir, sub))) files[relative(dir, file)] = readFileSync(file, "utf8");
+  }
+  return { files, server: readFileSync(join(dir, "server.ts"), "utf8") };
+}
+
 /**
- * The repo's files for one app at one package version, without the lockfile
- * (which needs the registry) and with the placeholders left in.
+ * The repo's files for one app at one @kamubase/core version, without the
+ * lockfile (which needs the registry) and with the placeholders left in.
  */
 export function generateFiles(app: App, version: string, registry = DEFAULT_REGISTRY): Record<string, string> {
   if (!(app in APPS)) throw new Error(`unknown app ${app}; one of ${Object.keys(APPS).join(", ")}`);
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`version must be x.y.z, got ${version}`);
   if (!registry.endsWith("/")) throw new Error(`registry must end with /, got ${registry}`);
-  const meta = APPS[app];
-  const dir = join(root, "templates", app);
+  const names: readonly BlueprintName[] = APPS[app].blueprints;
+  const base = join(root, "templates", "base");
   const files: Record<string, string> = {};
 
-  for (const sub of COPIED_DIRS) {
-    for (const file of walk(join(dir, sub))) files[relative(dir, file)] = readFileSync(file, "utf8");
+  for (const sub of BASE_DIRS) {
+    for (const file of walk(join(base, sub))) files[relative(base, file)] = readFileSync(file, "utf8");
   }
-  for (const name of COPIED_FILES) files[name] = readFileSync(join(dir, name), "utf8");
+  for (const name of BASE_FILES) files[name] = readFileSync(join(base, name), "utf8");
+  // One blueprint per new repo: its server.ts is the repo's. (Two would need theirs merged; no app id has two.)
+  if (names.length > 1) throw new Error(`app ${app}: a new repo takes one blueprint`);
+  for (const name of names) {
+    const bp = blueprintFiles(name);
+    for (const [path, content] of Object.entries(bp.files)) {
+      if (path in files) throw new Error(`blueprints/${name}/${path} would replace a file of the repo`);
+      files[path] = content;
+    }
+    files["src/server.ts"] = bp.server;
+  }
 
-  // package.json from the workspace template's, with the registry version
-  // pinned exactly: moving to a new version is a visible commit.
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+  // package.json from the workspace template's, with @kamubase/core pinned
+  // exactly: moving to a new version is a visible commit.
+  const pkg = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as {
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
     scripts: Record<string, string>;
     engines: Record<string, string>;
   };
-  if (Object.keys(pkg.dependencies).join() !== meta.pkg) {
-    throw new Error(`templates/${app}/package.json must depend on ${meta.pkg} alone`);
-  }
+  if (Object.keys(pkg.dependencies).join() !== "@kamubase/core") throw new Error("templates/base/package.json must depend on @kamubase/core alone");
   files["package.json"] =
     JSON.stringify(
       {
@@ -117,35 +167,33 @@ export function generateFiles(app: App, version: string, registry = DEFAULT_REGI
         type: "module",
         engines: pkg.engines,
         scripts: { ...pkg.scripts, test: "node --test test/*.test.ts" },
-        dependencies: { [meta.pkg]: version },
+        dependencies: { "@kamubase/core": version },
         devDependencies: pkg.devDependencies,
       },
       null,
       2,
     ) + "\n";
+  const marker: KamubaseJson = { blueprints: names.map((name) => ({ name, from: version })) };
+  files["kamubase.json"] = JSON.stringify(marker, null, 2) + "\n";
 
   files[".npmrc"] =
-    `# The @kamubase packages come from the public npm registry; no token is\n` +
+    `# @kamubase/core comes from the public npm registry; no token is\n` +
     `# needed. Never write a token into this file.\n` +
     `@kamubase:registry=${registry}\n`;
   files["pnpm-workspace.yaml"] =
-    `# pnpm holds back packages younger than a day; the @kamubase releases\n` +
-    `# this repo pins are taken at once.\n` +
+    `# pnpm holds back packages younger than a day; the @kamubase/core\n` +
+    `# release this repo pins is taken at once.\n` +
     `minimumReleaseAgeExclude:\n  - "@kamubase/*"\n`;
   files[".gitignore"] = "node_modules\ndata\n.env\n";
   files["test/boot.test.ts"] = readFileSync(join(here, "boot.test.ts"), "utf8");
+  const first = names[0];
   files["AGENTS.md"] = fill(readFileSync(join(here, "AGENTS.md"), "utf8"), {
-    APP: app,
-    PKG: meta.pkg,
-    FACTORY: meta.factory,
-    HANDLE: meta.handle,
-    ROLE: meta.role,
-    WHAT: meta.what,
-    ROLES_NOTE: meta.rolesNote,
-    // The empty app depends on the library itself; the others re-export it.
-    REEXPORT: meta.pkg === "@kamubase/core" ? " (the library)" : " (which re-exports the library `@kamubase/core`)",
-    NOT_FROM: meta.pkg === "@kamubase/core" ? "`hono`" : "`@kamubase/core` or `hono`",
-    THROUGH: meta.pkg === "@kamubase/core" ? "" : ` (through \`${meta.pkg}\`)`,
+    WHAT: first ? BLUEPRINTS[first].what : "an app built on the library itself, with no features of its own yet",
+    ROLE: first ? BLUEPRINTS[first].role : "staff",
+    BLUEPRINT_LIST: names.length ? names.map((n) => `\`${n}\` (\`src/${n}/\`, its \`README.md\` there)`).join(", ") : "none yet",
+    ROLES_NOTE: first
+      ? ""
+      : ' This app declares no roles yet: before using one, add it in `src/server.ts` (`createApp({ roles: [{ name: "staff", label: { fi: "Henkilökunta", en: "Staff", sv: "Personal" } }] })`); a superadmin then gives it to people by address in the control panel.',
   });
 
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));

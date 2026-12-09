@@ -43,7 +43,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: pnpm typecheck
       - run: pnpm test
-      # A customer repo generated from templates/ installs, typechecks and
+      # A customer repo generated from templates/ and blueprints/ installs, typechecks and
       # boots outside the workspace (scripts/repo-template/).
       - run: pnpm test:repo
 

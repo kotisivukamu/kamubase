@@ -3,18 +3,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type App, APPS, DEFAULT_REGISTRY, generateFiles, renderTemplate } from "../scripts/repo-template/generate.ts";
+import { type App, APPS, BLUEPRINTS, DEFAULT_REGISTRY, generateFiles, renderTemplate } from "../scripts/repo-template/generate.ts";
 
-const version = (JSON.parse(readFileSync(new URL("../apps/kamutalk/package.json", import.meta.url), "utf8")) as { version: string }).version;
+const version = (JSON.parse(readFileSync(new URL("../packages/kamubase/package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 for (const app of Object.keys(APPS) as App[]) {
   test(`the ${app} repo template is standalone, with no workflow and no Dockerfile`, () => {
     const files = generateFiles(app, "1.2.3");
     const names = Object.keys(files);
-    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "public/site.css", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
+    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "public/site.css", "migrations/app/.gitkeep", "kamubase.json", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
       assert.ok(names.includes(required), `${app}: ${required}`);
     }
-    assert.ok(names.some((n) => n.startsWith("migrations/")), `${app}: migrations`);
     // Only the platform's publish builds and deploys (build/build.sh): a
     // workflow or a Dockerfile in the repo would be a second path.
     assert.ok(!names.some((n) => n.startsWith(".forgejo/") || n.startsWith(".github/")), "no workflow");
@@ -22,20 +21,52 @@ for (const app of Object.keys(APPS) as App[]) {
     assert.ok(!names.includes("fly.toml"), "the platform configures the machine");
 
     const pkg = JSON.parse(files["package.json"]!);
-    assert.deepEqual(pkg.dependencies, { [APPS[app].pkg]: "1.2.3" });
+    // The repo depends on the library alone, pinned exactly: the blueprints are files here, not packages.
+    assert.deepEqual(pkg.dependencies, { "@kamubase/core": "1.2.3" });
     assert.equal(pkg.name, "{{repoName}}");
     for (const [path, content] of Object.entries(files)) {
+      if (path.startsWith("vendor/")) continue;
       assert.doesNotMatch(content, /workspace:/, path);
       assert.doesNotMatch(content, /%%[A-Z_]+%%/, path);
       assert.doesNotMatch(content, /_authToken|KAMU_NPM_TOKEN/, `${path}: no registry token`);
+      assert.doesNotMatch(content, /@kamubase\/(comments|courses|newsletter)\b/, `${path}: no blueprint as a package`);
     }
     assert.match(files[".npmrc"]!, new RegExp(`^@kamubase:registry=${DEFAULT_REGISTRY.replace(/[.]/g, "\\.")}$`, "m"));
     assert.match(files["pnpm-workspace.yaml"]!, /minimumReleaseAgeExclude:\n {2}- "@kamubase\/\*"/);
     assert.match(files["AGENTS.md"]!, /does not undo migrations/);
-    assert.match(files["AGENTS.md"]!, new RegExp(`${APPS[app].handle}\\.secrets\\.get`));
+    assert.match(files["AGENTS.md"]!, /app\.secrets\.get/);
     assert.match(files["AGENTS.md"]!, /\{\{siteName\}\}/);
+
+    // The blueprint's code, migrations and files, each in a folder of its name; kamubase.json says where they came from.
+    const blueprints = APPS[app].blueprints as readonly string[];
+    assert.deepEqual(JSON.parse(files["kamubase.json"]!), { blueprints: blueprints.map((name) => ({ name, from: "1.2.3" })) });
+    for (const name of blueprints) {
+      assert.ok(names.includes(`src/${name}/index.ts`), `${app}: src/${name}/index.ts`);
+      assert.ok(names.includes(`src/${name}/README.md`), `${app}: src/${name}/README.md`);
+      assert.ok(names.some((n) => n.startsWith(`migrations/${name}/`) && n.endsWith(".sql")), `${app}: migrations/${name}/`);
+      assert.match(files["src/server.ts"]!, new RegExp(`from "\\./${name}/index\\.ts"`));
+      assert.match(files["src/server.ts"]!, new RegExp(`blueprints: \\[${name}\\(\\)\\]`));
+      assert.match(files["src/server.ts"]!, new RegExp(`appType: "${app}"`));
+    }
+    for (const n of names) {
+      const top = n.split("/");
+      if (["src", "migrations", "public", "vendor"].includes(top[0]!) && top.length > 2) {
+        assert.ok(["app", ...blueprints].includes(top[1]!), `${n} is in the folder of a blueprint or of the app`);
+      }
+    }
+    assert.match(files["src/server.ts"]!, /migrations: new URL\("\.\.\/migrations\/app", import\.meta\.url\)/);
   });
 }
+
+test("the newsletter's repo carries its prebuilt email editor outside src/", () => {
+  const files = generateFiles("news", "1.2.3");
+  for (const f of ["vendor/newsletter/editor/editor.js", "vendor/newsletter/render/render.js", "vendor/newsletter/render/render.d.ts"]) assert.ok(f in files, f);
+  assert.ok(!Object.keys(files).some((n) => n.startsWith("src/") && n.includes("render.js")));
+});
+
+test("each blueprint is the repo of one app id", () => {
+  assert.deepEqual(Object.entries(APPS).flatMap(([, a]) => a.blueprints).sort(), Object.keys(BLUEPRINTS).sort());
+});
 
 test("the platform's substitution fills both placeholders, once", () => {
   const files = renderTemplate(generateFiles("talk", version), { siteName: "Kahvila {{repoName}}", repoName: "kahvila-talk" });
