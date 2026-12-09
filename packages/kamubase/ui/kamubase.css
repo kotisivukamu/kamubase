@@ -949,37 +949,64 @@
   .kb-section-title { margin-top: calc(var(--spacing) * 4); font-size: var(--text-base); font-weight: 600; }
   .kb-door-admin { margin-top: calc(var(--spacing) * 4); }
   .kb-usage-bar { width: 100%; min-width: 4rem; height: 0.5rem; accent-color: var(--kb-primary-text); }
-  /* The SQL editor (/_/sql; sql.js draws on the textarea, which works alone) */
-  .kb-sql { display: grid; grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); gap: calc(var(--spacing) * 6); align-items: start; }
-  .kb-sql-main { min-width: 0; display: grid; gap: calc(var(--spacing) * 5); }
-  .kb-sql-schema { position: sticky; top: calc(var(--kb-topbar) + calc(var(--spacing) * 4)); max-height: calc(100vh - var(--kb-topbar) - calc(var(--spacing) * 8)); overflow: auto; padding: calc(var(--spacing) * 3); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
-  .kb-sql-side-title { margin: 0 0 calc(var(--spacing) * 2); padding: 0 calc(var(--spacing) * 2); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); }
-  .kb-sql-tables, .kb-sql-cols { list-style: none; margin: 0; padding: 0; }
-  .kb-sql-tables summary { display: flex; align-items: center; gap: calc(var(--spacing) * 2); padding: 0.3rem calc(var(--spacing) * 2); border-radius: var(--radius-sm); cursor: pointer; list-style: none; font-family: var(--font-mono); font-size: var(--text-sm); }
-  .kb-sql-tables summary::-webkit-details-marker { display: none; }
-  .kb-sql-tables summary::before { content: ""; flex: none; width: 0.35rem; height: 0.35rem; border: solid var(--muted-foreground); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform 0.12s; }
-  .kb-sql-tables details[open] > summary::before { transform: rotate(45deg); }
-  .kb-sql-tables summary:hover { background: var(--muted); }
-  .kb-sql-tname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .kb-sql-count { color: var(--muted-foreground); font-size: var(--text-xs); font-family: var(--font-sans); }
-  .kb-sql-peek { display: block; margin: calc(var(--spacing) * 1) 0 calc(var(--spacing) * 1) 1.35rem; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: var(--text-xs); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-  .kb-sql-cols { margin: 0 0 calc(var(--spacing) * 2) 0.85rem; padding-left: calc(var(--spacing) * 2); border-left: 1px solid var(--border); }
-  .kb-sql-cols button { display: flex; width: 100%; align-items: baseline; gap: calc(var(--spacing) * 2); padding: 0.15rem calc(var(--spacing) * 2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: var(--text-xs); text-align: left; cursor: pointer; }
-  .kb-sql-cols button:hover { background: color-mix(in oklab, var(--primary) 10%, var(--card)); }
-  .kb-sql-cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
-  .kb-sql-pk { font-weight: 700; }
-  .kb-sql-ctype { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 0.68rem; }
+  /* A second sidebar next to the main one (renderAppShell's `aside`): the same surface, edge, items and width. */
+  .kb-frame-aside {
+    grid-template-columns: var(--sidebar-width) var(--sidebar-width) minmax(0, 1fr);
+    background: linear-gradient(to right, var(--card) calc(var(--sidebar-width) - 1px), var(--border) calc(var(--sidebar-width) - 1px) var(--sidebar-width), var(--card) var(--sidebar-width) calc(2 * var(--sidebar-width) - 1px), var(--border) calc(2 * var(--sidebar-width) - 1px) calc(2 * var(--sidebar-width)), transparent calc(2 * var(--sidebar-width)));
+  }
+  .kb-subnav {
+    position: sticky;
+    top: var(--kb-topbar);
+    align-self: start;
+    height: calc(100vh - var(--kb-topbar));
+    overflow-y: auto;
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 3);
+    color: var(--muted-foreground);
+  }
+  .kb-subnav-title { margin: 0 0 calc(var(--spacing) * 2); padding: 0.25rem 0.625rem 0; color: var(--foreground); font-size: var(--text-sm); font-weight: 600; }
 
+  /* The SQL page (/_/sql; sql.js draws on the textarea, which works alone): the tables sidebar, then editor, toolbar and result with no frames of their own. */
+  .kb-sql-nav-body { display: flex; flex-direction: column; gap: 2px; }
+  .kb-sql-filter.input { height: 2rem; margin-bottom: calc(var(--spacing) * 2); font-size: var(--text-sm); background: var(--background); }
+  .kb-sql-tables, .kb-sql-cols { list-style: none; margin: 0; padding: 0; }
+  .kb-sql-tables { display: grid; gap: 2px; }
+  .kb-sql-trow { position: relative; display: flex; align-items: center; min-height: 2.125rem; border-radius: var(--radius-sm); color: var(--muted-foreground); }
+  .kb-sql-trow:hover, .kb-sql-trow:has(.kb-sql-expand[aria-expanded="true"]) { background: var(--muted); color: var(--foreground); }
+  .kb-sql-tname { flex: 1; min-width: 0; align-self: stretch; padding: 0.25rem 0.25rem 0.25rem 0.625rem; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-weight: 500; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .kb-sql-tname:focus-visible, .kb-sql-expand:focus-visible, .kb-sql-cols button:focus-visible { outline-offset: -2px; }
+  .kb-sql-expand:not([hidden]) + .kb-sql-tname { padding-left: 0.125rem; }
+  .kb-sql-expand { display: grid; place-items: center; flex: none; width: 1.75rem; align-self: stretch; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+  .kb-sql-expand:hover { color: var(--foreground); }
+  .kb-sql-expand .kb-icon { width: 0.875rem; height: 0.875rem; transition: transform 0.12s; }
+  .kb-sql-expand[aria-expanded="true"] .kb-icon { transform: rotate(90deg); }
+  .kb-sql-count { flex: none; padding: 0 0.625rem 0 0.25rem; color: var(--muted-foreground); font-size: var(--text-xs); font-variant-numeric: tabular-nums; opacity: 0.8; }
+  .kb-sql-cols { margin: 2px 0 calc(var(--spacing) * 2) 1.5rem; padding-left: calc(var(--spacing) * 1); border-left: 1px solid var(--border); }
+  .kb-sql-cols button { display: flex; width: 100%; min-height: 1.75rem; align-items: baseline; gap: calc(var(--spacing) * 2); padding: 0.3rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+  .kb-sql-cols button:hover { background: var(--muted); }
+  .kb-sql-cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kb-sql-pk { font-weight: 600; }
+  .kb-sql-ctype { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 0.6875rem; }
+  .kb-sql-nomatch { margin: 0; padding: 0.25rem 0.625rem; font-size: var(--text-sm); color: var(--muted-foreground); }
+  /* The phone's button and sheet: the list moves into the sheet while it is open. */
+  .kb-sql-open { display: none; }
+  .kb-sql-sheet > div { width: min(20rem, 85vw); }
+  .kb-sql-sheet-body { padding: calc(var(--spacing) * 4) calc(var(--spacing) * 3); }
+  .kb-sql-sheet .kb-subnav-title { padding-right: calc(var(--spacing) * 10); }
+  .kb-sql-sheet > div > form[method="dialog"] { position: absolute; top: calc(var(--spacing) * 3); right: calc(var(--spacing) * 3); }
+
+  .kb-sql { display: flex; flex-direction: column; gap: calc(var(--spacing) * 6); min-width: 0; }
   .kb-sql-form { display: grid; gap: calc(var(--spacing) * 2); }
-  .kb-sql-box { position: relative; display: flex; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); --sql-fs: 0.8125rem; --sql-lh: 1.6; --sql-pad: 0.75rem; }
-  .kb-sql-box:focus-within { border-color: var(--kb-primary-text); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
+  /* The editor is a field like any other (Basecoat's input: border, radius, shadow, focus ring). */
+  .kb-sql-box { position: relative; display: flex; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); box-shadow: var(--shadow-xs); --sql-fs: 0.8125rem; --sql-lh: 1.6; --sql-pad: 0.75rem; }
+  .dark .kb-sql-box { background: color-mix(in oklab, var(--input) 30%, transparent); }
+  .kb-sql-box:focus-within { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent); }
   .kb-sql-gutter { display: none; }
   .kb-sql-code { position: relative; flex: 1; min-width: 0; }
   .kb-sql-input { display: block; width: 100%; min-height: 10rem; margin: 0; padding: var(--sql-pad); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--foreground); font-family: var(--font-mono); font-size: var(--sql-fs); line-height: var(--sql-lh); white-space: pre; tab-size: 2; resize: vertical; outline: none; }
   .kb-sql-hl { display: none; }
-  /* With the script: the text is drawn in the <pre> under a transparent textarea. */
-  .kb-sql-on .kb-sql-gutter { display: block; flex: none; overflow: hidden; padding: var(--sql-pad) 0; min-width: 2.75rem; border-right: 1px solid var(--border); border-radius: var(--radius-md) 0 0 var(--radius-md); background: var(--muted); color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--sql-fs); line-height: var(--sql-lh); text-align: right; user-select: none; }
-  .kb-sql-on .kb-sql-gutter span { display: block; padding: 0 0.6rem 0 0.4rem; }
+  /* With sql.js: line numbers in the field's own surface, the highlighting under the transparent text. */
+  .kb-sql-on .kb-sql-gutter { display: block; flex: none; overflow: hidden; padding: var(--sql-pad) 0; min-width: 2.5rem; color: var(--muted-foreground); opacity: 0.7; font-family: var(--font-mono); font-size: var(--sql-fs); line-height: var(--sql-lh); text-align: right; user-select: none; }
+  .kb-sql-on .kb-sql-gutter span { display: block; padding: 0 0.25rem 0 0.5rem; }
   .kb-sql-on .kb-sql-hl { display: block; position: absolute; inset: 0; margin: 0; padding: var(--sql-pad); overflow: hidden; pointer-events: none; font-family: var(--font-mono); font-size: var(--sql-fs); line-height: var(--sql-lh); white-space: pre; tab-size: 2; color: var(--foreground); background: none; border: 0; }
   .kb-sql-on .kb-sql-hl code { font: inherit; background: none; padding: 0; }
   .kb-sql-on .kb-sql-input { position: relative; color: transparent; caret-color: var(--foreground); resize: none; overflow: auto; }
@@ -1007,7 +1034,7 @@
   .kb-sql-opt-function .kb-sql-opt-label { color: #0e7490; }
   .kb-sql-opt-kind { color: var(--muted-foreground); font-size: var(--text-xs); }
   .kb-sql-bar { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); }
-  .kb-sql-kbd { padding: 0.1rem 0.4rem; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: var(--radius-sm); background: var(--muted); color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--text-xs); }
+  .kb-sql-kbd { margin-left: calc(var(--spacing) * 1); }
   .kb-sql-spacer { flex: 1; }
   .kb-sql-history-panel { width: min(30rem, calc(100vw - 2rem)); max-width: none; max-height: 22rem; overflow: auto; }
   .kb-sql-history-item { flex-direction: column; align-items: stretch; gap: 0.1rem; }
@@ -1015,22 +1042,22 @@
   .kb-sql-history-at { color: var(--muted-foreground); font-size: var(--text-xs); }
   .kb-sql-history-empty { margin: 0; padding: calc(var(--spacing) * 3); color: var(--muted-foreground); font-size: var(--text-sm); }
 
-  .kb-sql-meta { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--spacing) * 3); margin-bottom: calc(var(--spacing) * 2); color: var(--muted-foreground); font-size: var(--text-sm); }
-  .kb-sql-grid { max-height: 32rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
+  /* The result: the data table (ui.table), scrolling sideways in its frame when wide. */
+  .kb-sql > .kb-region { gap: calc(var(--spacing) * 3); }
+  .kb-sql-meta { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--spacing) * 3); min-height: 2rem; color: var(--muted-foreground); font-size: var(--text-sm); }
+  .kb-sql-grid { overflow-x: auto; padding: 1px; border-radius: var(--radius-xl); }
   .kb-sql-grid:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-  .kb-sql-grid table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-family: var(--font-mono); font-size: var(--text-xs); }
-  .kb-sql-grid th { position: sticky; top: 0; z-index: 1; padding: 0.45rem 0.75rem; border-bottom: 1px solid var(--border); background: var(--muted); color: var(--foreground); font-weight: 600; text-align: left; white-space: nowrap; }
-  .kb-sql-grid td { max-width: 28rem; padding: 0.35rem 0.75rem; border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
-  .kb-sql-grid th + th, .kb-sql-grid td + td { border-left: 1px solid var(--border); }
-  .kb-sql-grid tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--muted) 45%, transparent); }
-  .kb-sql-grid tbody tr:hover td { background: color-mix(in oklab, var(--primary) 10%, var(--card)); }
-  .kb-sql-grid .kb-sql-rownum { position: sticky; left: 0; width: 1%; color: var(--muted-foreground); text-align: right; background: var(--muted); }
-  .kb-sql-grid th.kb-sql-rownum { z-index: 2; }
-  .kb-sql-num { text-align: right; font-variant-numeric: tabular-nums; }
-  .kb-sql-null { color: var(--muted-foreground); font-style: italic; }
-  @media (max-width: 900px) {
-    .kb-sql { grid-template-columns: minmax(0, 1fr); }
-    .kb-sql-schema { position: static; max-height: 16rem; order: 2; }
+  .kb-sql-grid > .kb-table-wrap { overflow: visible; width: max-content; min-width: 100%; }
+  .kb-sql-grid .kb-table th, .kb-sql-grid .kb-table td { white-space: nowrap; }
+  .kb-sql-grid .kb-table td { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
+  .kb-sql-grid .kb-table :is(th, td):first-child { width: 1%; padding-right: calc(var(--spacing) * 2); }
+  .kb-sql-rownum { color: var(--muted-foreground); font-size: var(--text-xs); }
+  .kb-sql-null { color: var(--muted-foreground); font-family: var(--font-mono); font-style: italic; }
+
+  @media (max-width: 52rem) {
+    .kb-frame-aside { display: block; background: none; }
+    .kb-subnav { display: none; }
+    .kb-sql-open { display: inline-flex; }
     .kb-sql-kbd { display: none; }
   }
   @media (max-width: 40rem) {

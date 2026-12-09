@@ -284,10 +284,57 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   assert.equal(await page.getByLabel("Kysely").inputValue(), "SELECT count(*) FROM comments");
   await page.keyboard.press("Control+Enter");
   await page.getByText(/1 riviä, \d+ ms/).waitFor();
+  // The tables sidebar: a table's name runs it, the search filters tables and columns, a column goes in at the cursor.
+  const tablesNav = page.getByRole("complementary", { name: "Taulut" });
+  assert.equal(await tablesNav.locator('[data-kb-sql-table="comments"] .kb-sql-count').getAttribute("title"), "9 saraketta");
+  await tablesNav.getByRole("button", { name: "comments", exact: true }).click();
+  await page.getByText(/\d+ riviä, \d+ ms/).waitFor();
+  assert.equal(await page.getByLabel("Kysely").inputValue(), "SELECT * FROM comments LIMIT 100");
+  await page.getByRole("region", { name: "Tulos" }).getByRole("columnheader", { name: "held_reason" }).waitFor();
+  const filter = tablesNav.getByRole("searchbox", { name: "Hae tauluja ja sarakkeita" });
+  await filter.fill("held_re");
+  await tablesNav.getByRole("button", { name: /^held_reason/ }).waitFor();
+  assert.equal(await tablesNav.locator("[data-kb-sql-table]:visible").count(), 1);
+  assert.equal(await tablesNav.locator("[data-kb-sql-col]:visible").count(), 1);
+  await filter.fill("ei-tällaista");
+  await tablesNav.getByText("Ei osumia.").waitFor();
+  await filter.fill("");
+  assert.equal(await tablesNav.locator("[data-kb-sql-col]:visible").count(), 0);
+  await tablesNav.getByRole("button", { name: "Taulun comments sarakkeet" }).click();
+  await page.getByLabel("Kysely").fill("SELECT ");
+  await tablesNav.getByRole("button", { name: /^status/ }).click();
+  assert.equal(await page.getByLabel("Kysely").inputValue(), "SELECT status");
+  // An error is one line, and SQLite's token is selected in the editor.
+  await page.getByLabel("Kysely").fill("SELEC * FROM comments");
+  await page.getByRole("button", { name: "Suorita" }).click();
+  await page.getByRole("alert").filter({ hasText: 'Kysely epäonnistui: near "SELEC": syntax error' }).waitFor();
+  assert.equal(await page.getByRole("alert").locator("[data-title]").count(), 0);
+  assert.equal(await page.getByLabel("Kysely").evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd)), "SELEC");
   await page.getByLabel("Kysely").fill("SELECT actor FROM _kamubase_audit");
   await page.getByRole("button", { name: "Suorita" }).click();
-  await page.getByRole("alert").filter({ hasText: "access to _kamubase_audit.actor is prohibited" }).waitFor();
+  await page.getByRole("alert").filter({ hasText: "Kysely epäonnistui: access to _kamubase_audit.actor is prohibited" }).waitFor();
   await shoot(page, "cp-sql-refused");
+  // On a phone the tables are a button and a sheet, by keyboard too; nothing scrolls sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await tablesNav.isVisible(), false);
+  const openTables = page.getByRole("button", { name: "Taulut" });
+  await openTables.focus();
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Taulut" });
+  await sheet.waitFor();
+  assert.equal(await sheet.getByRole("searchbox").evaluate((el) => el === document.activeElement), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll at 390px");
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  assert.equal(await openTables.evaluate((el) => el === document.activeElement), true);
+  // A table chosen in the sheet runs and closes it.
+  await openTables.click();
+  await sheet.getByRole("button", { name: "comments", exact: true }).click();
+  await sheet.waitFor({ state: "hidden" });
+  await page.getByText(/\d+ riviä, \d+ ms/).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll at 390px with a wide result");
+  await page.setViewportSize(VIEWS[0].viewport);
+  await tablesNav.getByRole("button", { name: "comments", exact: true }).waitFor();
 
   // ---------- Audit, usage, logs, files, backups, settings, account ----------
   for (const [nav, path, heading, shot] of [

@@ -88,6 +88,13 @@ export interface AppPageOptions {
   allow?: CspAllow;
 }
 
+/**
+ * The app shell's options inside the library: an `aside` is a second
+ * sidebar, full height next to the main one in the same look (the control
+ * plane's SQL tables). Not part of the apps' `AppPageOptions`.
+ */
+export type ShellPageOptions = AppPageOptions & { aside?: Content };
+
 export interface CspAllow {
   connect?: readonly string[];
   media?: readonly string[];
@@ -235,7 +242,7 @@ export function renderAppShell(
   ui: Ui,
   user: ShellUser | null,
   path: string,
-  page: AppPageOptions & { nav: NavItem[] },
+  page: ShellPageOptions & { nav: NavItem[] },
   brandHref = "/",
   /** A label next to the brand (the control plane's). */
   badge?: Content,
@@ -260,8 +267,9 @@ export function renderAppShell(
       : "";
   const width = page.width === "narrow" ? "kb-content-narrow" : page.width === "full" ? "kb-content-full" : "";
   const body = `<header class="kb-topbar kb-topbar-app"><div class="kb-topbar-inner">${brand(site, "kb-brand", brandHref)}${badge ? render(html`<span class="kb-topbar-badge">${badge}</span>`) : ""}<div class="kb-topbar-end">${render(userMenu)}</div></div></header>
-<div class="kb-frame">
+<div class="${page.aside ? "kb-frame kb-frame-aside" : "kb-frame"}">
 ${nav}
+${page.aside ? render(page.aside) : ""}
 <main class="kb-content" id="main"><div class="${cx("kb-content-inner", width)}">
 ${render(header)}
 ${mainHtml(page.main)}

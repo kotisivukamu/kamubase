@@ -5,7 +5,7 @@
 //                                then to data-kb-home (default /)
 //   data-kb-lang="en"            switches the language (POST /_kamubase/lang) and reloads
 //   data-kb-copy[="text"]        copies the text, or the nearest code block
-//   data-kb-open="dialog-id"     opens a <dialog class="dialog"> (Basecoat's); data-kb-close or a
+//   data-kb-open="dialog-id"     opens a <dialog class="dialog"> or "sheet" (Basecoat's); data-kb-close or a
 //                                <form method="dialog"> closes it, so does a click on the backdrop
 //   data-kb-confirm="question"   asks first (on a button, link or form)
 //   form[data-kb-autosubmit]     submits when a select in it changes
@@ -248,7 +248,7 @@ for (const type of ["pageswap", "pagereveal"]) {
       if (closer) closer.closest("dialog")?.close();
       // A click beside the box closes it: the open dialog covers the viewport (ui.css), Basecoat's
       // box is its child, so a click on the dialog element itself is outside the box.
-      if (target instanceof HTMLDialogElement && target.classList.contains("dialog")) target.close();
+      if (target instanceof HTMLDialogElement && (target.classList.contains("dialog") || target.classList.contains("sheet"))) target.close();
     },
     true,
   );

@@ -36,7 +36,7 @@ import { type Env, readEnv } from "./env.ts";
 import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
 import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
-import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellUser } from "./layout.ts";
+import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser } from "./layout.ts";
 import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
 import { clientKey, createLimitStore, LIBRARY_LIMITS, type LimitResult, type LimitRule, networkKey, normalizeKey } from "./ratelimit.ts";
 import type { User } from "./pools.ts";
@@ -1389,7 +1389,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (allRoles.length === 0) throw new HTTPException(403, { message: at.noAccessTitle, cause: AREA_FORBIDDEN });
     return renderAreaShell(c, await requireRole(c, allRoles), page);
   };
-  const renderCpShell = (c: Context, sa: SuperadminIdentity, page: AppPageOptions): Response => {
+  const renderCpShell = (c: Context, sa: SuperadminIdentity, page: ShellPageOptions): Response => {
     const shellUser: ShellUser = {
       email: sa.email,
       name: sa.name,

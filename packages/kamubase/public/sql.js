@@ -2,7 +2,8 @@
 // works without this script: highlighting drawn in a <pre> under the
 // transparent text, line numbers, completion of keywords, tables and
 // columns, Ctrl/Cmd+Enter to run, recent queries kept in this browser,
-// the schema sidebar's buttons and copying the result as TSV. Nodes are
+// the tables sidebar (its search, columns, a sheet on phones) and copying
+// the result as TSV. Nodes are
 // built with textContent only (no innerHTML).
 (() => {
   const box = document.querySelector(".kb-sql-box");
@@ -398,11 +399,70 @@
   };
   form.addEventListener("submit", () => remember(input.value));
 
-  // ---------- The schema sidebar ----------
+  // ---------- The tables sidebar (a sheet on phones) ----------
 
-  root?.addEventListener("click", (e) => {
+  const nav = document.querySelector(".kb-sql-nav-body");
+  const aside = nav?.parentElement;
+  const sheet = document.getElementById("kb-sql-sheet");
+  const sheetBody = sheet?.querySelector(".kb-sql-sheet-body");
+  const filter = nav?.querySelector(".kb-sql-filter");
+  const tableItems = nav ? [...nav.querySelectorAll("[data-kb-sql-table]")] : [];
+  const noMatch = nav?.querySelector(".kb-sql-nomatch");
+  // The search and the expand buttons need this script: hidden in the page, shown here.
+  if (filter) filter.hidden = false;
+  for (const b of nav?.querySelectorAll(".kb-sql-expand") ?? []) b.hidden = false;
+  const expand = (li, open) => {
+    const b = li.querySelector(".kb-sql-expand");
+    b.setAttribute("aria-expanded", String(open));
+    li.querySelector(".kb-sql-cols").hidden = !open;
+  };
+  /** Tables whose name matches; or whose columns do, opened to just those columns. Empty: as the person left them. */
+  const applyFilter = () => {
+    const q = filter.value.trim().toLowerCase();
+    let shown = 0;
+    for (const li of tableItems) {
+      const cols = [...li.querySelectorAll("[data-kb-sql-col]")];
+      const byName = !q || li.dataset.kbSqlTable.toLowerCase().includes(q);
+      const byCols = q && !byName ? cols.filter((c) => c.dataset.kbSqlCol.toLowerCase().includes(q)) : [];
+      li.hidden = !byName && !byCols.length;
+      for (const c of cols) c.hidden = byCols.length > 0 && !byCols.includes(c);
+      const list = li.querySelector(".kb-sql-cols");
+      const opened = li.querySelector(".kb-sql-expand").getAttribute("aria-expanded") === "true";
+      list.hidden = byCols.length ? false : !opened;
+      if (!li.hidden) shown++;
+    }
+    if (noMatch) noMatch.hidden = shown > 0;
+  };
+  filter?.addEventListener("input", applyFilter);
+  filter?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && filter.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      filter.value = "";
+      applyFilter();
+    }
+  });
+
+  const closeSheet = () => sheet?.open && sheet.close();
+  // The list itself moves into the sheet while it is open (one list, one set of ids), and back on close.
+  document.addEventListener("click", (e) => {
+    if (!nav || !sheetBody || !e.target.closest?.('[data-kb-open="kb-sql-sheet"]')) return;
+    sheetBody.append(nav);
+    filter?.focus();
+  });
+  sheet?.addEventListener("close", () => aside?.append(nav));
+  matchMedia("(min-width: 52.0625rem)").addEventListener("change", (e) => e.matches && closeSheet());
+
+  nav?.addEventListener("click", (e) => {
+    const toggle = e.target.closest(".kb-sql-expand");
+    if (toggle) {
+      const li = toggle.closest("[data-kb-sql-table]");
+      expand(li, toggle.getAttribute("aria-expanded") !== "true");
+      return;
+    }
     const insert = e.target.closest("[data-kb-sql-insert]");
     if (insert) {
+      closeSheet();
       const text = insert.dataset.kbSqlInsert;
       const s = input.selectionStart;
       const prev = input.value.slice(0, s);
@@ -415,18 +475,22 @@
     }
     const runIt = e.target.closest("[data-kb-sql-run]");
     if (runIt) {
+      closeSheet();
       setQuery(runIt.dataset.kbSqlRun);
       form.requestSubmit(run);
-      return;
     }
+  });
+
+  // ---------- Copying the result ----------
+
+  root?.addEventListener("click", (e) => {
     const copy = e.target.closest("[data-kb-sql-copy]");
-    if (copy) {
-      const table = document.querySelector('[data-kb-region="sql-result"] table');
-      if (!table) return;
-      const cell = (td) => (td.classList.contains("kb-sql-null") ? "" : td.title || td.textContent).replace(/[\t\n\r]+/g, " ");
-      const rows = [...table.rows].map((tr) => [...tr.cells].slice(1).map(cell).join("\t"));
-      navigator.clipboard.writeText(rows.join("\n")).then(() => window.kb?.toast(root.dataset.kbSqlCopied, "success"));
-    }
+    if (!copy) return;
+    const table = document.querySelector('[data-kb-region="sql-result"] table');
+    if (!table) return;
+    const cell = (td) => (td.querySelector(".kb-sql-null") ? "" : td.querySelector("[title]")?.title || td.textContent).replace(/[\t\n\r]+/g, " ");
+    const rows = [...table.rows].map((tr) => [...tr.cells].slice(1).map(cell).join("\t"));
+    navigator.clipboard.writeText(rows.join("\n")).then(() => window.kb?.toast(root.dataset.kbSqlCopied, "success"));
   });
 
   // ---------- After a run ----------

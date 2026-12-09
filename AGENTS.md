@@ -457,9 +457,16 @@ address, and `/admin` stays the role-holders' area on the regular side.
   allowed functions, tables and columns (also through `FROM t alias`; Tab
   takes a suggestion, Enter only after the arrows), Ctrl/Cmd+Enter runs
   as a partial update of the `sql-result` region, recent queries and the
-  draft in this browser's localStorage, a schema sidebar, results in a
-  grid (NULL, numbers, copy as TSV) and `POST /_/sql/csv` for the CSV.
-  Keep the function list in sql.js within the worker's.
+  draft in this browser's localStorage. The tables are navigation, so they
+  are a second sidebar next to the main one (the shell's internal `aside`
+  option, `ShellPageOptions`: same surface, items and width): a search over
+  tables and columns, a table's name runs `SELECT * FROM t LIMIT 100`, its
+  columns (with types) open under it and go in at the cursor; on phones a
+  "Taulut" button opens the same list in Basecoat's sheet (sql.js moves it
+  there and back). The result is the data table (`ui.table`, scrolling
+  sideways in its own frame; NULL, numbers right-aligned, copy as TSV), an
+  error one line ("Kysely epäonnistui: ..."), and `POST /_/sql/csv` for the
+  CSV. Keep the function list in sql.js within the worker's.
 - **SQL** (`/_/sql`): one read-only query, enforced by SQLite, not by
   reading the text: it runs in a worker thread on its own connection opened
   `readOnly`, with an authorizer that allows SELECT, reading visible tables'

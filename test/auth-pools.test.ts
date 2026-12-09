@@ -298,7 +298,7 @@ test("SQL box escaping read-only: SQLite itself refuses every write, in any disg
   const { app, call, superadmin } = await setup();
   const sa = await superadmin();
   app.db.prepare("INSERT INTO notes (body) VALUES ('keep')").run();
-  assert.match(await sql(call, sa, "SELECT body FROM notes"), /<td>keep<\/td>/);
+  assert.match(await sql(call, sa, "SELECT body FROM notes"), /<td data-label="body"><span class="font-mono">keep<\/span><\/td>/);
   for (const q of [
     "INSERT INTO notes (body) VALUES ('x')",
     "UPDATE notes SET body = 'x'",

@@ -19,9 +19,9 @@ import { listMigrations, type SchemaSources } from "./db.ts";
 import type { SendEmail, SendResult } from "./email.ts";
 import type { MailServers } from "./mailservers.ts";
 import { type Content, html, type Html, type IconName, raw } from "./html.ts";
-import type { AppPageOptions, NavItem, PageOptions } from "./layout.ts";
+import type { NavItem, PageOptions, ShellPageOptions } from "./layout.ts";
 import { type InviteResult, roleText, type RoleStore } from "./roles.ts";
-import { runReadOnlySql, SQL_MAX_ROWS, SQL_TIMEOUT_MS, type SqlResult } from "./sql.ts";
+import { runReadOnlySql, SQL_TIMEOUT_MS, type SqlResult } from "./sql.ts";
 import { inRequestLang, LANG_LOCALES, type Localized, requestLang, textOf } from "./lang.ts";
 import type { Site, SiteLang } from "./site.ts";
 import type { FileEntry } from "./storage.ts";
@@ -126,7 +126,7 @@ export interface CpDeps {
     failedCode: RateLimit;
   };
   renderPage(c: Context, page: PageOptions): Response;
-  renderShell(c: Context, sa: SuperadminIdentity, page: AppPageOptions): Response;
+  renderShell(c: Context, sa: SuperadminIdentity, page: ShellPageOptions): Response;
   getSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
   requireSuperadmin(c: Context): Promise<SuperadminIdentity>;
   /** A session from this instance's own pages that is signed in but still owes its second factor, or null. */
@@ -395,7 +395,7 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
       text: t.reauthText,
       actions: html`<form method="post" action="/_/reauth"><input type="hidden" name="next" value="${next}">${ui.button({ label: t.reauthButton, type: "submit", size: "sm" })}</form>`,
     });
-  const page = (c: Context, s: SuperadminIdentity, p: AppPageOptions) => d.renderShell(c, s, p);
+  const page = (c: Context, s: SuperadminIdentity, p: ShellPageOptions) => d.renderShell(c, s, p);
   /** A superadmin whose sign-in is fresh, or the redirect back with ?error=reauth. */
   const fresh = async (c: Context, backTo: string): Promise<SuperadminIdentity | Response> => {
     const s = await d.requireSuperadmin(c);
@@ -1409,18 +1409,23 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
   const sqlQuote = (name: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`);
   const sqlPage = (c: Context, s: SuperadminIdentity, sql: string, result?: Html, status?: 400) => {
     const list = tables();
-    // The schema for the editor's completion: names only, the same the sidebar shows.
+    // The schema for the editor's completion: names only, the same the tables sidebar shows.
     const schema = JSON.stringify(Object.fromEntries(list.map((x) => [x.name, x.columns.map((col) => col.name)])));
-    const side = html`<aside class="kb-sql-schema" aria-labelledby="kb-sql-tables">
-<h2 class="kb-sql-side-title" id="kb-sql-tables">${t.sql.tables}</h2>
-${list.length
-  ? html`<ul class="kb-sql-tables">${list.map((x) => html`<li><details>
-<summary><span class="kb-sql-tname">${x.name}</span><span class="kb-sql-count">${x.columns.length}</span></summary>
-<button type="button" class="kb-sql-peek" data-kb-sql-run="SELECT * FROM ${sqlQuote(x.name)} LIMIT 100">${t.sql.showRows}</button>
-<ul class="kb-sql-cols">${x.columns.map((col) => html`<li><button type="button" data-kb-sql-insert="${sqlQuote(col.name)}" title="${col.name}"><span class="kb-sql-cname${col.primaryKey ? " kb-sql-pk" : ""}">${col.name}</span><span class="kb-sql-ctype">${(col.type || "any").toLowerCase()}</span></button></li>`)}</ul>
-</details></li>`)}</ul>`
-  : html`<p class="text-muted-foreground">${t.sql.noTables}</p>`}
-</aside>`;
+    // The tables are navigation, so they get a sidebar of their own next to the main one (a sheet on phones, sql.js moves them).
+    const tableList = list.length
+      ? html`<input type="search" class="input kb-sql-filter" placeholder="${t.sql.filter}" aria-label="${t.sql.filter}" autocomplete="off" spellcheck="false" hidden>
+<ul class="kb-sql-tables">${list.map((x, i) => html`<li class="kb-sql-table" data-kb-sql-table="${x.name}">
+<div class="kb-sql-trow"><button type="button" class="kb-sql-expand" aria-expanded="false" aria-controls="kb-sql-cols-${String(i)}" aria-label="${t.sql.showColumns(x.name)}" title="${t.sql.showColumns(x.name)}" hidden>${ui.icon("chevron-right")}</button><button type="button" class="kb-sql-tname" data-kb-sql-run="SELECT * FROM ${sqlQuote(x.name)} LIMIT 100">${x.name}</button><span class="kb-sql-count" title="${t.sql.columnCount(x.columns.length)}"><span aria-hidden="true">${String(x.columns.length)}</span><span class="sr-only">${t.sql.columnCount(x.columns.length)}</span></span></div>
+<ul class="kb-sql-cols" id="kb-sql-cols-${String(i)}" hidden>${x.columns.map((col) => html`<li data-kb-sql-col="${col.name}"><button type="button" data-kb-sql-insert="${sqlQuote(col.name)}" title="${col.name}"><span class="kb-sql-cname${col.primaryKey ? " kb-sql-pk" : ""}">${col.name}</span><span class="kb-sql-ctype">${(col.type || "any").toLowerCase()}</span></button></li>`)}</ul>
+</li>`)}</ul>
+<p class="kb-sql-nomatch" hidden>${t.sql.noMatch}</p>`
+      : html`<p class="kb-sql-nomatch">${t.sql.noTables}</p>`;
+    const aside = html`<aside class="kb-subnav kb-sql-nav" aria-labelledby="kb-sql-tables"><div class="kb-sql-nav-body">
+<h2 class="kb-subnav-title" id="kb-sql-tables">${t.sql.tables}</h2>
+${tableList}
+</div></aside>`;
+    // On phones: the same list in Basecoat's sheet, opened by the button next to the title.
+    const sheet = html`<dialog class="sheet kb-sql-sheet" id="kb-sql-sheet" data-side="left" aria-labelledby="kb-sql-tables" closedby="any"><div><section class="kb-sql-sheet-body"></section><form method="dialog"><button type="submit" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${ui.texts.close}" title="${ui.texts.close}">${ui.icon("x")}</button></form></div></dialog>`;
     const editor = html`<form method="post" action="/_/sql" class="kb-sql-form" id="kb-sql-form">
 <label class="label" for="kb-sql-input">${t.sql.query}</label>
 <div class="kb-sql-box" data-kb-sql-schema="${schema}">
@@ -1429,36 +1434,46 @@ ${list.length
 <ul class="kb-sql-complete" role="listbox" hidden></ul>
 </div>
 <div class="kb-sql-bar">
-${ui.button({ label: t.sql.run, type: "submit", variant: "primary", icon: "code", attrs: { "data-kb-target": "sql-result", "data-kb-sql-submit": "" } })}<kbd class="kb-sql-kbd">${t.sql.shortcut}</kbd>
+${ui.button({ label: t.sql.run, type: "submit", variant: "primary", size: "sm", attrs: { "data-kb-target": "sql-result", "data-kb-sql-submit": "" } })}<kbd class="kbd kb-sql-kbd">${t.sql.shortcut}</kbd>
 <span class="kb-sql-spacer"></span>
-<div class="dropdown-menu kb-sql-history"><button type="button" class="btn" data-variant="ghost" data-size="sm" id="kb-sql-history-trigger" aria-haspopup="menu" aria-controls="kb-sql-history-menu" aria-expanded="false">${t.sql.history}</button><div data-popover aria-hidden="true" data-align="end" class="kb-sql-history-panel"><div role="menu" id="kb-sql-history-menu" aria-labelledby="kb-sql-history-trigger" data-empty="${t.sql.historyEmpty}"></div></div></div>
-${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "ghost", icon: "download", attrs: { formaction: "/_/sql/csv" } })}
+<div class="dropdown-menu kb-sql-history"><button type="button" class="btn" data-variant="outline" data-size="sm" id="kb-sql-history-trigger" aria-haspopup="menu" aria-controls="kb-sql-history-menu" aria-expanded="false">${ui.icon("clock")}${t.sql.history}</button><div data-popover aria-hidden="true" data-align="end" class="kb-sql-history-panel"><div role="menu" id="kb-sql-history-menu" aria-labelledby="kb-sql-history-trigger" data-empty="${t.sql.historyEmpty}"></div></div></div>
+${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary", icon: "download", attrs: { formaction: "/_/sql/csv" } })}
 </div>
 </form>`;
     return page(c, s, {
       title: t.nav.sql,
-      description: t.sql.description(SQL_MAX_ROWS, SQL_TIMEOUT_MS / 1000),
+      actions: ui.button({ label: t.sql.tables, size: "sm", variant: "secondary", icon: "layers", class: "kb-sql-open", attrs: { "data-kb-open": "kb-sql-sheet", "aria-haspopup": "dialog" } }),
       width: "full",
       scripts: ["/_kamubase/sql.js"],
       status,
-      main: html`<div class="kb-sql" data-kb-sql-copied="${t.sql.copied}">${side}<div class="kb-sql-main">${editor}${ui.region("sql-result", result ?? "")}</div></div>`,
+      aside,
+      main: html`<div class="kb-sql" data-kb-sql-copied="${t.sql.copied}">${editor}${ui.region("sql-result", result ?? "")}</div>${sheet}`,
     });
   };
-  const sqlCell = (v: unknown) => {
-    if (v === null || v === undefined) return html`<td class="kb-sql-null">NULL</td>`;
-    if (typeof v === "number" || typeof v === "bigint") return html`<td class="kb-sql-num">${String(v)}</td>`;
+  /** A cell of the result, in the data table's look: NULL in muted italics, long values cut with the whole in the title. */
+  const sqlCell = (v: unknown): Html => {
+    if (v === null || v === undefined) return html`<span class="kb-sql-null">NULL</span>`;
+    if (typeof v === "number" || typeof v === "bigint") return html`<span class="font-mono">${String(v)}</span>`;
     const full = v instanceof Uint8Array ? `<blob ${v.byteLength} B>` : String(v);
     const cut = shown(v, 300);
-    return cut === full ? html`<td>${full}</td>` : html`<td title="${full.slice(0, 2000)}">${cut}</td>`;
+    return cut === full ? html`<span class="font-mono">${full}</span>` : html`<span class="font-mono" title="${full.slice(0, 2000)}">${cut}</span>`;
   };
-  const sqlResult = (r: Awaited<ReturnType<typeof runReadOnlySql>>) =>
-    r.ok
-      ? html`<div class="kb-sql-meta"><span>${t.sql.result(r.rows.length, r.truncated, r.ms)}</span>${r.rows.length ? ui.button({ label: t.sql.copy, size: "sm", variant: "ghost", icon: "copy", attrs: { "data-kb-sql-copy": "" } }) : ""}</div>${
-          r.columns.length === 0 || r.rows.length === 0
-            ? ui.empty({ title: t.sql.noRows, bare: true })
-            : html`<div class="kb-sql-grid" tabindex="0"><table><thead><tr><th class="kb-sql-rownum" scope="col">#</th>${r.columns.map((x) => html`<th scope="col">${x}</th>`)}</tr></thead><tbody>${r.rows.map((row, i) => html`<tr><td class="kb-sql-rownum">${String(i + 1)}</td>${row.map(sqlCell)}</tr>`)}</tbody></table></div>`
-        }`
-      : ui.alert({ tone: "danger", title: t.sql.refused, text: r.error, role: "alert" });
+  const isNumber = (v: unknown) => typeof v === "number" || typeof v === "bigint";
+  const sqlResult = (r: Awaited<ReturnType<typeof runReadOnlySql>>) => {
+    if (!r.ok) return ui.alert({ tone: "danger", text: t.sql.failed(r.error), role: "alert" });
+    const meta = html`<div class="kb-sql-meta"><span>${t.sql.result(r.rows.length, r.truncated, r.ms)}</span>${r.rows.length ? ui.button({ label: t.sql.copy, size: "sm", variant: "ghost", icon: "copy", attrs: { "data-kb-sql-copy": "" } }) : ""}</div>`;
+    if (r.columns.length === 0 || r.rows.length === 0) return html`${meta}${ui.empty({ title: t.sql.noRows, bare: true })}`;
+    // A column of numbers (NULLs aside) is right-aligned, as in the data table.
+    const numeric = r.columns.map((_, i) => r.rows.some((row) => isNumber(row[i])) && r.rows.every((row) => row[i] === null || row[i] === undefined || isNumber(row[i])));
+    const table = ui.table({
+      caption: t.sql.resultLabel,
+      stack: false,
+      columns: [{ label: "#", numeric: true }, ...r.columns.map((label, i) => ({ label, numeric: numeric[i] }))],
+      rows: r.rows.map((row, i) => [html`<span class="kb-sql-rownum">${String(i + 1)}</span>`, ...row.map(sqlCell)]),
+    });
+    // Wide results scroll sideways inside their frame, reachable by keyboard.
+    return html`${meta}<div class="kb-sql-grid" tabindex="0" role="region" aria-label="${t.sql.resultLabel}">${table}</div>`;
+  };
 
   root.get("/_/sql", async (c) => sqlPage(c, await d.requireSuperadmin(c), c.req.query("sql") ?? ""));
   // One query at a time per instance (R10): each runs in a process of its own until it answers or is killed.
