@@ -222,7 +222,10 @@ export interface App {
   db: DatabaseSync;
   /** Add the app's own routes here. They win over `pages` and the library's front door. */
   routes: Hono;
-  /** An app's default pages: they answer only where no route in `routes` does. */
+  /**
+   * An app's default pages: they answer only where no route in `routes` does.
+   * Of two blueprints' default front pages (`GET /`), the first mounted answers.
+   */
   pages: Hono;
   /** Name, intro, logo, language and accent, from `KAMUBASE_SITE_*`. */
   site: Site;
@@ -1594,6 +1597,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       for (const r of added) {
         // Middleware (`use`) is registered for ALL methods; only handlers clash.
         if (r.method === "ALL") continue;
+        // A default front page (the page GET /) is no clash: the first
+        // blueprint's answers (routes match in the order they were added),
+        // a later one's never does, and the repo's own route for / replaces
+        // them all. So courses and the newsletter mount together.
+        if (r.where === "page" && r.method === "GET" && r.path === "/") continue;
         const key = `${r.where} ${routeKey(r)}`;
         const other = routeOwner.get(key);
         if (other !== undefined && other !== b.name) {

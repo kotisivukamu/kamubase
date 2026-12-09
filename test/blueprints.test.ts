@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { comments } from "../blueprints/comments/src/comments/index.ts";
 import { courses } from "../blueprints/courses/src/courses/index.ts";
+import { newsletter } from "../blueprints/newsletter/src/newsletter/index.ts";
 import { type Blueprint, type Config, createApp, defineBlueprint } from "../packages/kamubase/dist/index.js";
 import { browser, type Mail, roleHolder, superadminSignIn, userSignUp } from "./helpers.ts";
 
@@ -112,10 +113,29 @@ test("two blueprints taking the same name stop the start with an error naming bo
     createApp({ config: config(), env: {}, sendEmail: async () => {}, blueprints: [courses(), copycat({ install: (app) => app.cron(job) })] }),
     /the blueprint copycat adds the scheduled job order-sync, which the blueprint courses already has/,
   );
-  // Default pages too: the courses' front page and another blueprint's.
+  // Default pages too (all but the front page, below): the courses' sign-in page and another blueprint's.
   await assert.rejects(
-    createApp({ config: config(), env: {}, sendEmail: async () => {}, blueprints: [courses(), copycat({ install: (app) => void app.pages.get("/", (c) => c.text("mine")) })] }),
-    /both add the page GET \//,
+    createApp({ config: config(), env: {}, sendEmail: async () => {}, blueprints: [courses(), copycat({ install: (app) => void app.pages.get("/sign-in", (c) => c.text("mine")) })] }),
+    /both add the page GET \/sign-in/,
   );
   assert.throws(() => defineBlueprint({ name: "Not A Name", install: () => {} }), /name must be lowercase/);
+});
+
+test("courses and the newsletter on one app: both default front pages, the first mounted answers /, a repo route replaces it", async () => {
+  const front = async (blueprints: Blueprint[], own?: (app: Awaited<ReturnType<typeof createApp>>) => void) => {
+    const app = await createApp({ config: config(), env: {}, sendEmail: async () => {}, blueprints });
+    own?.(app);
+    const call = browser(app, BASE);
+    const page = await call("/", { headers: { accept: "text/html" } });
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    // Both blueprints' own pages answer either way.
+    assert.equal((await call("/subscribe", { headers: { accept: "text/html" } })).status, 200, "the newsletter's subscribe page");
+    assert.equal((await call("/api/courses")).status, 200, "the courses' API");
+    app.close();
+    return html;
+  };
+  assert.match(await front([courses(), newsletter()]), /<div id="app"><\/div>/, "the courses' shell");
+  assert.match(await front([newsletter(), courses()]), /news-subscribe/, "the newsletter's front door");
+  assert.equal(await front([courses(), newsletter()], (app) => void app.routes.get("/", (c) => c.html("<p>oma</p>"))), "<p>oma</p>");
 });

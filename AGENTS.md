@@ -2013,13 +2013,19 @@ with the same label stop it, and so does a ledger from before folders
 
 **Clashes stop the start**, with an error naming both sides
 (`test/blueprints.test.ts`): two blueprints adding the same method and path
-(a route, or a default page such as the courses' and the newsletter's
-`GET /`), a role declared twice (by two blueprints, or by one and
+(a route, or a default page such as two blueprints' `GET /sign-in`), a role declared twice (by two blueprints, or by one and
 `createApp({ roles })`), a tool area, tool, scheduled job, rate limit or
 export of the same name, the same blueprint twice, and a table that two
 migration folders both create (read from their SQL before anything runs).
 The library's own names (its tools, limits, paths) were taken before any
-blueprint and fail the same way. Not caught: `app.routes.notFound` (one per
+blueprint and fail the same way. One exception: **default front pages**
+(`app.pages.get("/")`, as the courses and the newsletter have) do not clash.
+The first blueprint in `createApp({ blueprints })` that adds one answers `/`,
+a later one's never does (its other pages, such as the newsletter's
+`/subscribe`, still do), and a route of the repo's own for `/` replaces
+them all. Chosen over a path of its own per blueprint so that one blueprint
+alone keeps its front page with no wiring; `test/blueprints.test.ts` mounts
+the courses and the newsletter together both ways round. Not caught: `app.routes.notFound` (one per
 app; the courses set it for their page shell) and middleware (`use`).
 
 **`kamubase.json`** at the root of a customer repo records what it was made
