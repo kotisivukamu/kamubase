@@ -18,9 +18,11 @@ const GITHUB_MARK = raw(
 // password where the app allows one, and, signed in, the address, a
 // sign-out and an optional password. Without one it is only the landing.
 // Role-holders (moderators, teachers, editors) sign in here too and go on to
-// /admin; `?next=` brings them back where a role page sent them. A quiet link
-// leads superadmins to the control plane at /_/, a separate sign-in for
-// separate accounts. Rendered on the server with no inline style
+// /admin; `?next=` brings them back where a role page sent them. The door
+// does not link to the control plane (/_/, a separate sign-in for separate
+// accounts): superadmins know its address, and the audience has no use for
+// it. Only an app without an audience shows the way there, as it is the one
+// sign-in such an app has. Rendered on the server with no inline style
 // or script, so it works under the strict CSP; /_kamubase/front.js does the
 // form posts.
 
@@ -275,9 +277,8 @@ export function frontDoorPage(site: Site, ui: Ui, state: FrontDoorState): PageOp
   const links = legalLinks(site);
   const lt = legalTexts(site.lang);
   const external = (href: string) => (href.startsWith("/") ? "" : raw(' target="_blank" rel="noopener"'));
-  // In every card's foot: the privacy policy, the terms and the people who
-  // run the service's own door (the control panel, a separate sign-in).
-  const foot = html`<footer class="kb-door-foot"><a href="${links.privacy}"${external(links.privacy)}>${lt.privacy}</a><a href="${links.terms}"${external(links.terms)}>${lt.terms}</a><a href="/_/">${t.panelLink}</a></footer>`;
+  // In every card's foot: the privacy policy and the terms.
+  const foot = html`<footer class="kb-door-foot"><a href="${links.privacy}"${external(links.privacy)}>${lt.privacy}</a><a href="${links.terms}"${external(links.terms)}>${lt.terms}</a></footer>`;
   const credit = html`<p class="kb-door-credit"><a href="${KAMUBASE_REPO}" target="_blank" rel="noopener">${GITHUB_MARK}<span>Kamubase</span></a></p>`;
   const next = state.next ? raw(` data-next="${html`${state.next}`}"`) : "";
   const page = (main: Html): PageOptions => ({ main: html`${main}${credit}`, layout: "door", scripts: ["/_kamubase/front.js"] });

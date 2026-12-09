@@ -118,7 +118,7 @@ test("/ answers 200 with the site's name, intro and a sign-in form under a stric
   // Before the address is given: what is sent and where the privacy policy is (information, no checkbox).
   assert.doesNotMatch(html, /name="consent"/);
   assert.match(html, /<p class="kb-door-notice">We send a sign-in code to this address\. Read in the <a href="\/privacy"[^>]*>privacy policy<\/a> how we handle the information you give\.<\/p>/);
-  assert.match(html, /<footer class="kb-door-foot"><a href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a><a href="\/_\/">Control panel<\/a><\/footer>/);
+  assert.match(html, /<footer class="kb-door-foot"><a href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a><\/footer>/);
   assert.match(html, /href="https:\/\/github\.com\/kotisivukamu\/kamubase"/);
   // Nothing inline: no style attribute, no inline script.
   assert.doesNotMatch(html, /style=|<script>|<script(?![^>]*\bsrc=)[^>]*>/);
@@ -213,8 +213,8 @@ test("the owner's address on the front door is an ordinary commenter; a stranger
   assert.equal(await isStaff(cookie), false);
   const door = await (await call("/", { cookie })).text();
   assert.doesNotMatch(door, /Moderointi|kb-place/);
-  // The way to the control plane is a separate sign-in.
-  assert.match(door, /<a href="\/_\/">Hallintapaneeli<\/a>/);
+  // The door does not link to the control plane, a separate sign-in.
+  assert.doesNotMatch(door, /href="\/_\/"/);
 
   // The proof did not carry over to the stranger: their session and their
   // password are gone (Better Auth drops unproven access on a link sign-in).

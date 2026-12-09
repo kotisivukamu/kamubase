@@ -132,15 +132,14 @@ const linkFor = (email: string, path: string) => {
 };
 
 test("the control plane: every section in a real browser", { timeout: 180_000 }, async () => {
-  // ---------- The front door leads the superadmin to the control panel, a door of its own ----------
+  // ---------- The superadmin goes to the control panel at /_/, a door of its own (the front door does not link there) ----------
   const owner = await newContext();
   const page = await owner.newPage();
   await page.goto("/");
   assert.equal(await page.title(), "Kylätalon blogin kommentit");
-  await page.getByRole("link", { name: "Hallintapaneeli" }).waitFor();
+  assert.equal(await page.getByRole("link", { name: "Hallintapaneeli" }).count(), 0);
   await shoot(page, "talk-door-signed-out");
-  await page.getByRole("link", { name: "Hallintapaneeli" }).click();
-  await page.waitForURL(`${base}/_/`);
+  await page.goto("/_/");
   await page.getByRole("heading", { level: 1, name: "Hallintapaneeli" }).waitFor();
   await shoot(page, "cp-sign-in");
   await page.getByLabel("Sähköpostiosoite").first().fill(OWNER);
