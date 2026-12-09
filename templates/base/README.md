@@ -30,8 +30,9 @@ replace the front page with its own):
   the visitor is signed in, a link to sign in (`/sign-in`, the library's
   page: emailed link or password) and, signed in, to the account page
   (`/profile`: address, delete the account) and to
-  `/admin` for anyone holding a role. In Finnish, English or Swedish after
-  `KAMUBASE_SITE_LANG`.
+  `/admin` for anyone holding a role. In each visitor's language, Finnish
+  and English by default (`KAMUBASE_SITE_LANGS`, with a switch; Swedish
+  too if listed), `KAMUBASE_SITE_LANG` the default.
 - **Accounts** (`/auth`): anyone may sign up (unless `src/server.ts` says
   otherwise); `app.requireUser(c)` in a route. **Roles**: the blueprints'
   (see their READMEs), and any declared in `src/server.ts`
@@ -58,7 +59,8 @@ The instance's environment, set by the platform, not in this repo:
 `KAMUBASE_URL` (the only hostname it answers on), `KAMUBASE_TRUSTED_ORIGINS`
 (sites that may call it from the browser), and the front page's
 `KAMUBASE_SITE_NAME`, `KAMUBASE_SITE_INTRO`, `KAMUBASE_SITE_LOGO_URL`,
-`KAMUBASE_SITE_LANG` (`fi`, `en`, `sv`) and `KAMUBASE_SITE_ACCENT`. Secrets
+`KAMUBASE_SITE_LANG` (the default language: `fi`, `en` or `sv`),
+`KAMUBASE_SITE_LANGS` (the languages, default `fi,en`) and `KAMUBASE_SITE_ACCENT`. Secrets
 come as `KB_SECRET_<NAME>`, entered in the Kotisivukamu dashboard, and are
 read with `app.secrets.get("NAME")`.
 

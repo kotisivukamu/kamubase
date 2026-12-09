@@ -257,6 +257,38 @@ palette.
   scripts (dropdown menus, tabs) are loaded by the library on every page and
   start on markup added later too.
 
+## Languages and texts
+
+The app speaks Finnish and English by default, chosen per visitor
+(`KAMUBASE_SITE_LANGS`, default `fi,en`; `KAMUBASE_SITE_LANG` the default
+among them). The library picks each request's language (the visitor's
+switch, their account, the browser, else the default); the library's pages,
+`app.ui` and the switch follow it. This repo's own texts must too:
+
+- Keep every text people see in a dictionary, one object per language
+  under one interface, typed so that a missing key is a type error:
+
+      interface Texts { title: string; saved(n: number): string }
+      export const TEXTS = {
+        fi: { title: "Varaukset", saved: (n) => `Tallennettu ${n}` },
+        en: { title: "Bookings", saved: (n) => `Saved ${n}` },
+      } satisfies Dictionary<Texts, "fi" | "en">;   // import type { Dictionary } from "@kamubase/core"
+
+- Pick the texts inside the route, never when the app starts:
+  `const t = TEXTS[app.lang(c)]`. Dates and numbers:
+  `new Intl.DateTimeFormat(LANG_LOCALES[app.lang(c)], ...)`.
+- Adding or changing a text: change it in every language at once (`pnpm
+  typecheck` finds a key missing in one). Write plain and dry, no
+  em-dashes; Finnish dry and advisory.
+- Mail: asked for on a page, in `app.lang(c)`; any other mail to a person in
+  `app.userLang(user)` (their saved language, else the default).
+- Agents' tools answer in English.
+- Content people write (titles, posts, campaigns, comments) is not
+  translated: it stays in the language it was written in.
+- A blueprint in `src/<name>/` lists its languages (`langs` in its
+  `index.ts`); to add one (say `sv`), copy a dictionary, translate every
+  string and add the language to `langs` and to `KAMUBASE_SITE_LANGS`.
+
 ## Never
 
 - Never add a dependency to reach around the rules above (a Node polyfill,

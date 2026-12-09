@@ -47,6 +47,8 @@ platform" and "Publishing from a customer repo" are that contract.
   Better Auth endpoint allow-list and display names, HSTS, IPv6 redirect
   origins; the SMTP server binding is in `test/kamunews-sending.test.ts`,
   the planted form in the news editor in `test/e2e/kamunews.e2e.ts`);
+  `test/lang.test.ts` the languages (resolution order, the switch, mail
+  in the recipient's language, dictionary key parity);
   `test/controlplane.test.ts` what each control plane section does,
   `test/agenttools.test.ts` the same through the agents' tools;
   `test/helpers.ts` has the sign-ins and `roleHolder` (invite, then link).
@@ -700,7 +702,7 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
 - **`/`** on every instance is the library's front door, for the audience:
   the site's name, logo and intro, and, with a user pool, the audience's
   sign-in. Sign-in by emailed link (Better Auth's magic-link plugin, sent with
-  `app.sendEmail` in the site's language, valid 5 minutes, once, stored
+  `app.sendEmail` in the language of the page it was asked on, valid 5 minutes, once, stored
   hashed) is always
   on; the same email carries a 6-digit code (Better Auth's email-otp
   plugin, hashed, 5 minutes, 3 tries per code; made with the link, so one
@@ -755,7 +757,9 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   `KAMUBASE_SITE_NAME` (default the app's, else the hostname),
   `KAMUBASE_SITE_INTRO`, `KAMUBASE_SITE_LOGO_URL` (`https:`; its origin is
   added to `img-src`), `KAMUBASE_SITE_ICON_URL` (`https:`, see Icons),
-  `KAMUBASE_SITE_LANG` (`fi`, `en`, `sv`; the LMS takes `fi`/`en`),
+  `KAMUBASE_SITE_LANG` (the default language: `fi`, `en` or `sv`),
+  `KAMUBASE_SITE_LANGS` (the languages the app speaks, default `fi,en`; see
+  "Languages"),
   `KAMUBASE_SITE_ACCENT` (`#rrggbb`), `KAMUBASE_SITE_OPERATOR` (who runs
   the service, plain text, at most 300 characters), `KAMUBASE_PRIVACY_URL`
   and `KAMUBASE_TERMS_URL` (`https:`). A bad value stops the boot.
@@ -763,7 +767,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   wins. The display name on mail defaults to the site name.
 - **The front door is never bare.** Every app passes
   `createApp({ defaultIntro: { fi, en, sv } })`, one sentence on what the
-  service is, shown when `KAMUBASE_SITE_INTRO` is unset. The control plane's
+  service is, shown in the page's language when `KAMUBASE_SITE_INTRO` is
+  unset (that one is content, shown as written). The control plane's
   door is always reachable: a card with a primary button where there is no
   user to sign in, a quiet button under the sign-in otherwise (the
   newsletter's own `/` has its subscribe form, an editors' sign-in card and
@@ -804,6 +809,91 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   (local development) gets none.
 - **Rate limits** and the client's address: see "Rate limits, body
   limits and the client's address" below.
+
+## Languages
+
+**Apps are bilingual by default, per visitor** (owner decision): the
+library's pages, mail and every blueprint's texts exist in Finnish and
+English (Swedish where the texts exist), and each request is answered in
+one of the languages the instance speaks. **Content is not translated**:
+the site's name and intro, course titles and lessons, campaigns and
+comments stay in the one language they were written in (decided: content
+translation is left out for now).
+
+- **Settings**: `KAMUBASE_SITE_LANGS` (a comma list, default `fi,en`; the
+  default language is added when it is another) and `KAMUBASE_SITE_LANG`,
+  the default among them (it must be one of a given list). `fi` alone keeps
+  an instance in one language, with no switch. The library has `fi`, `en`
+  and `sv` texts; `app.site.lang` is the default, `app.site.langs` the
+  list, in the order given (the switch's order). `createApp({ site: { langs } })`
+  is the app's default for the list.
+- **Resolution per request**, first that applies (`resolveLang`,
+  `src/lang.ts`): (1) a client script's own `KB-Lang` header (the comments'
+  widget, which follows the page it is embedded in); (2) the visitor's
+  choice, the cookie the switch sets (`__Host-kb_lang` on https, `kb_lang`
+  on http, a year, HttpOnly, SameSite=Lax, no Domain); (3) the signed-in
+  person's saved language (the user's, `_kamubase_user_state.lang`; under
+  `/_/` and on `/mcp/approve` the superadmin's, `_kamubase_superadmins.lang`);
+  (4) the browser's `Accept-Language` (best supported match by quality, a
+  region counts as its language); (5) the default. A value the site does
+  not speak is passed over. `/mcp` is always `en`. The account is looked
+  up only when nothing before it decides (the user pool's lookup is handed
+  on to the request's first `getUser`). `<html lang>` follows the result.
+  Cacheable HTML and JSON answers carry `Vary: Cookie, Accept-Language,
+  KB-Lang` (library pages are `no-store` anyway; assets do not depend on
+  the language).
+- **Saved language**: a user's is the page's language when the account is
+  made, then whatever they choose in the switch; a superadmin's only what
+  they choose. Both are added to existing tables at start (nullable).
+- **The switch**: `POST /_kamubase/lang` with `lang` and `next`, as a form
+  (303 back to `next`, this instance's own path only, else `/`) or JSON
+  (`{ ok, lang }`, from ui.js). Own pages only: the exact Origin, as under
+  `/admin` (no CORS), so no other site can switch it. It sets the cookie and
+  saves the language to the signed-in user's and superadmin's accounts.
+  Where it shows (only with more than one language; each language named in
+  itself; no inline script): the top corner of the `door`, `panel` and
+  `focus` layouts (the front door, `/profile`, the control panel's door),
+  the top bar of the `page` layout, and the user menu of the admin shell and
+  the control panel (`data-kb-lang`, which ui.js posts before reloading).
+  `ui.langSwitch({ langs, next })` is the markup, `app.langSwitch(c)` the
+  switch for a page an app renders without the library's shells.
+- **API for app and blueprint code**: `app.lang(c)` is the request's
+  language; pick texts with it, inside the handler: `const t =
+  TEXTS[app.lang(c)]` (never at install time). `app.ui` follows the
+  request by itself (`ui.lang`); `createUi(lang)` is a set for one language.
+  `app.userLang(user | address)` is the language of mail to a user: saved,
+  else the default. In a Better Auth callback (`createApp({ auth:
+  (helpers) => ... })`) `helpers.lang()` is the request's language.
+  `LANG_LOCALES` for `Intl` formats, `LANG_NAMES` for names.
+- **Dictionaries**: one object per language under one interface, typed
+  `satisfies Dictionary<Texts>` (or `Dictionary<Texts, "fi" | "en">`), so
+  a key missing in one language is a type error (`test/lang.test.ts`
+  checks the type). Texts are plain and dry, no em-dashes; Finnish dry and
+  advisory.
+- **Mail in the recipient's language**: mail asked for on a page (a
+  sign-in link and code of either pool, a newsletter confirmation) goes in
+  the request's language; other mail to a person (a role given, a password
+  sign-in notice, two-step sign-in and password changes, a superadmin
+  added, comment notices, course mails) in their saved language, else the
+  default.
+- **Agents read English**: the tools' answers at `/mcp` are English
+  whatever the instance's languages (agents read either; one language
+  keeps them predictable). The approval page `/mcp/approve` is a page like
+  any other.
+- **A blueprint's languages**: `defineBlueprint({ langs: ["fi", "en"] })`
+  says which it has texts in (default: all the library's). An instance whose
+  `KAMUBASE_SITE_LANGS` names another stops at the start, naming the
+  blueprint and the language (decided rather than falling back to another
+  language for that blueprint's pages: a page half in one language and half
+  in another is worse than a clear error). Comments has fi, en and sv; the
+  courses and the newsletter fi and en.
+- **Adding a language** (sv to a blueprint, or a new one to the library):
+  copy a dictionary (`en: {...}` to `sv: {...}`), translate every string,
+  let the type check find what is missing, and add the language to the
+  blueprint's `langs` (for the library: `SiteLang`, `SITE_LANGS`,
+  `LANG_NAMES`, `LANG_LOCALES` in `src/site.ts` and `src/lang.ts`).
+- The newsletter's rule (subscribers and campaigns have a language) is in
+  its README.
 
 ## What every app gets for its data and first run
 
@@ -857,6 +947,8 @@ role they hold, even with a superadmin's own address. **Every instance
 serves `/mcp`** (`src/mcp.ts`), those without a user pool too. The platform
 holds no door into the instance: it neither proxies `/mcp` nor has a token
 for it, and the dashboard only reads the public description.
+Tools answer in English, whatever languages the instance speaks (see
+"Languages").
 
 **Authentication: OAuth 2.1 from the superadmin pool** (decided 2026-12,
 against the MCP authorization spec 2026-07-28 and Claude's connector docs).
@@ -1707,7 +1799,7 @@ instance by default). Open it before building a page.
   only for HTML you wrote yourself. `main` as a plain string is still taken
   as trusted HTML (older pages); prefer `Html`. `attrs` refuses `style` and
   `on*` attributes, so the CSP cannot be broken through a helper.
-- **Helpers** (`app.ui`, in the site's language; they write Basecoat's
+- **Helpers** (`app.ui`, in the language of the request being served, `ui.lang`; they write Basecoat's
   markup and are the escaping layer: Basecoat's own macros do not escape):
   `button` (variants `primary` one per view, `secondary` default (Basecoat's
   `outline`), `ghost` in dense rows, `danger` / `danger-outline` (Basecoat's
@@ -2044,6 +2136,7 @@ files, jobs, the design system) belongs in core, never in a blueprint.
         name: "comments",                       // lowercase, digits, -: also its folders' name
         migrations: new URL("../../migrations/comments", import.meta.url),
         roles: COMMENTS_ROLES,                  // added to the app's roles
+        langs: ["fi", "en", "sv"],              // the languages it has texts in (see "Languages")
         agentInstructions: "Comments: ...",     // joined into the agents' instructions
         install: (app) => installComments(app, options),
       });
