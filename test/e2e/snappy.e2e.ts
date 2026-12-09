@@ -201,7 +201,7 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   // Approve the first by mouse: the row goes, the count follows, the message is said.
   let from = proxy.log.length;
   await pending(page).first().getByRole("button", { name: "Hyväksy" }).click();
-  await page.getByText("Kommentti hyväksytty.").waitFor();
+  await page.getByText("Kommentti hyväksytty.").first().waitFor();
   assert.equal(await pending(page).count(), 4);
   assert.match(await page.locator(".kb-tab[aria-current=page] .kb-count").innerText(), /^4$/);
   assert.match(await page.locator(".kb-tab", { hasText: "Näkyvissä" }).innerText(), /1/);
@@ -224,7 +224,7 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Piilota");
   await page.keyboard.press("Enter");
-  await page.getByText("Kommentti piilotettu.").waitFor();
+  await page.getByText("Kommentti piilotettu.").first().waitFor();
   assert.equal(await pending(page).count(), 1);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), "Piilota");
 
@@ -232,7 +232,7 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   from = proxy.log.length;
   proxy.delay = 150;
   await pending(page).first().getByRole("button", { name: "Hyväksy" }).dblclick();
-  await page.getByText("Ei hyväksyttävää.").waitFor();
+  await page.getByText("Ei hyväksyttävää.").first().waitFor();
   proxy.delay = 0;
   assert.equal(since(from).filter((r) => r.method === "POST").length, 1);
   // The emptied list: focus falls back to the region.
@@ -247,7 +247,7 @@ test("moderation in place: approve, hide and delete in a row without a reload; o
   assert.equal(await pending(page).count(), visible);
   await pending(page).first().getByRole("button", { name: "Poista" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Poista" }).click();
-  await page.getByText("Kommentti poistettu.").waitFor();
+  await page.getByText("Kommentti poistettu.").first().waitFor();
   assert.equal(await pending(page).count(), visible - 1);
   assert.equal(await kept(page), true, "still no reload");
   assert.deepEqual(
@@ -341,7 +341,7 @@ test("without JavaScript the same forms post and the page loads again", { timeou
   const from = proxy.log.length;
   await page.locator(`form[action="/admin/comments/${id}/approve"] button`).click();
   await page.waitForURL(/done=approve/);
-  await page.getByText("Kommentti hyväksytty.").waitFor();
+  await page.getByText("Kommentti hyväksytty.").first().waitFor();
   assert.deepEqual(
     since(from).filter((r) => r.url.startsWith("/admin")).map((r) => `${r.method} ${r.url}`),
     [`POST /admin/comments/${id}/approve`, "GET /admin/comments?done=approve"],
