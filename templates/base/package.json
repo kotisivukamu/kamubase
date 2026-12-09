@@ -6,7 +6,8 @@
     "node": ">=26"
   },
   "scripts": {
-    "dev": "node --watch src/server.ts",
+    "build": "tailwindcss -i src/ui/site.css -o public/site.css --minify",
+    "dev": "tailwindcss -i src/ui/site.css -o public/site.css && node --watch src/server.ts",
     "start": "node src/server.ts",
     "typecheck": "tsc --noEmit"
   },
@@ -14,7 +15,9 @@
     "@kamubase/core": "workspace:^"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
     "@types/node": "^26.6.11",
+    "tailwindcss": "4.3.5",
     "typescript": "^7.0.2"
   },
   "license": "MIT"

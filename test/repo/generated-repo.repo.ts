@@ -238,7 +238,10 @@ async function waitHealthy(url: string, exited: () => boolean): Promise<number> 
 
 for (const app of Object.keys(APPS) as App[]) {
   test(`a generated ${app} repo builds through build/build.sh without the registry, and its layer boots`, async () => {
-    const { result, layer } = publishBuild(app, `${app}-ok`);
+    // A class of the repo's own code, as an agent would add one: the build's Tailwind must pick it up.
+    const { result, layer } = publishBuild(app, `${app}-ok`, {
+      edit: (dir) => writeFileSync(join(dir, "src", "probe.ts"), `export const probe = '<div class="flex gap-3">';\n`),
+    });
     assert.deepEqual(result, { ok: true });
 
     // The runtime image is node:26-slim + this layer, running
@@ -262,7 +265,17 @@ for (const app of Object.keys(APPS) as App[]) {
     child.on("exit", () => (exited = true));
     try {
       assert.equal(await waitHealthy(`http://localhost:${port}/healthz`, () => exited), 200);
-      assert.equal((await fetch(`http://localhost:${port}/site.css`)).status, 200);
+      // The CSS: the repo's build (public/site.css, its utilities and theme) and the core's (Basecoat's components).
+      const site = await fetch(`http://localhost:${port}/site.css`);
+      assert.equal(site.status, 200);
+      const siteCss = await site.text();
+      assert.match(siteCss, /\.flex\{display:flex\}/, "a utility the repo's code uses");
+      assert.match(siteCss, /\.gap-3\{/);
+      assert.match(siteCss, /--primary:/, "Basecoat's tokens");
+      const coreCss = await (await fetch(`http://localhost:${port}/_kamubase/ui.css`)).text();
+      assert.match(coreCss, /\.btn\b/, "Basecoat's components");
+      const gz = await fetch(`http://localhost:${port}/_kamubase/ui.css`, { headers: { "accept-encoding": "gzip" } });
+      console.log(`# ${app}: /site.css ${siteCss.length} B, /_kamubase/ui.css ${coreCss.length} B (${gz.headers.get("content-encoding")})`);
       // The blueprint's files came along and are served (the comments' widget).
       if (app === "talk") assert.equal((await fetch(`http://localhost:${port}/embed.js`)).status, 200);
     } finally {

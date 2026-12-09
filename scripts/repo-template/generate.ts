@@ -69,7 +69,11 @@ export type App = keyof typeof APPS;
 /** Filled in by the platform when it creates the repo. */
 export const PLACEHOLDERS = { siteName: "{{siteName}}", repoName: "{{repoName}}" } as const;
 
-/** Copied as they are from templates/base/. */
+/**
+ * Copied as they are from templates/base/. Its src/ui/basecoat is a link to
+ * ui/basecoat, the vendored Basecoat the core's CSS is built with: the walk
+ * follows it, so a repo gets the files.
+ */
 const BASE_DIRS = ["src", "migrations", "public"];
 const BASE_FILES = ["tsconfig.json", "README.md"];
 /** Copied as they are from blueprints/<name>/: each holds a folder of the blueprint's own name. */
@@ -136,7 +140,12 @@ export function generateFiles(app: App, version: string, registry = DEFAULT_REGI
   const files: Record<string, string> = {};
 
   for (const sub of BASE_DIRS) {
-    for (const file of walk(join(base, sub))) files[relative(base, file)] = readFileSync(file, "utf8");
+    for (const file of walk(join(base, sub))) {
+      const path = relative(base, file);
+      // Build output of a workspace build (git-ignored there and in the repo).
+      if (path === "public/site.css") continue;
+      files[path] = readFileSync(file, "utf8");
+    }
   }
   for (const name of BASE_FILES) files[name] = readFileSync(join(base, name), "utf8");
   // One blueprint per new repo: its server.ts is the repo's. (Two would need theirs merged; no app id has two.)
@@ -166,7 +175,7 @@ export function generateFiles(app: App, version: string, registry = DEFAULT_REGI
         private: true,
         type: "module",
         engines: pkg.engines,
-        scripts: { ...pkg.scripts, test: "node --test test/*.test.ts" },
+        scripts: { ...pkg.scripts, test: "pnpm run build && node --test test/*.test.ts" },
         dependencies: { "@kamubase/core": version },
         devDependencies: pkg.devDependencies,
       },
@@ -183,8 +192,13 @@ export function generateFiles(app: App, version: string, registry = DEFAULT_REGI
   files["pnpm-workspace.yaml"] =
     `# pnpm holds back packages younger than a day; the @kamubase/core\n` +
     `# release this repo pins is taken at once.\n` +
-    `minimumReleaseAgeExclude:\n  - "@kamubase/*"\n`;
-  files[".gitignore"] = "node_modules\ndata\n.env\n";
+    `minimumReleaseAgeExclude:\n  - "@kamubase/*"\n` +
+    `# Tailwind's CLI watches files with @parcel/watcher, whose binary comes\n` +
+    `# from a platform package; its install script only falls back to\n` +
+    `# compiling one, so it does not run.\n` +
+    `allowBuilds:\n  "@parcel/watcher": false\n`;
+  // public/site.css is built from src/ui/site.css (pnpm build).
+  files[".gitignore"] = "node_modules\ndata\n.env\npublic/site.css\n";
   files["test/boot.test.ts"] = readFileSync(join(here, "boot.test.ts"), "utf8");
   const first = names[0];
   files["AGENTS.md"] = fill(readFileSync(join(here, "AGENTS.md"), "utf8"), {

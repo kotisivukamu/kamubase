@@ -91,7 +91,9 @@ heading "Breaking"), fix the code on that branch and publish again.
 | `src/routes.ts` | This repo's own routes. |
 | `src/<name>/` | A blueprint's code (and its `README.md`): this repo's own, change it freely. |
 | `migrations/<name>/` | A blueprint's SQL; `migrations/app/` this repo's own. Each folder applied in name order at every boot. |
-| `public/` | Files the routes serve; `site.css` is this site's look, loaded last on every page; `public/<name>/` a blueprint's. |
+| `src/ui/site.css` | This site's look: Tailwind 4 and a shadcn/ui theme block. `pnpm build` writes `public/site.css` (not committed), loaded last on every page. |
+| `src/ui/basecoat/` | Basecoat (MIT, shadcn/ui's look without React), vendored: the component CSS and scripts the library's pages are made of. Reference for the markup; its tokens feed `src/ui/site.css`. |
+| `public/` | Files the routes serve; `public/<name>/` a blueprint's. |
 | `vendor/<name>/` | Prebuilt third-party bundles a blueprint uses (the newsletter's email editor), if any. Not edited by hand. |
 | `kamubase.json` | The blueprints the repo was made from and the core version each was copied at. |
 | `test/boot.test.ts` | Boots the server on an empty database and checks it answers. |
@@ -219,9 +221,14 @@ On `http://localhost:8787` the design system's style guide is at
 
 ## Pages and the design system
 
-Every page uses `@kamubase/core`'s design system: build with
-`app.ui` helpers and the `html` tag, never hand-rolled buttons,
-fields, tables or page frames, and never a second palette.
+Every page uses `@kamubase/core`'s design system: Basecoat's markup and
+classes (shadcn/ui's: `.btn`, `.card`, `.field`, `.input`, `.table`,
+`.badge`, `.alert`, `.dropdown-menu`, `.dialog`, `.tabs`) with Tailwind
+utilities for layout (`flex`, `grid`, `gap-4`, `text-muted-foreground`).
+Build with `app.ui` helpers, which write that markup and escape their
+arguments, and the `html` tag; use Basecoat's classes directly (see
+`src/ui/basecoat/`) for what the helpers do not cover, and never a second
+palette.
 
 - Shells: `app.renderAppPage(c, { title, main, ... })` for
   role-holders' views (sidebar, header; checks the role); `app.renderPage(c, { main })`
@@ -236,10 +243,19 @@ fields, tables or page frames, and never a second palette.
   CSS and scripts go in `public/` and are passed as `styles` / `scripts`.
 - Behaviour without script: `data-kb-confirm="Question?"` on a button,
   `data-kb-open="dialog-id"`, `data-kb-copy`. Page scripts get `kb.toast(...)`.
-- Look: `public/site.css` overrides the design tokens (`--accent`,
-  `--accent-text`, `--bg`, `--surface`, `--text`, `--muted`, `--line`,
-  `--radius`, `--font`). Use tokens, never literal colours. Accessible:
-  visible labels, keyboard use, AA contrast in light and dark.
+- Look: the theme block in `src/ui/site.css` sets shadcn/ui's tokens
+  (`--background`, `--foreground`, `--primary`, `--primary-foreground`,
+  `--muted`, `--muted-foreground`, `--border`, `--ring`, `--radius`,
+  `--sidebar-*`, `--chart-*`; dark mode in `.dark`); it styles the library's
+  pages and this repo's alike. `--primary` defaults to the site's accent
+  (`KAMUBASE_SITE_ACCENT`). Use tokens (`bg-primary`, `text-muted-foreground`),
+  never literal colours. Accessible: visible labels, keyboard use, AA
+  contrast in light and dark.
+- CSS: Tailwind utilities in `src/` and `public/` are built into
+  `public/site.css` by `pnpm build` (`pnpm dev` builds it once, then starts
+  the server; run `pnpm build` again after adding classes). Basecoat's
+  scripts (dropdown menus, tabs) are loaded by the library on every page and
+  start on markup added later too.
 
 ## Never
 

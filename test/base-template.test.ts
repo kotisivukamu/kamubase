@@ -63,7 +63,9 @@ test("the front page is the library's front door: what this is, a sign-in, the s
 test("the template is the bare starting point: no migrations, no features", () => {
   assert.deepEqual(readdirSync(join(template, "migrations")), ["app"]);
   assert.deepEqual(readdirSync(join(template, "migrations", "app")), [".gitkeep"]);
-  assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts"]);
+  assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts", "ui"]);
+  // src/ui: the look (site.css, Tailwind) and the vendored Basecoat, a link to the workspace's one copy.
+  assert.deepEqual(readdirSync(join(template, "src", "ui")).sort(), ["basecoat", "site.css"]);
 });
 
 test("src/server.ts as the image runs it: appType base, no default intro, /mcp with the library's tools only, no jobs", async () => {

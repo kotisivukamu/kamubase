@@ -7,6 +7,8 @@ export async function addRoutes(app: App): Promise<void> {
   const { routes } = app;
   const files = await loadAssets(new URL("../public", import.meta.url));
 
-  // This site's look: public/site.css, loaded last by every page.
-  routes.get("/site.css", () => files.response("site.css")!);
+  // This site's look: public/site.css, built from src/ui/site.css by
+  // `pnpm build` and loaded last by every page. Until it is built, the
+  // library's empty default answers.
+  if (files.names.includes("site.css")) routes.get("/site.css", (c) => files.response("site.css", {}, c.req.raw)!);
 }

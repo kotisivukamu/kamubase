@@ -11,7 +11,7 @@ for (const app of Object.keys(APPS) as App[]) {
   test(`the ${app} repo template is standalone, with no workflow and no Dockerfile`, () => {
     const files = generateFiles(app, "1.2.3");
     const names = Object.keys(files);
-    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "public/site.css", "migrations/app/.gitkeep", "kamubase.json", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
+    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "src/ui/site.css", "src/ui/basecoat/VERSION", "src/ui/basecoat/LICENSE.md", "src/ui/basecoat/css/base/base.css", "src/ui/basecoat/js/dropdown-menu.js", "migrations/app/.gitkeep", "kamubase.json", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
       assert.ok(names.includes(required), `${app}: ${required}`);
     }
     // Only the platform's publish builds and deploys (build/build.sh): a
@@ -33,6 +33,15 @@ for (const app of Object.keys(APPS) as App[]) {
     }
     assert.match(files[".npmrc"]!, new RegExp(`^@kamubase:registry=${DEFAULT_REGISTRY.replace(/[.]/g, "\\.")}$`, "m"));
     assert.match(files["pnpm-workspace.yaml"]!, /minimumReleaseAgeExclude:\n {2}- "@kamubase\/\*"/);
+    assert.match(files["pnpm-workspace.yaml"]!, /allowBuilds:\n {2}"@parcel\/watcher": false/);
+    // Tailwind, exact, and the CSS built before the tests (public/site.css is build output, not in git).
+    assert.match(pkg.devDependencies.tailwindcss, /^4\.\d+\.\d+$/);
+    assert.equal(pkg.devDependencies["@tailwindcss/cli"], pkg.devDependencies.tailwindcss);
+    assert.equal(pkg.scripts.build, "tailwindcss -i src/ui/site.css -o public/site.css --minify");
+    assert.match(pkg.scripts.test, /^pnpm run build && /);
+    assert.match(files[".gitignore"]!, /^public\/site\.css$/m);
+    assert.ok(!names.includes("public/site.css"), "public/site.css is built");
+    assert.equal(files["src/ui/basecoat/css/base/base.css"], readFileSync(new URL("../ui/basecoat/css/base/base.css", import.meta.url), "utf8"));
     assert.match(files["AGENTS.md"]!, /does not undo migrations/);
     assert.match(files["AGENTS.md"]!, /app\.secrets\.get/);
     assert.match(files["AGENTS.md"]!, /\{\{siteName\}\}/);
@@ -51,7 +60,7 @@ for (const app of Object.keys(APPS) as App[]) {
     for (const n of names) {
       const top = n.split("/");
       if (["src", "migrations", "public", "vendor"].includes(top[0]!) && top.length > 2) {
-        assert.ok(["app", ...blueprints].includes(top[1]!), `${n} is in the folder of a blueprint or of the app`);
+        assert.ok(["app", ...blueprints].includes(top[1]!) || n.startsWith("src/ui/"), `${n} is in the folder of a blueprint, of the app or of the look (src/ui/)`);
       }
     }
     assert.match(files["src/server.ts"]!, /migrations: new URL\("\.\.\/migrations\/app", import\.meta\.url\)/);

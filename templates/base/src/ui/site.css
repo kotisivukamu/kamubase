@@ -1,0 +1,41 @@
+/*
+ * This site's look. `pnpm build` (Tailwind) turns this file into
+ * public/site.css, which src/routes.ts serves at /site.css and every page of
+ * the instance loads last, after @kamubase/core's /_kamubase/ui.css (Tailwind,
+ * Basecoat's components and kamubase's own parts, built with core).
+ *
+ * - The theme block below uses shadcn/ui's names (--background,
+ *   --foreground, --primary, --muted, --border, --radius, ...; dark mode on
+ *   .dark). It restyles the core's pages (sign-in, profile, control panel)
+ *   and this app's own alike, so a shadcn theme pasted here just works.
+ *   --primary comes from KAMUBASE_SITE_ACCENT unless set here.
+ * - Tailwind utilities used in src/ and public/ are generated here; Basecoat's
+ *   component classes (.btn, .card, .field, ...) come from core's ui.css.
+ *   src/ui/basecoat/ is the vendored Basecoat (MIT) the core is built with:
+ *   its tokens and Tailwind theme are imported below, its markup and scripts
+ *   are the reference for the classes.
+ * - Rules of your own go at the end; in @layer components they still lose
+ *   to a utility class.
+ *
+ * The style guide at /_kamubase/styleguide (local, or KAMUBASE_STYLEGUIDE=1)
+ * shows every part.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../**/*.ts";
+@source "../../public/**/*.js";
+@import "./basecoat/css/base/base.css";
+
+/* The theme. As generated it changes nothing: uncomment and edit. */
+:root {
+  /* --radius: 0.375rem; */
+  /* --background: oklch(0.985 0.002 90); */
+  /* --primary: oklch(0.45 0.12 250); */
+  /* --primary-foreground: oklch(0.985 0 0); */
+  /* --font-sans: Georgia, "Times New Roman", serif; */
+}
+.dark {
+  /* --background: oklch(0.17 0.004 90); */
+  /* --primary: oklch(0.72 0.12 250); */
+}

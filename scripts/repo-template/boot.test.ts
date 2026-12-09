@@ -1,8 +1,8 @@
 // Boots this backend as it runs in production (node src/server.ts) on an
 // empty data directory and checks that it answers: the migrations applied,
-// the routes in src/routes.ts are mounted and public/ is readable. Run it
-// with `pnpm test` before every push; the image is built only from a repo
-// where it passes.
+// the routes in src/routes.ts are mounted and public/ is readable, with the
+// CSS `pnpm build` makes (pnpm test runs it first). Run it with `pnpm test`
+// before every push; the image is built only from a repo where it passes.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -48,6 +48,8 @@ test("the server boots and serves its own routes", async () => {
     assert.ok(healthy, exited === null ? "no answer on /healthz within 20 s" : `the server exited with ${exited}`);
     const css = await fetch(`${base}/site.css`);
     assert.equal(css.status, 200, "src/routes.ts serves public/site.css");
+    assert.match(await css.text(), /--primary:/, "public/site.css is the Tailwind build of src/ui/site.css");
+    assert.match(await (await fetch(`${base}/_kamubase/ui.css`)).text(), /\.btn/, "the library's CSS has Basecoat's components");
     assert.equal((await fetch(`${base}/`)).status, 200);
   } finally {
     child.kill();
