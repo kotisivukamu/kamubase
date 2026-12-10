@@ -1,4 +1,5 @@
-# Typecheck, tests, the browser tests and the generated customer repos, on
+# Typecheck, tests, the browser tests (the e2e suite and the browser
+# runtime's smoke test) and the generated customer repos, on
 # every push and every pull request (forks included). No secrets: nothing
 # here can publish or push anything, and the token is read-only.
 #
@@ -60,3 +61,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright-core install --with-deps chromium
       - run: pnpm test:e2e
+      # The browser runtime (the release asset kamubase-browser.tar.gz): a
+      # generated comments repo boots in Chromium on it, signs up, comments.
+      - run: pnpm test:browser

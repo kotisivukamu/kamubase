@@ -1,0 +1,31 @@
+// The app's worker (a minimal stand-in for Studio's): loads the browser
+// runtime, boots it with the file tree, imports the repo's bundle (whose
+// app.listen() hands the handler to the runtime) and answers requests.
+type Runtime = typeof import("../../packages/kamubase/browser/runtime.ts");
+let rt: Runtime | undefined;
+
+self.onmessage = async (e: MessageEvent) => {
+  const d = e.data;
+  if (d.type === "boot") {
+    try {
+      const t0 = performance.now();
+      rt = (await import(d.runtimeUrl)) as Runtime;
+      const booted = await rt.browserRuntime.boot({ env: d.env, files: d.files, persist: d.persist, frameAncestors: "" });
+      await import(d.bundleUrl);
+      postMessage({ type: "booted", ...booted, totalMs: Math.round(performance.now() - t0) });
+    } catch (err) {
+      postMessage({ type: "boot-failed", error: String((err as Error)?.stack ?? err) });
+    }
+    return;
+  }
+  const port: MessagePort = e.ports[0]!;
+  if (d.type === "mail") return port.postMessage(rt?.browserRuntime.mail() ?? []);
+  if (d.type === "request") {
+    try {
+      const r = await rt!.browserRuntime.handle(d);
+      port.postMessage(r, [r.body]);
+    } catch (err) {
+      port.postMessage({ status: 500, headers: [["content-type", "text/plain"]], body: new TextEncoder().encode(String((err as Error)?.stack ?? err)).buffer });
+    }
+  }
+};

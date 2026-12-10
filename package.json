@@ -9,6 +9,8 @@
     "test": "pnpm build && node scripts/with-tmpdir.ts node --test --test-timeout=120000 test/*.test.ts",
     "test:e2e": "pnpm build && node --test test/e2e/*.e2e.ts",
     "test:repo": "pnpm build && node scripts/with-tmpdir.ts node --test --test-timeout=900000 test/repo/*.repo.ts",
+    "build:browser": "pnpm build && pnpm --filter @kamubase/core build:browser",
+    "test:browser": "pnpm build:browser && node --test test/browser/*.browser.ts",
     "changeset": "changeset",
     "version-packages": "node scripts/changelog.ts version"
   },

@@ -15,10 +15,12 @@
 #    tag at the commit) with the section as its notes and every customer
 #    repo template attached: talk.json (the comments blueprint), lms.json
 #    (courses), news.json (newsletter) and base.json (the empty app), each
-#    depending on that core version. A hosting platform fetches them and
-#    reads the `### Breaking` and `### Security` headings of the notes. An
-#    older line's release is not marked latest. The blueprints are not npm
-#    packages: their code is in the templates.
+#    depending on that core version, and kamubase-browser.tar.gz, the
+#    library's browser runtime of that version (packages/kamubase/browser/,
+#    what Studio's preview runs an app on). A hosting platform fetches them
+#    and reads the `### Breaking` and `### Security` headings of the notes.
+#    An older line's release is not marked latest. The blueprints are not
+#    npm packages: their code is in the templates.
 #
 # Versions are immutable (npm refuses a second publish), so a re-run after a
 # partial failure only adds what is missing. Pushing a commit or a tag
@@ -82,6 +84,9 @@ jobs:
       - run: pnpm test:repo
         env:
           KAMUBASE_TEST_DOCKER: "1"
+      # The browser runtime that the release attaches, in Chromium.
+      - run: pnpm exec playwright-core install --with-deps chromium
+      - run: pnpm test:browser
 
   publish:
     needs: test
@@ -202,6 +207,10 @@ jobs:
               rm -rf "repo-$app"
             done
           done 3< "$RUNNER_TEMP/todo"
+      # The library's browser runtime of this version (runtime.js, SQLite
+      # WASM, the library's files, manifest.json), for core's release.
+      - name: Build the browser runtime
+        run: node packages/kamubase/browser/build.ts --tar out/kamubase-browser.tar.gz
       - name: Create the releases
         run: |
           while read -r dir name version apps <&3; do
@@ -214,6 +223,7 @@ jobs:
             if [ "$(node scripts/release.ts dist-tag "$version" "$latest")" != latest ]; then mark="--latest=false"; fi
             assets=""
             for app in ${apps//,/ }; do [ "$app" = - ] || assets="$assets out/$app.json"; done
+            if [ "$name" = "@kamubase/core" ]; then assets="$assets out/kamubase-browser.tar.gz"; fi
             gh release create "$tag" $assets --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" $mark
             echo "Released $tag with$assets" >> "$GITHUB_STEP_SUMMARY"

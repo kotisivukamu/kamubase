@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>kamubase browser runtime: smoke test</title>
+<style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:calc(100% - 24px)}#status{font:13px system-ui;padding:4px 8px}</style>
+<div id="status">starting</div>
+<iframe id="app" title="app"></iframe>
+<script type="module">
+// The shell of a preview origin (a minimal stand-in for Studio's): owns the
+// app's worker for as long as the page is open and frames the app at "/",
+// so the app's own navigations never unload its server.
+const status = document.getElementById("status");
+const params = new URLSearchParams(location.search);
+await navigator.serviceWorker.register("/__kamu/sw.js", { scope: "/", type: "module" });
+await navigator.serviceWorker.ready;
+const worker = new Worker("/__kamu/worker.js", { type: "module" });
+navigator.serviceWorker.addEventListener("message", (e) => {
+  if (e.data?.type === "request") worker.postMessage(e.data, [...e.ports, ...(e.data.body ? [e.data.body] : [])]);
+});
+const ask = (type) => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = (e) => resolve(e.data);
+  worker.postMessage({ type }, [port2]);
+});
+window.kamuMail = () => ask("mail");
+const [library, repo] = await Promise.all(["/__kamu/library-files.json", "/__kamu/repo.json"].map((u) => fetch(u).then((r) => r.json())));
+const booted = await new Promise((resolve) => {
+  worker.onmessage = (e) => (e.data.type === "booted" || e.data.type === "boot-failed") && resolve(e.data);
+  worker.postMessage({
+    type: "boot",
+    files: { ...library, ...repo.files },
+    env: { KAMUBASE_URL: location.origin, KAMUBASE_DATA_DIR: "/data", KAMUBASE_AUTH_SECRET: "preview-only-secret-0123456789abcdef", KAMUBASE_OWNER_EMAILS: "owner@example.test" },
+    runtimeUrl: new URL("/__kamu/runtime.js", location.href).href,
+    bundleUrl: new URL("/__kamu/app.js", location.href).href,
+    persist: params.get("persist"),
+  });
+});
+window.__boot = booted;
+if (booted.type === "boot-failed") status.textContent = "boot failed: " + booted.error;
+else {
+  status.textContent = "running " + JSON.stringify(booted.ms);
+  document.getElementById("app").src = params.get("path") ?? "/";
+}
+</script>
