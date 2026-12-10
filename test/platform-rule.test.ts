@@ -4,11 +4,12 @@
 // build/platform-rule.mjs, which the publish build of a customer repo runs
 // too.
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { problemsIn, RULE_HELP, sourceFiles } from "../build/platform-rule.mjs";
+import { CORE_RULE_HELP, coreProblemsIn, problemsIn, RULE_HELP, sourceFiles } from "../build/platform-rule.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -37,4 +38,37 @@ test("blueprint and template code uses no Node APIs; only @kamubase/core does", 
     }
   }
   assert.deepEqual(problems, [], `${RULE_HELP}\n${problems.join("\n")}`);
+});
+
+test("@kamubase/core uses Node only in its Node host (src/node/), so its browser build cannot break unseen", () => {
+  const src = join(root, "packages/kamubase/src");
+  const files = sourceFiles(src).filter((f) => !relative(src, f).startsWith("node/"));
+  assert.ok(files.length > 40, `expected the library's sources, found ${files.length}`);
+  const problems = files.flatMap((f) => coreProblemsIn(f, relative(root, f)));
+  assert.deepEqual(problems, [], `${CORE_RULE_HELP}\n${problems.join("\n")}`);
+});
+
+test("the core rule catches what it is for", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kamubase-core-rule-"));
+  const file = join(dir, "x.ts");
+  writeFileSync(
+    file,
+    [
+      'import { readFileSync } from "node:fs";',
+      'import type { DatabaseSync } from "node:sqlite";',
+      "import {",
+      "  serve,",
+      '} from "@hono/node-server";',
+      'import "node:path";',
+      'const os = await import("os");',
+      "// process.env in a comment is fine",
+      "const env = process.env;",
+      'const b = Buffer.from("x");',
+    ].join("\n"),
+  );
+  const problems = coreProblemsIn(file, "x.ts");
+  assert.deepEqual(
+    problems.map((p) => p.split(" ").slice(0, 3).join(" ")),
+    ["x.ts:1 imports node:fs", "x.ts:3 imports @hono/node-server", "x.ts:6 imports node:path", "x.ts:7 imports os", "x.ts:9 uses process.*", "x.ts:10 uses Buffer:"],
+  );
 });

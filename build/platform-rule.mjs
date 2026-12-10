@@ -6,6 +6,13 @@
 // publish build (build/build.sh, a customer repo's src/ before anything of
 // the repo runs).
 //
+// The same holds inside @kamubase/core itself, outside its Node host
+// (packages/kamubase/src/node/): the library is built a second time for the
+// browser (packages/kamubase/browser/, Studio's preview), where node:* does
+// not exist. `coreProblemsIn` is that rule; test/platform-rule.test.ts runs
+// it over the library's src/. Type-only imports pass there (they are erased,
+// and the browser host implements node:sqlite's API).
+//
 // CLI: node platform-rule.mjs <dir>...  prints one line per problem and
 // exits 1 when there is any.
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -30,6 +37,45 @@ export const RULE_HELP =
   "App code must not use Node directly, so the same app can run in the browser later. " +
   "Go through the app package instead: app.env or readEnv() for variables, loadAssets() for files, " +
   "randomToken()/sha256Hex()/verifyHmacSha256Hex() for crypto.";
+
+export const CORE_RULE_HELP =
+  "@kamubase/core runs in the browser too (browser/, the editor's preview): only its Node host, src/node/, may use Node. " +
+  "Elsewhere go through host() (src/host.ts) and add what is missing to the Host interface, with both implementations.";
+
+/** Modules only the Node host may import for their values. */
+const NODE_ONLY = new RegExp(`^(node:.*|${bare}|@hono/node-server)$`);
+const IMPORT = /(?:^|\n)[ \t]*(import|export)\s+(type\s+)?(?:[^;'"]*?\s+from\s*)?["']([^"']+)["']/g;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']([^"']+)["']/g;
+const CORE_LINE_RULES = [
+  { pattern: /\brequire\s*\(/, what: "require()" },
+  { pattern: /\bprocess\s*[.[]/, what: "process.* (process.env, process.argv, ...)" },
+  { pattern: /\bBuffer\b/, what: "Buffer" },
+  { pattern: /\bNodeJS\./, what: "a NodeJS.* type" },
+];
+
+/** "<file>:<line> ..." for each Node use in a library file outside src/node/ (comments skipped). */
+export function coreProblemsIn(file, name = file) {
+  const text = readFileSync(file, "utf8");
+  const lineOf = (index) => text.slice(0, index).split("\n").length;
+  const problems = [];
+  for (const m of text.matchAll(IMPORT)) {
+    if (!m[2] && NODE_ONLY.test(m[3])) {
+      const at = m.index + m[0].length - m[0].trimStart().length;
+      problems.push(`${name}:${lineOf(at)} imports ${m[3]} (only src/node/ may; a type-only import is fine)`);
+    }
+  }
+  for (const m of text.matchAll(DYNAMIC_IMPORT)) {
+    if (NODE_ONLY.test(m[1])) problems.push(`${name}:${lineOf(m.index)} imports ${m[1]} (only src/node/ may)`);
+  }
+  text.split("\n").forEach((line, i) => {
+    const code = line.trim();
+    if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
+    for (const { pattern, what } of CORE_LINE_RULES) {
+      if (pattern.test(code)) problems.push(`${name}:${i + 1} uses ${what}: ${code}`);
+    }
+  });
+  return problems;
+}
 
 export function sourceFiles(dir) {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
