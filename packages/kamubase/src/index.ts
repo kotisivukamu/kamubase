@@ -1802,7 +1802,36 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       installing = "";
     }
   }
+  applyDevSeed(db, env, config.baseUrl);
   return self;
+}
+
+/**
+ * Test data for local work and the editor's preview: when `KAMUBASE_DEV_SEED`
+ * names an SQL file (a repo's `dev/seed.sql`), it runs once on a database that
+ * was never seeded, after the migrations and the blueprints' install, in one
+ * transaction. Never on an instance: it refuses a base URL that is not local.
+ */
+function applyDevSeed(db: DatabaseSync, env: Env, baseUrl: string): void {
+  const path = env.KAMUBASE_DEV_SEED?.trim();
+  if (!path) return;
+  if (!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(baseUrl)) {
+    throw new Error(`KAMUBASE_DEV_SEED is for local work only; KAMUBASE_URL is ${baseUrl}`);
+  }
+  db.exec("CREATE TABLE IF NOT EXISTS _kamubase_dev_seed (applied_at TEXT NOT NULL)");
+  if (db.prepare("SELECT 1 FROM _kamubase_dev_seed").get() !== undefined) return;
+  const bytes = host().files.read(path);
+  if (bytes === null) throw new Error(`KAMUBASE_DEV_SEED: no file ${path}`);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(new TextDecoder().decode(bytes));
+    db.exec("INSERT INTO _kamubase_dev_seed (applied_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))");
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw new Error(`KAMUBASE_DEV_SEED: ${path}: ${(err as Error).message}`, { cause: err });
+  }
+  console.log(`kamubase: applied the dev seed ${path}`);
 }
 
 function noUserPool(): never {

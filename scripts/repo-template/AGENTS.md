@@ -93,6 +93,7 @@ heading "Breaking"), fix the code on that branch and publish again.
 | `migrations/<name>/` | A blueprint's SQL; `migrations/app/` this repo's own. Each folder applied in name order at every boot. |
 | `src/ui/site.css` | This site's look: Tailwind 4 and a shadcn/ui theme block. `pnpm build` writes `public/site.css` (not committed), loaded last on every page. |
 | `src/ui/basecoat/` | Basecoat (MIT, shadcn/ui's look without React), vendored: the component CSS and scripts the library's pages are made of. Reference for the markup; its tokens feed `src/ui/site.css`. |
+| `dev/seed.sql` | Test data for local work and the editor's preview: made-up people and sample rows. See "Test data" below. |
 | `public/` | Files the routes serve; `public/<name>/` a blueprint's. |
 | `vendor/<name>/` | Prebuilt third-party bundles a blueprint uses (the newsletter's email editor), if any. Not edited by hand. |
 | `kamubase.json` | The blueprints the repo was made from and the core version each was copied at. |
@@ -110,6 +111,10 @@ installing needs no token.
     pnpm test
     PORT=8787 KAMUBASE_DATA_DIR=$(mktemp -d) KAMUBASE_URL=http://localhost:8787 pnpm dev
 
+`pnpm dev` fills an empty database from `dev/seed.sql` (see "Test data");
+`pnpm db:reset` deletes `data/`, so the next `pnpm dev` starts from the
+seed again.
+
 A secret `NAME` is the environment variable `KB_SECRET_NAME`, read once at
 start. To try code that needs one, export a made-up test value on the same
 line, never a real one: `KB_SECRET_WEATHER_API_KEY=test-key PORT=8787 ... pnpm dev`.
@@ -117,6 +122,31 @@ In a test, pass it in the `env` given to the app (`env: { KB_SECRET_WEATHER_API_
 
 On `http://localhost:8787` the design system's style guide is at
 `/_kamubase/styleguide`; open it before building a page.
+
+## Test data (`dev/seed.sql`)
+
+`dev/seed.sql` is plain SQL that runs once on an empty database, after the
+migrations and the blueprints' start-up (`pnpm dev` sets
+`KAMUBASE_DEV_SEED=dev/seed.sql`; the editor's preview does the same on its
+own database). It is test data only: made-up people (names like Aino
+Esimerkki, `@example.fi` addresses) and sample rows, never a real person's
+name, address or content, and never a copy of production data. It is never
+used on a published instance (the library refuses it unless `KAMUBASE_URL` is
+local), and publishing does not run it.
+
+- It creates the users people sign in as (`"user"` rows with
+  `emailVerified = 1`, plus `_kamubase_user_state`), gives them roles
+  (`_kamubase_roles`) and has the superadmin `owner@example.fi`
+  (`_kamubase_superadmins`). Nobody has a password: the preview signs in with
+  the emailed link or code, which lands in the preview's outbox.
+- **When you add a migration, change `dev/seed.sql` in the same change:**
+  sample rows for the new table, new columns filled in. The seed runs after
+  the migrations, so a column it names must exist. Test it: delete `data/`
+  (`pnpm db:reset`) and run `pnpm dev`.
+- Never write into a table the library owns other than those above. Do not
+  insert into a table twice for the same row: the seed runs on a database
+  with only the migrations' own rows (a blueprint's settings row exists
+  already: `UPDATE` it).
 
 ## Rules for code in this repo
 

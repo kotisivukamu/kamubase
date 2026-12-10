@@ -7,7 +7,8 @@
   },
   "scripts": {
     "build": "tailwindcss -i src/ui/site.css -o public/site.css --minify",
-    "dev": "tailwindcss -i src/ui/site.css -o public/site.css && node --watch src/server.ts",
+    "dev": "tailwindcss -i src/ui/site.css -o public/site.css && KAMUBASE_DEV_SEED=dev/seed.sql node --watch src/server.ts",
+    "db:reset": "rm -rf data",
     "start": "node src/server.ts",
     "typecheck": "tsc --noEmit"
   },

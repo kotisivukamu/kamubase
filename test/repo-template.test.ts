@@ -11,7 +11,7 @@ for (const app of Object.keys(APPS) as App[]) {
   test(`the ${app} repo template is standalone, with no workflow and no Dockerfile`, () => {
     const files = generateFiles(app, "1.2.3");
     const names = Object.keys(files);
-    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "src/ui/site.css", "src/ui/basecoat/VERSION", "src/ui/basecoat/LICENSE.md", "src/ui/basecoat/css/base/base.css", "src/ui/basecoat/js/dropdown-menu.js", "migrations/app/.gitkeep", "kamubase.json", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
+    for (const required of ["package.json", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "src/server.ts", "src/routes.ts", "src/ui/site.css", "src/ui/basecoat/VERSION", "src/ui/basecoat/LICENSE.md", "src/ui/basecoat/css/base/base.css", "src/ui/basecoat/js/dropdown-menu.js", "migrations/app/.gitkeep", "dev/seed.sql", "kamubase.json", "test/boot.test.ts", "AGENTS.md", "README.md", ".gitignore"]) {
       assert.ok(names.includes(required), `${app}: ${required}`);
     }
     // Only the platform's publish builds and deploys (build/build.sh): a

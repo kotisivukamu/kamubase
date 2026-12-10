@@ -16,7 +16,7 @@
 // --registry <url> replaces the public npm registry (tests run a local one).
 //
 // A blueprint (blueprints/<name>/) is laid out as the files it adds to a
-// repo: src/<name>/, migrations/<name>/, public/<name>/ and, for prebuilt
+// repo (and its dev/seed.sql, the test data, which replaces the empty app's): src/<name>/, migrations/<name>/, public/<name>/ and, for prebuilt
 // bundles, vendor/<name>/, copied as they are; its server.ts becomes the
 // repo's src/server.ts. Its package.json and tsconfig.json are this
 // workspace's, not copied. The repo records what it was made from in
@@ -74,7 +74,7 @@ export const PLACEHOLDERS = { siteName: "{{siteName}}", repoName: "{{repoName}}"
  * ui/basecoat, the vendored Basecoat the core's CSS is built with: the walk
  * follows it, so a repo gets the files.
  */
-const BASE_DIRS = ["src", "migrations", "public"];
+const BASE_DIRS = ["src", "migrations", "public", "dev"];
 const BASE_FILES = ["tsconfig.json", "README.md"];
 /** Copied as they are from blueprints/<name>/: each holds a folder of the blueprint's own name. */
 const BLUEPRINT_DIRS = ["src", "migrations", "public", "vendor"];
@@ -109,7 +109,7 @@ function fill(text: string, values: Record<string, string>): string {
 }
 
 /** The files one blueprint adds to a repo (src/<name>/, migrations/<name>/, ...), and its server.ts. */
-export function blueprintFiles(name: BlueprintName): { files: Record<string, string>; server: string } {
+export function blueprintFiles(name: BlueprintName): { files: Record<string, string>; server: string; seed: string | null } {
   if (!(name in BLUEPRINTS)) throw new Error(`unknown blueprint ${name}; one of ${Object.keys(BLUEPRINTS).join(", ")}`);
   const dir = join(root, "blueprints", name);
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { dependencies?: Record<string, string>; scripts?: Record<string, string> };
@@ -124,7 +124,9 @@ export function blueprintFiles(name: BlueprintName): { files: Record<string, str
     if (top.join() !== name) throw new Error(`blueprints/${name}/${sub}/ must hold only the folder ${name}/, not ${top.join(", ")}`);
     for (const file of walk(join(dir, sub))) files[relative(dir, file)] = readFileSync(file, "utf8");
   }
-  return { files, server: readFileSync(join(dir, "server.ts"), "utf8") };
+  // The blueprint's test data (dev/seed.sql) replaces the empty app's: it has the same people and the blueprint's rows.
+  const seed = existsSync(join(dir, "dev", "seed.sql")) ? readFileSync(join(dir, "dev", "seed.sql"), "utf8") : null;
+  return { files, server: readFileSync(join(dir, "server.ts"), "utf8"), seed };
 }
 
 /**
@@ -157,6 +159,7 @@ export function generateFiles(app: App, version: string, registry = DEFAULT_REGI
       files[path] = content;
     }
     files["src/server.ts"] = bp.server;
+    if (bp.seed !== null) files["dev/seed.sql"] = bp.seed;
   }
 
   // package.json from the workspace template's, with @kamubase/core pinned

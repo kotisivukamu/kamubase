@@ -51,6 +51,7 @@ platform" and "Publishing from a customer repo" are that contract.
   in the recipient's language, dictionary key parity);
   `test/controlplane.test.ts` what each control plane section does,
   `test/agenttools.test.ts` the same through the agents' tools;
+  `test/dev-seed.test.ts` the repos' `dev/seed.sql` (test data, see "Secrets"),
   `test/helpers.ts` has the sign-ins and `roleHolder` (invite, then link).
   `pnpm test:browser` builds the browser runtime and runs its smoke test
   in Chromium (`test/browser/`, see "The host seam and the browser runtime").
@@ -198,6 +199,23 @@ instance writes a secret, and no value is ever on the volume.
   and with a bucket `KB_SECRET_AWS_ACCESS_KEY_ID` and
   `KB_SECRET_AWS_SECRET_ACCESS_KEY`.
 - `KAMUBASE_INSTANCE_ID` (plain env) is shown in the control plane.
+- **Test data: `KAMUBASE_DEV_SEED`** (a path to an SQL file, in a repo
+  `dev/seed.sql`) is for local work and the editor's preview only. At the end
+  of `createApp` (migrations and blueprints' `install` done) the file runs
+  once, in one transaction, on a database not seeded before (ledger
+  `_kamubase_dev_seed`); a failing file stops the boot with nothing applied.
+  `createApp` refuses it when `KAMUBASE_URL` is not `localhost`, `127.0.0.1`
+  or `[::1]`, so it can never reach an instance. The seeds are the repo
+  template's: `templates/base/dev/seed.sql` (people to sign in as: Aino
+  Esimerkki, Eero Testinen, Maija Mallikas, Ville Näyte, Helmi Koe, all
+  `@example.fi`, and the superadmin `owner@example.fi` as an `invite` row)
+  and `blueprints/<name>/dev/seed.sql` (the same people plus the blueprint's
+  rows and one role holder; it replaces the base's in a repo made from the
+  blueprint). Nobody has a password; sign-in is by link or code, which a
+  preview shows in its outbox. A blueprint's migration that adds a table or
+  column gets sample rows in its seed in the same change;
+  `test/dev-seed.test.ts` applies each repo's seed to a booted app.
+  `pnpm dev` in a repo sets the variable; `pnpm db:reset` deletes `data/`.
 
 ## Superadmins and users (two account pools)
 
