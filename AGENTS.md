@@ -52,6 +52,8 @@ platform" and "Publishing from a customer repo" are that contract.
   `test/controlplane.test.ts` what each control plane section does,
   `test/agenttools.test.ts` the same through the agents' tools;
   `test/helpers.ts` has the sign-ins and `roleHolder` (invite, then link).
+  `pnpm test:browser` builds the browser runtime and runs its smoke test
+  in Chromium (`test/browser/`, see "The host seam and the browser runtime").
   `test/cron.test.ts` covers scheduled jobs on a fake clock (`createApp({ clock })`),
   `test/cron-apps.test.ts` the blueprints' jobs, `test/base-template.test.ts` the empty app.
   `test/blueprint-apps.ts` mounts each blueprint alone on an app the way
@@ -67,11 +69,14 @@ platform" and "Publishing from a customer repo" are that contract.
 
 - Node 26 and TypeScript, run directly (`node src/server.ts`). Keep app code
   to erasable syntax: no enums, namespaces or parameter properties.
-- **Only `@kamubase/core` touches Node.** Blueprint and template code
+- **Only `@kamubase/core` touches Node, and inside it only its Node host
+  (`src/node/`).** Blueprint and template code
   (`blueprints/*/src`, `templates/*/src`, and a customer repo's `src/`) never imports `node:*` (or a bare built-in), never uses
-  `process.*`, `Buffer` or `NodeJS.*`: the same apps are meant to run in a
-  browser later, on a second build of the library. `test/platform-rule.test.ts`
-  fails on any of these. What apps need instead:
+  `process.*`, `Buffer` or `NodeJS.*`: the same apps run in a browser
+  worker on the library's browser runtime (Studio's preview, see "The host
+  seam and the browser runtime"). `test/platform-rule.test.ts`
+  fails on any of these, in app code and in the library outside
+  `src/node/`. What apps need instead:
   - `app.env` (or `readEnv()` before the app exists): the environment as
     `Env = Readonly<Record<string, string | undefined>>`. `createApp({ env })`
     overrides it (tests), and the config is loaded from it.
@@ -136,7 +141,8 @@ platform" and "Publishing from a customer repo" are that contract.
   framing page (see its README). Everything else is escaped or built with
   `textContent`.
 - One volume means one machine. Never scale an instance out.
-- **The database is SQLite and stays SQLite** (`node:sqlite`, synchronous).
+- **The database is SQLite and stays SQLite** (`node:sqlite`, synchronous;
+  SQLite WASM with the same API in the browser runtime).
   Decided because it is built into Node (no driver, no dependency), the
   whole instance is one file to back up, copy or hand over, and an instance
   that sleeps starts instantly (no connection to wait for). A customer who
@@ -2262,8 +2268,9 @@ run `pnpm install` afterwards or the next `pnpm` script fails.
 
 CI (`.github/workflows/`):
 
-- `ci.yml`: typecheck, `pnpm test`, `pnpm test:repo` and `pnpm test:e2e` on
-  every push and pull request, with no secrets and a read-only token.
+- `ci.yml`: typecheck, `pnpm test`, `pnpm test:repo`, `pnpm test:e2e` and
+  `pnpm test:browser` on every push and pull request, with no secrets and
+  a read-only token.
 - `images.yml`: on pushes to `main` only, tests, then builds
   `builder-<sha12>` and `runtime-<sha12>` (the publish build's tools, see
   `build/`) and pushes them to the image registry the repository variable
@@ -2281,6 +2288,101 @@ provenance) and
 the templates attached). Secrets are
 never used by a workflow that runs for pull requests, and none uses
 `pull_request_target`.
+
+## The host seam and the browser runtime
+
+The library runs on two platforms: Node on an instance, and a dedicated
+browser worker, where Studio previews an app without a server per customer
+(studio ADR 0010). Everything that differs between them is one interface,
+`Host` in `packages/kamubase/src/host.ts`, reached through `host()`; the
+rest of `src/` is plain TypeScript over Web APIs (fetch, Request/Response,
+Web Crypto, streams, URL) and runs unchanged on both.
+
+- **What the host covers**: the environment (`env`), serving
+  (`serve`: Node's HTTP server, or the worker's request bridge), the stop
+  signal (`onStop`), a per-request value (`requestContext`: the request's
+  language), SQLite (`openDatabase`, a `DatabaseSync` with node:sqlite's
+  API), the SQL box (`runReadOnlySql`), snapshots (`snapshot`) and CSV
+  exports (`spool`), small files (`files`: migrations, assets, the data
+  folder) and `app.storage`'s bytes (`localFiles`), SMTP (`smtp`),
+  Litestream's status (`litestreamLastSync`), SNS signatures
+  (`verifyCertificateSignature`), synchronous SHA-256 and HMAC
+  (`crypto`; Web Crypto is async only), `gzip`/`deflate`, `isIP` and
+  `path` (a `file:` URL's path). Timers are not in it: core unrefs them
+  with `timer.unref?.()`, which a browser's numbers do not have.
+- **The Node host** (`src/node/`: `host.ts`, `smtp.ts`, `sqlworker.ts`,
+  `install.ts`) is the behaviour of before the seam: node:sqlite on the
+  volume, the SQL box in a child process killed at its time limit,
+  snapshots and exports through files on the volume, SMTP sockets,
+  Litestream's unix socket. `src/index.ts` imports `./node/install.ts`
+  first, so importing `@kamubase/core` on Node installs it; nothing else
+  changes for apps.
+- **Rules for core code**: only `src/node/` imports `node:*` (or
+  `@hono/node-server`) for values, or uses `process`, `Buffer`,
+  `NodeJS.*` or `require`. Type-only imports are fine everywhere (they
+  are erased; the browser's SQLite implements node:sqlite's API, so
+  `DatabaseSync` stays the type). Never call `host()` while a module
+  loads (at its top level): the browser runtime is imported first and
+  its host installed at boot. Something new that needs Node is a method
+  on `Host` with both implementations. The lint is `coreProblemsIn` in
+  `build/platform-rule.mjs`, run by `test/platform-rule.test.ts` over
+  `src/` minus `src/node/`; the browser build also stops on any `node:*`
+  import, the library's or a dependency's.
+- **The browser host** (`packages/kamubase/browser/`, not in the npm
+  package): SQLite WASM (`@sqlite.org/sqlite-wasm`, oo1 API) in OPFS
+  (opfs-sahpool) when the preview persists, else a named memdb; the SQL box
+  on a second read-only connection in the same worker with the same
+  authorizer and value length limit (`src/sqlbox.ts`, shared with Node's
+  child), stopped at the time limit by SQLite's progress handler;
+  snapshots (VACUUM INTO a memdb) and CSV exports in memory; the file tree
+  given at boot (the library's files and the repo's), with the data
+  folder's writes in memory; `app.storage` in OPFS or memory; SHA-256 and
+  HMAC from `@noble/hashes`; mail never sent but kept in an outbox
+  (`browserRuntime.mail()`, `onMail`) for the editor to show; no gzip
+  (assets go uncompressed); the request context as a plain value, right
+  because the runtime answers one request at a time. What needs a server
+  throws `NotInPreview` (exported): the customer's own SMTP server
+  (`own-mail`), Amazon SNS feedback (`sns`) and Litestream
+  (`replication`); the app's error handler answers it with a 501 page or
+  JSON (`code: "not_available_in_preview"`) in the request's language.
+- **The browser runtime** (`packages/kamubase/browser/build.ts`, `pnpm
+  build:browser` after `pnpm build`) builds `browser/dist/`: `runtime.js`
+  (the library with the browser host and its dependencies, one ES module,
+  about 1.8 MB; `runtime.js.LEGAL.txt` the bundled licences),
+  `sqlite/index.mjs` and `sqlite/sqlite3.wasm`, `library-files.json` (the
+  library's `package.json` and `public/` by their place in the worker's
+  file tree, `/node_modules/@kamubase/core/...`; each library file's
+  `import.meta.url` is built as its path there) and `manifest.json`
+  (version, sizes, SHA-256). `--tar <file>` packs it. `runtime.js` exports
+  the whole library plus `browserRuntime`: `boot({ env, files, persist?,
+  sqliteUrl?, frameAncestors?, onMail? })`, `handle(wireRequest)` (one
+  request at a time), `mail()`, `clearCookies()`, `stop()`. A worker
+  imports `runtime.js`, boots it, then imports the repo's bundle (its own
+  TypeScript bundled with `@kamubase/core` pointing at `runtime.js` and
+  each file's `import.meta.url` as `file:///<path in the repo>`), whose
+  `app.listen()` hands its handler over.
+- **What is core's and what is Studio's.** Core owns "runs in a browser":
+  the host, SQLite WASM, and two things the spike proved must sit in the
+  worker that runs the app, so they are in `runtime.js`: Request and
+  Response constructors that keep forbidden headers (Host, Origin, Cookie,
+  Set-Cookie; a browser's drop them, and the library and its dependencies
+  build their own), installed by `boot`; and the cookie jar (a Set-Cookie in
+  a service worker's response never reaches the browser's jar), in
+  `handle`. Studio owns the shell page, the service worker, the worker's
+  message protocol with the editor, bundling the repo (esbuild WASM) and
+  which origins may frame the preview (`frameAncestors`).
+  `test/browser/` has minimal stand-ins of those for the smoke test.
+- **Release asset**: the publish workflow attaches
+  `kamubase-browser.tar.gz` (the `browser/dist/` above) to each
+  `@kamubase/core@X.Y.Z` GitHub release, next to the templates.
+- **Smoke test** (`pnpm test:browser`, in CI's e2e job and before a
+  release): `test/browser/smoke.browser.ts` generates a talk repo, bundles
+  it, and in headless Chromium boots it on the built runtime, signs up and
+  in, posts and reads a comment, signs a superadmin in by the outbox's
+  link, runs the SQL box (and is refused a hidden table), downloads a
+  snapshot and a CSV export, and after a reload (a new worker on the same
+  OPFS) finds the account and the comment. Any console or page error
+  fails it.
 
 ## Packages and customer repos
 
@@ -2356,21 +2458,22 @@ Up to 0.2.0 four packages were released (in lockstep until 0.2.0); from
   version, tag and title `@kamubase/core@<version>`, created by the
   workflow at the released commit, with all four templates attached
   (`talk.json`, `lms.json`, `news.json`, `base.json`), each depending on
-  that version. A release of an older line (below npm's `latest`) is not
+  that version, and `kamubase-browser.tar.gz`, the browser runtime of
+  that version (see "The host seam and the browser runtime"). A release of an older line (below npm's `latest`) is not
   marked as GitHub's latest release, and on npm it gets the dist-tag
   `release-<major>.<minor>` (0.x) or `release-<major>`, so npm's `latest`
   never moves back.
 - **The workflow** (`.github/workflows/publish.yml`) runs only when the
   owner runs it (`workflow_dispatch`) on `main` or on a branch `release/*`;
   pushing a commit or a tag publishes nothing. On the commit it runs on, it
-  refuses pending changesets, runs typecheck, `pnpm test` and `test:repo`
-  with the images, publishes core if its version is not on npm (`pnpm
+  refuses pending changesets, runs typecheck, `pnpm test`, `test:repo`
+  with the images and `test:browser`, publishes core if its version is not on npm (`pnpm
   pack`, then `npm publish --provenance --access public --tag <latest or
   release-x.y>`, trusted publishing, no token), waits until npmjs serves
   it, then, if the version has a CHANGELOG.md section and no release yet,
   makes every template against npmjs, checks a repo from each installs,
-  typechecks and passes its test, and creates the release with the
-  templates attached. Not `changeset publish`: it would publish under
+  typechecks and passes its test, builds the browser runtime, and creates
+  the release with the templates and the runtime attached. Not `changeset publish`: it would publish under
   `latest` and through pnpm, not npm's trusted publishing. Versions are
   immutable; a re-run (run the workflow again on the same branch) only
   adds what is missing. 0.2.0 has no CHANGELOG.md section, so it gets no
