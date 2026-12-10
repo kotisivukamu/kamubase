@@ -5,7 +5,8 @@
 // provider's webhook, would be a second source producing the same
 // `MailEvent`s).
 
-import { verify, X509Certificate } from "node:crypto";
+import { fromBase64 } from "./bytes.ts";
+import { host } from "./host.ts";
 import type { MailEvent } from "./email.ts";
 
 export interface SnsMessage {
@@ -125,10 +126,9 @@ export async function verifySnsMessage(body: string, options: SnsOptions = {}): 
     certs.set(certUrl.href, cached);
     while (certs.size > CERTS_KEPT) certs.delete(certs.keys().next().value!);
   }
-  const cert = new X509Certificate(cached.pem);
-  if (now < new Date(cert.validFrom) || now > new Date(cert.validTo)) throw new Error("SNS: certificate is not valid now");
-  const ok = verify(algorithm, new TextEncoder().encode(snsStringToSign(m)), cert.publicKey, Buffer.from(String(m.Signature), "base64"));
-  if (!ok) throw new Error("SNS: bad signature");
+  const checked = host().verifyCertificateSignature(cached.pem, algorithm, new TextEncoder().encode(snsStringToSign(m)), fromBase64(String(m.Signature)), now);
+  if (checked === "not-valid-now") throw new Error("SNS: certificate is not valid now");
+  if (checked !== "ok") throw new Error("SNS: bad signature");
   if (m.Type !== "Notification") snsUrl(m.SubscribeURL, "SubscribeURL");
   return m as unknown as SnsMessage;
 }

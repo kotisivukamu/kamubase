@@ -1,15 +1,11 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rename, rm, stat, unlink } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { AwsClient } from "aws4fetch";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { safeEqual, toBase64Url } from "./bytes.ts";
 import { type Config, DEFAULT_MAX_UPLOAD_BYTES, type S3Config } from "./config.ts";
+import { FileKeyClash, FileTooLarge, FileTooShort, host } from "./host.ts";
+import { joinPath } from "./paths.ts";
 
 export interface UploadUrlOptions {
   /** The upload must send exactly this Content-Type header; it is part of the signature. */
@@ -188,21 +184,17 @@ export interface LocalStorage {
   handle(c: Context): Promise<Response>;
 }
 
-class TooLarge extends Error {}
-class ShortUpload extends Error {}
-
 /**
- * Files on the volume under `<dataDir>/files/`, served by the instance
- * itself. URLs carry an expiry and an HMAC over method, key, expiry and (for
+ * Files under `<dataDir>/files/` (the host's: the volume on Node), served
+ * by the instance itself. URLs carry an expiry and an HMAC over method, key, expiry and (for
  * uploads) the content type, mirroring what an S3 presigned URL grants.
  */
 export function createLocalStorage(db: DatabaseSync, config: Config, authSecret: string): LocalStorage {
-  const root = resolve(config.dataDir, "files");
-  // Keys never start with ".", so this folder cannot collide with a stored file.
-  const tmpDir = join(root, ".tmp");
+  const files = host().localFiles(joinPath(config.dataDir, "files"));
   const maxBytes = config.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
   // A key of its own, so a file URL signature is never usable as anything else Better Auth signs.
-  const signingKey = createHmac("sha256", authSecret).update("kamubase-files").digest();
+  const hmac = host().crypto.hmacSha256;
+  const signingKey = hmac(authSecret, "kamubase-files");
 
   // Content type is kept here because local files have no metadata of their own.
   db.exec(
@@ -223,9 +215,7 @@ export function createLocalStorage(db: DatabaseSync, config: Config, authSecret:
 
   // A fixed upload size (`len`) is signed too; a URL without one signs what it always did.
   const sign = (method: string, key: string, exp: number, contentType: string, len?: number) =>
-    createHmac("sha256", signingKey)
-      .update(`${method}\n${key}\n${exp}\n${contentType}${len === undefined ? "" : `\n${len}`}`)
-      .digest("base64url");
+    toBase64Url(hmac(signingKey, `${method}\n${key}\n${exp}\n${contentType}${len === undefined ? "" : `\n${len}`}`));
 
   const signedUrl = (method: string, key: string, expiresIn: number, contentType = "", len?: number) => {
     const exp = Math.floor(Date.now() / 1000) + expiresIn;
@@ -236,28 +226,19 @@ export function createLocalStorage(db: DatabaseSync, config: Config, authSecret:
     return url.toString();
   };
 
-  const pathOf = (key: string) => {
-    const path = resolve(root, key);
-    // isValidKey already rules out traversal; this is the second lock.
-    if (!path.startsWith(root + sep)) throw new HTTPException(400, { message: "Bad file key" });
-    return path;
-  };
-
   const verify = (c: Context, method: string, key: string, contentType: string, len?: number) => {
     const exp = Number(c.req.query("exp"));
-    const given = Buffer.from(c.req.query("sig") ?? "");
+    const given = c.req.query("sig") ?? "";
     const lenValid = len === undefined || Number.isSafeInteger(len);
-    const wanted = Buffer.from(Number.isSafeInteger(exp) && lenValid ? sign(method, key, exp, contentType, len) : "");
-    const valid = given.length === wanted.length && wanted.length > 0 && timingSafeEqual(given, wanted);
+    const wanted = Number.isSafeInteger(exp) && lenValid ? sign(method, key, exp, contentType, len) : "";
+    const valid = wanted.length > 0 && safeEqual(given, wanted);
     if (!valid || exp < Date.now() / 1000) throw new HTTPException(403, { message: "Invalid or expired file link" });
   };
 
   const download = async (c: Context, key: string) => {
     verify(c, "GET", key, "");
-    const path = pathOf(key);
-    const info = await stat(path).catch(() => null);
-    if (!info?.isFile()) throw new HTTPException(404, { message: "No such file" });
-    const size = info.size;
+    const size = await files.size(key);
+    if (size === null) throw new HTTPException(404, { message: "No such file" });
     const served = servedType((typeOf.get(key) as { content_type: string } | undefined)?.content_type ?? "application/octet-stream");
     const headers = new Headers({
       "accept-ranges": "bytes",
@@ -284,9 +265,8 @@ export function createLocalStorage(db: DatabaseSync, config: Config, authSecret:
     }
     headers.set("content-length", String(end - start + 1));
     if (c.req.method === "HEAD" || end < start) return new Response(null, { status, headers });
-    // Streamed from disk: videos are far too big to hold in memory.
-    const body = Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream;
-    return new Response(body, { status, headers });
+    // Streamed: videos are far too big to hold in memory.
+    return new Response(files.read(key, start, end), { status, headers });
   };
 
   const upload = async (c: Context, key: string) => {
@@ -299,34 +279,14 @@ export function createLocalStorage(db: DatabaseSync, config: Config, authSecret:
     // A size fixed by the link: the body must be exactly that (as S3 holds a signed content-length).
     if (len !== undefined && (declared > len || len > maxBytes)) throw new HTTPException(413, { message: "File is too large" });
     const cap = len === undefined ? maxBytes : len;
-    const path = pathOf(key);
-    await mkdir(tmpDir, { recursive: true });
-    const tmp = join(tmpDir, randomUUID());
-    let size = 0;
-    const limit = new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        size += chunk.length;
-        if (size > cap) done(new TooLarge());
-        else done(null, chunk);
-      },
-    });
-    const body = c.req.raw.body;
+    let size: number;
     try {
-      const source = body ? Readable.fromWeb(body as NodeReadableStream) : Readable.from([]);
-      await pipeline(source, limit, createWriteStream(tmp, { flags: "wx" }));
-      if (len !== undefined && size !== len) throw new ShortUpload();
-      // Written aside and renamed in, so a reader never sees a half-written file.
-      await mkdir(dirname(path), { recursive: true });
-      await rename(tmp, path);
+      size = await files.write(key, c.req.raw.body, cap, len);
     } catch (err) {
-      await rm(tmp, { force: true });
-      if (err instanceof TooLarge) throw new HTTPException(413, { message: "File is too large" });
-      if (err instanceof ShortUpload) throw new HTTPException(400, { message: "The upload is shorter than its link allows" });
-      const code = (err as NodeJS.ErrnoException).code;
+      if (err instanceof FileTooLarge) throw new HTTPException(413, { message: "File is too large" });
+      if (err instanceof FileTooShort) throw new HTTPException(400, { message: "The upload is shorter than its link allows" });
       // S3 allows both "a" and "a/b" as keys; a filesystem does not.
-      if (code === "ENOTDIR" || code === "EISDIR" || code === "EEXIST") {
-        throw new HTTPException(409, { message: "Key clashes with an existing file or folder" });
-      }
+      if (err instanceof FileKeyClash) throw new HTTPException(409, { message: "Key clashes with an existing file or folder" });
       throw err;
     }
     record.run(key, contentType, size);
@@ -347,12 +307,7 @@ export function createLocalStorage(db: DatabaseSync, config: Config, authSecret:
       },
       async delete(key) {
         checkKey(key);
-        try {
-          await unlink(pathOf(key));
-        } catch (err) {
-          const code = (err as NodeJS.ErrnoException).code;
-          if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EISDIR" && code !== "EPERM") throw err;
-        }
+        await files.remove(key);
         forget.run(key);
       },
       async list() {

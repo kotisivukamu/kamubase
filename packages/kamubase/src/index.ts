@@ -1,11 +1,8 @@
-import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { isIP } from "node:net";
-import type { Server as HttpServer } from "node:http";
-import { basename } from "node:path";
-import { fileURLToPath } from "node:url";
+// First: the platform. On Node this installs the Node host (src/node/); the
+// browser runtime's build leaves the module out and installs its own at boot.
+import "./node/install.ts";
 import type { DatabaseSync } from "node:sqlite";
-import { serve, type ServerType } from "@hono/node-server";
+import type { ServerType } from "@hono/node-server";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, isAPIError } from "better-auth/api";
 import { getSchema } from "better-auth/db";
@@ -52,6 +49,9 @@ import { cookieOf, inRequestLang, isLang, LANG_NAMES, type Localized, textOf, LA
 import { addLibraryTools } from "./agenttools.ts";
 import { agentOf, MCP_BODY_LIMIT, mountAgents, type ToolArea, type ToolDefinition, type ToolSuperadmin } from "./mcp.ts";
 import { createUsage } from "./usage.ts";
+import { toHex } from "./bytes.ts";
+import { host, NotInPreview, notInPreviewTexts, type Served } from "./host.ts";
+import { baseName } from "./paths.ts";
 
 export { HTTPException } from "hono/http-exception";
 // The user pool's link sign-in with an app's own mail (`createApp({ auth })`), from the library's one copy of Better Auth.
@@ -104,6 +104,7 @@ export type { Secrets } from "./secrets.ts";
 export type { DownloadUrlOptions, FileEntry, Storage, UploadUrlOptions } from "./storage.ts";
 export { type Assets, loadAssets } from "./assets.ts";
 export { randomToken, sha256Hex, verifyHmacSha256Hex } from "./crypto.ts";
+export { NotInPreview, type PreviewFeature } from "./host.ts";
 export { type Env, readEnv } from "./env.ts";
 export type { Place } from "./frontdoor.ts";
 export { type Attrs, attrs, type Content, cx, Html, html, ICON_NAMES, icon, type IconName, raw, render } from "./html.ts";
@@ -402,7 +403,15 @@ export type CronContext = CronAppContext & CronRun;
 /** A scheduled job, as `app.cron` takes it. */
 export type CronJob = CronDefinition<CronAppContext>;
 
-const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+/** The library's version, from its package.json (read once, at the first createApp: the browser host is installed after load). */
+let libraryVersion: string | undefined;
+const versionOf = (): string => {
+  if (libraryVersion === undefined) {
+    const bytes = host().files.read(host().path(new URL("../package.json", import.meta.url)));
+    libraryVersion = bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as { version: string }).version : "unknown";
+  }
+  return libraryVersion;
+};
 
 /** The one header Better Auth reads the client IP from (sessions' ipAddress), set by the library alone. */
 const CLIENT_IP_HEADER = "x-kamubase-client-ip";
@@ -418,7 +427,7 @@ const HSTS = "max-age=31536000";
 export function clientIp(headers: Headers, peer: string | undefined, trustedHeader?: string): string | undefined {
   if (trustedHeader) {
     const value = headers.get(trustedHeader)?.trim();
-    if (value && isIP(value)) return value;
+    if (value && host().isIP(value)) return value;
   }
   return peer || undefined;
 }
@@ -523,7 +532,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     { ...config, emailFromName: config.emailFromName || site.name },
     options.fetch ?? fetch,
     () => secrets.find("KAMUBASE_MAIL_TOKEN"),
-    options.sendEmail,
+    // The browser host's outbox when the app gives none (Node has none: the send API or the log).
+    options.sendEmail ?? host().sendEmail,
   );
   const sendEmail = mailer.send;
   const secret = config.authSecret || volumeAuthSecret(config.dataDir);
@@ -702,10 +712,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       }))
     : local!.storage;
   // The blueprints' folders first (labelled with their names), then the app's own (labelled with the folder's name).
-  const pathOf = (d: string | URL) => (typeof d === "string" ? d : fileURLToPath(d)).replace(/[\\/]+$/, "");
+  const pathOf = (d: string | URL) => host().path(d).replace(/[\\/]+$/, "");
   const migrationFolders: MigrationFolder[] = [
     ...blueprints.flatMap((b) => (b.migrations === undefined ? [] : [{ label: b.name, dir: pathOf(b.migrations) }])),
-    ...(options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) => ({ label: basename(pathOf(d)), dir: pathOf(d) })),
+    ...(options.migrations === undefined ? [] : Array.isArray(options.migrations) ? options.migrations : [options.migrations]).map((d) => ({ label: baseName(pathOf(d)), dir: pathOf(d) })),
   ];
   const tableProblems = tableClashes(migrationFolders);
   if (tableProblems.length) {
@@ -829,6 +839,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   };
   root.onError((err, c) => {
     if (err instanceof HTTPException && err.cause === RATE_LIMITED) return tooMany(c, (err as HTTPException & { retryAfter: number }).retryAfter);
+    if (err instanceof NotInPreview) {
+      // A browser host (the editor's preview) refuses what needs a server.
+      const t = notInPreviewTexts(requestLang(site.lang), err.feature);
+      if (c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html")) {
+        return renderPage(c, { layout: "focus", status: 501, noindex: true, main: ui.result({ tone: "warning", icon: "info", title: t.title, text: t.text }) });
+      }
+      return c.json({ error: t.text, code: "not_available_in_preview", feature: err.feature }, 501);
+    }
     if (err instanceof HTTPException) {
       const page = c.req.method === "GET" && (c.req.header("accept") ?? "").includes("text/html");
       const next = () => {
@@ -1295,7 +1313,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     site,
     ui,
     base,
-    version,
+    version: versionOf(),
     appType: options.appType ?? "base",
     instructions: [...blueprints.map((b) => b.agentInstructions), options.agentInstructions].filter((t): t is string => Boolean(t?.trim())).join("\n\n") || undefined,
     pool: superadmins,
@@ -1465,7 +1483,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     config,
     site,
     ui,
-    version,
+    version: versionOf(),
     pool: superadmins,
     roles: roleStore,
     audit,
@@ -1597,7 +1615,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const closeHooks: (() => void)[] = [];
   const listenHooks: (() => void)[] = [];
 
-  let server: ServerType | undefined;
+  let served: Served | undefined;
   const close = () => {
     for (const hook of closeHooks.splice(0)) {
       try {
@@ -1606,11 +1624,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
         console.error("kamubase: a close hook failed:", err);
       }
     }
-    server?.close();
-    // close() only stops new connections: a kept-alive one would go on being
-    // served by this app after its database is closed (a 500 for the client).
-    // Dropped, the client connects again, to whatever listens next.
-    (server as HttpServer | undefined)?.closeAllConnections();
+    // Stops answering (on Node, kept-alive connections are dropped too).
+    served?.close();
     if (db.isOpen) {
       // A job still running is recorded interrupted while the database is open.
       cron.stop();
@@ -1681,7 +1696,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
           // Tells a changed value from the same one without keeping it: keyed
           // with the instance secret and cut short, so the stored fingerprint
           // cannot be used to check guesses of a password.
-          return value === undefined ? undefined : createHmac("sha256", secret).update(`kamubase-secret-version:${name}:${value}`).digest("hex").slice(0, 12);
+          return value === undefined ? undefined : toHex(host().crypto.hmacSha256(secret, `kamubase-secret-version:${name}:${value}`)).slice(0, 12);
         },
         fetch: options.fetch ?? fetch,
         serverConfirmed: (secret, server) => mailServers.confirmed(secret, server),
@@ -1728,36 +1743,20 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     listen() {
       seal();
       const lim = { ...serverLimits(config.maxUploadBytes), ...config.server };
-      server = serve(
-        {
-          fetch: root.fetch,
-          port: config.port,
-          hostname: "0.0.0.0",
-          serverOptions: {
-            headersTimeout: lim.headersTimeout,
-            requestTimeout: lim.requestTimeout,
-            keepAliveTimeout: lim.keepAliveTimeout,
-            connectionsCheckingInterval: lim.connectionsCheckingInterval,
-            maxHeaderSize: lim.maxHeaderSize,
-          },
-        },
-        (info) => {
-          console.log(`kamubase ${version} listening on :${info.port}`);
-        },
-      );
-      // Idle sockets (no byte either way): server.timeout is not a constructor option.
-      (server as HttpServer).setTimeout(lim.socketTimeout);
-      // Fly stops idle machines with SIGINT/SIGTERM: running jobs get a few
-      // seconds, then the app closes (closing the db checkpoints the WAL).
-      for (const signal of ["SIGINT", "SIGTERM"] as const) {
-        process.once(signal, () => {
-          void self!.shutdown().finally(() => process.exit(0));
-        });
-      }
+      const version = versionOf();
+      served = host().serve(root.fetch, {
+        port: config.port,
+        hostname: "0.0.0.0",
+        limits: lim,
+        onListening: (port) => console.log(`kamubase ${version} listening on :${port}`),
+      });
+      // A stop (Fly stops idle machines with SIGINT/SIGTERM): running jobs get
+      // a few seconds, then the app closes (closing the db checkpoints the WAL).
+      host().onStop(() => self!.shutdown());
       // What fell due while the machine slept runs now (once), then the timer takes over.
       cron.start();
       for (const hook of listenHooks) hook();
-      return server;
+      return served.server;
     },
     close,
     async shutdown(graceMs = CRON_SHUTDOWN_GRACE_MS) {

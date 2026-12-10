@@ -48,7 +48,12 @@ export interface CronClock {
 
 export const systemClock: CronClock = {
   now: () => Date.now(),
-  setTimeout: (fn, ms) => setTimeout(fn, ms).unref(),
+  setTimeout: (fn, ms) => {
+    const timer: unknown = setTimeout(fn, ms);
+    // Node's timers can be unref'd; a browser's are plain numbers.
+    (timer as { unref?: () => void }).unref?.();
+    return timer;
+  },
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 

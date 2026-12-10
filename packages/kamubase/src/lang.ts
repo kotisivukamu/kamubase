@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
+import { host, type RequestContext } from "./host.ts";
 import type { SiteLang } from "./site.ts";
 
 // The language of a request. An app speaks every language in
@@ -98,13 +98,15 @@ export function cookieOf(header: string | null | undefined, name: string): strin
   return null;
 }
 
-const current = new AsyncLocalStorage<SiteLang>();
+// Made at first use, not at load: the browser runtime installs its host after its modules load.
+let current: RequestContext<SiteLang> | undefined;
+const context = () => (current ??= host().requestContext<SiteLang>());
 
 /** Runs `fn` with `lang` as the request's language. */
-export const runInLang = <T>(lang: SiteLang, fn: () => T): T => current.run(lang, fn);
+export const runInLang = <T>(lang: SiteLang, fn: () => T): T => context().run(lang, fn);
 
 /** The language of the request being served, or `fallback` outside one (a scheduled job, the boot). */
-export const requestLang = (fallback: SiteLang): SiteLang => current.getStore() ?? fallback;
+export const requestLang = (fallback: SiteLang): SiteLang => context().get() ?? fallback;
 
 /**
  * A view of a dictionary in the request's language (the library's own

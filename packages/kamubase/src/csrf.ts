@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { safeEqual, toBase64Url } from "./bytes.ts";
+import { host } from "./host.ts";
 
 // The control plane's form token. The Origin check alone let any HTML that
 // lands on the instance's own origin (an app page showing author HTML, a
@@ -16,15 +17,14 @@ export const CSRF_HEADER = "kb-csrf";
 
 /** Tokens of one instance: an HMAC of the superadmin session id, keyed from the instance secret. */
 export function csrfTokens(instanceSecret: string): { token(sessionId: string): string; matches(sent: string | null | undefined, sessionId: string): boolean } {
-  const key = createHmac("sha256", instanceSecret).update("kamubase control plane form token v1").digest();
-  const token = (sessionId: string) => createHmac("sha256", key).update(sessionId).digest("base64url");
+  const hmac = host().crypto.hmacSha256;
+  const key = hmac(instanceSecret, "kamubase control plane form token v1");
+  const token = (sessionId: string) => toBase64Url(hmac(key, sessionId));
   return {
     token,
     matches(sent, sessionId) {
       if (typeof sent !== "string" || sent === "") return false;
-      const a = Buffer.from(sent);
-      const b = Buffer.from(token(sessionId));
-      return a.length === b.length && timingSafeEqual(a, b);
+      return safeEqual(sent, token(sessionId));
     },
   };
 }

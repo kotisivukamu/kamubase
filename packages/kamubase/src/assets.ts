@@ -1,7 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { gzipSync } from "node:zlib";
-import { fileURLToPath } from "node:url";
+import { host } from "./host.ts";
+import { joinPath } from "./paths.ts";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -47,18 +45,22 @@ export interface Assets {
  * table above stops the boot rather than being served with a guessed type.
  */
 export async function loadAssets(dir: string | URL): Promise<Assets> {
-  const path = typeof dir === "string" ? dir : fileURLToPath(dir);
+  const fs = host().files;
+  const path = host().path(dir);
+  const names = fs.list(path);
+  if (!names) throw new Error(`kamubase: loadAssets: no folder ${path} (ENOENT)`);
   const files = new Map<string, { body: Uint8Array<ArrayBuffer>; type: string }>();
-  for (const entry of readdirSync(path, { withFileTypes: true })) {
-    if (!entry.isFile() || entry.name.startsWith(".")) continue;
-    const ext = entry.name.includes(".") ? entry.name.split(".").pop()!.toLowerCase() : "";
+  for (const name of names) {
+    if (name.startsWith(".")) continue;
+    const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
     const type = TYPES[ext];
-    if (!type) throw new Error(`kamubase: no content type known for ${entry.name} in ${path}`);
-    const body = new Uint8Array(readFileSync(join(path, entry.name)));
-    files.set(entry.name, { body, type });
+    if (!type) throw new Error(`kamubase: no content type known for ${name} in ${path}`);
+    const bytes = fs.read(joinPath(path, name));
+    if (!bytes) throw new Error(`kamubase: ${name} in ${path} is gone`);
+    files.set(name, { body: new Uint8Array(bytes), type });
   }
   const decoder = new TextDecoder();
-  const gzipped = new Map<string, Uint8Array<ArrayBuffer>>();
+  const gzipped = new Map<string, Uint8Array<ArrayBuffer> | null>();
   return {
     names: [...files.keys()].sort(),
     text(name) {
@@ -77,7 +79,12 @@ export async function loadAssets(dir: string | URL): Promise<Assets> {
       all.append("vary", "accept-encoding");
       if (!/\bgzip\b/.test(request?.headers.get("accept-encoding") ?? "")) return new Response(file.body, { status: 200, headers: all });
       let gz = gzipped.get(name);
-      if (!gz) gzipped.set(name, (gz = new Uint8Array(gzipSync(file.body, { level: 9 }))));
+      if (gz === undefined) {
+        // null: the host cannot gzip synchronously (the browser), so the file goes as it is.
+        const packed = host().gzip(file.body);
+        gzipped.set(name, (gz = packed && new Uint8Array(packed)));
+      }
+      if (gz === null) return new Response(file.body, { status: 200, headers: all });
       all.set("content-encoding", "gzip");
       return new Response(gz, { status: 200, headers: all });
     },

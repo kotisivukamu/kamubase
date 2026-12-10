@@ -46,7 +46,7 @@ export interface PageOptions {
   styles?: string[];
   /** Same-origin scripts, loaded with `defer` after `/_kamubase/ui.js`. */
   scripts?: string[];
-  status?: 200 | 400 | 403 | 404 | 413 | 429 | 500;
+  status?: 200 | 400 | 403 | 404 | 413 | 429 | 500 | 501;
   /** Adds `<meta name="robots" content="noindex">`. */
   noindex?: boolean;
   /** Origins this page may reach besides its own (see `AppPageOptions.allow`). */

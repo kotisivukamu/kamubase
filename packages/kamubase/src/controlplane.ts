@@ -1,13 +1,10 @@
-import { once } from "node:events";
-import { closeSync, createReadStream, openSync, statSync, writeSync } from "node:fs";
-import { unlink } from "node:fs/promises";
-import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { Readable } from "node:stream";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { isAPIError } from "better-auth/api";
 import type { Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { randomToken } from "./crypto.ts";
+import { host, notInPreviewTexts } from "./host.ts";
+import { joinPath } from "./paths.ts";
 import { secretEnvName } from "./secrets.ts";
 import { describeTables, quote, type TableInfo } from "./tables.ts";
 import type { Audit, AuditPool } from "./audit.ts";
@@ -330,13 +327,7 @@ const shown = (v: unknown, max = 80): string => {
   const s = String(v);
   return s.length > max ? `${s.slice(0, max)}…` : s;
 };
-const fileSize = (path: string) => {
-  try {
-    return statSync(path).size;
-  } catch {
-    return 0;
-  }
-};
+const fileSize = (path: string) => host().files.size(path);
 
 export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
   const { db, ui, site, pool, audit, usage } = d;
@@ -413,7 +404,7 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
     return column ? (src.columns.get(column) ?? src.file) : src.file;
   };
   const rowCount = (table: string) => (db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get() as { n: number }).n;
-  const dbBytes = () => fileSize(join(d.config.dataDir, "app.db")) + fileSize(join(d.config.dataDir, "app.db-wal"));
+  const dbBytes = () => fileSize(joinPath(d.config.dataDir, "app.db")) + fileSize(joinPath(d.config.dataDir, "app.db-wal"));
 
   /** The overview's figures: the page shows them, the agents' overview tool answers them. */
   const overview = async (): Promise<CpOverview> => {
@@ -1769,7 +1760,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       // A POST (so only this instance's own page can ask for one); the answer is an attachment, so the page stays.
       form: { method: "post", action: "/_/backup/snapshot" },
       footer: {
-        text: html`<span class="font-mono">app.db</span> · ${bytes(fileSize(join(d.config.dataDir, "app.db")))}`,
+        text: html`<span class="font-mono">app.db</span> · ${bytes(fileSize(joinPath(d.config.dataDir, "app.db")))}`,
         actions: ui.button({ label: t.backup.download, icon: "download", size: "sm", variant: "primary", type: "submit", disabled: !ok }),
       },
     });
@@ -1782,7 +1773,8 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     );
     return page(c, s, {
       title: t.nav.backup,
-      description: t.backup.description,
+      // The preview (a browser host) has no platform replicating it: it says so instead.
+      description: host().name === "browser" ? notInPreviewTexts(lang(), "replication").text : t.backup.description,
       width: "narrow",
       main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup")}<div class="kb-settings">${snapshot}<h2 class="kb-section-title">${t.backup.exports}</h2>${exports}</div>`,
     });
@@ -1805,11 +1797,9 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     // keeps encrypted with a key from the auth secret: that is on the volume
     // or in env, never in the database, so in the copy they are unusable.
     // Secrets are not in the database at all (they are env, see secrets.ts).
-    const file = join(d.config.dataDir, `.snapshot-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
     try {
-      db.prepare("VACUUM INTO ?").run(file);
-      const copy = new DatabaseSync(file);
-      try {
+      // Written on the volume (in memory in the browser) and streamed from there, never held whole.
+      const copy = await host().snapshot(db, d.config.dataDir, (copy) => {
         const has = (table: string) => copy.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
         // Agents' tokens too (stored hashed, but live): a restored copy makes every agent connect again.
         for (const table of ["session", "verification", SUPERADMIN_TABLES.session, SUPERADMIN_TABLES.verification, SECOND_FACTOR_TABLE, AGENT_TABLES.accessToken, AGENT_TABLES.refreshToken, AGENT_TABLES.clientAssertion]) {
@@ -1823,23 +1813,16 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
           if (tokens.length) copy.exec(`UPDATE "${table}" SET ${tokens.map((x) => `"${x}" = NULL`).join(", ")}`);
         }
         copy.exec("VACUUM");
-      } finally {
-        copy.close();
-      }
-      // Streamed from the file, which is unlinked as soon as it is open: nothing is held in memory, nothing stays on the volume.
-      const size = statSync(file).size;
-      const stream = createReadStream(file);
-      await once(stream, "open");
-      await unlink(file);
-      stream.once("close", () => {
+      });
+      void copy.done.finally(() => {
         snapshotting = false;
       });
-      sa("superadmin", s.email, "backup.download", null, bytes(size));
-      return new Response(Readable.toWeb(stream) as ReadableStream, {
+      sa("superadmin", s.email, "backup.download", null, bytes(copy.size));
+      return new Response(copy.body, {
         status: 200,
         headers: {
           "content-type": "application/vnd.sqlite3",
-          "content-length": String(size),
+          "content-length": String(copy.size),
           "content-disposition": `attachment; filename="${site.name.replace(/[^\w.-]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.db"`,
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
@@ -1848,8 +1831,6 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     } catch (err) {
       snapshotting = false;
       throw err;
-    } finally {
-      await unlink(file).catch(() => {});
     }
   });
 
@@ -1864,32 +1845,20 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     const dataset = exportOf(id);
     // Written to a file in pieces, in one go (no statement stays open across
     // requests), then streamed from it and unlinked as soon as it is open:
-    // only a piece of the export is ever in memory, never the whole.
-    const file = join(d.config.dataDir, `.export-${Date.now()}-${randomToken(8, "hex")}.csv`);
-    const fd = openSync(file, "wx", 0o600);
-    try {
-      try {
-        for (const chunk of csvChunks(dataset.columns, dataset.rows())) writeSync(fd, chunk);
-      } finally {
-        closeSync(fd);
-      }
-      const size = statSync(file).size;
-      const stream = createReadStream(file);
-      await once(stream, "open");
-      sa("superadmin", s.email, "data.export", id);
-      return new Response(Readable.toWeb(stream) as ReadableStream, {
-        status: 200,
-        headers: {
-          "content-type": "text/csv; charset=utf-8",
-          "content-length": String(size),
-          "content-disposition": `attachment; filename="${id}-${new Date().toISOString().slice(0, 10)}.csv"`,
-          "cache-control": "no-store",
-          "x-content-type-options": "nosniff",
-        },
-      });
-    } finally {
-      await unlink(file).catch(() => {});
-    }
+    // only a piece of the export is ever in memory, never the whole (in the
+    // browser, where there is no volume, it is all in memory).
+    const out = await host().spool(d.config.dataDir, "export", csvChunks(dataset.columns, dataset.rows()));
+    sa("superadmin", s.email, "data.export", id);
+    return new Response(out.body, {
+      status: 200,
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-length": String(out.size),
+        "content-disposition": `attachment; filename="${id}-${new Date().toISOString().slice(0, 10)}.csv"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
   });
 
   // ---------- Settings ----------

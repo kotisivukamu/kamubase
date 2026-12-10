@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { isIP } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
+import { toBase64Url } from "./bytes.ts";
+import { host } from "./host.ts";
 
 // One small rate limiter for the library and the apps.
 //
@@ -137,7 +137,7 @@ export function validateRule(rule: LimitRule): Required<LimitRule> {
 export function clientKey(ip: string | undefined): string {
   if (!ip) return "unknown";
   const bare = ip.trim().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
-  const family = isIP(bare);
+  const family = host().isIP(bare);
   if (family === 4) return bare;
   if (family !== 6) return "unknown";
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(bare);
@@ -222,7 +222,7 @@ export function createLimitStore(db: DatabaseSync, overrides: LimitOverrides = {
 
       if (rule.durable) {
         longest = Math.max(longest, rule.per);
-        const hashed = (key: string) => createHash("sha256").update(`${rule.name}\n${key}`).digest("base64url").slice(0, 22);
+        const hashed = (key: string) => toBase64Url(host().crypto.sha256(`${rule.name}\n${key}`)).slice(0, 22);
         const state = (key: string, t: number) => since.get(rule.name, hashed(key), windowStart(t)) as { n: number; first: number | null };
         const result = (n: number, first: number | null, t: number): LimitResult =>
           n < rule.max ? { ok: true, remaining: rule.max - n - 1 } : { ok: false, retryAfter: retryOf(t, first ?? t) };

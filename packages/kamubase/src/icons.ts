@@ -1,4 +1,4 @@
-import { crc32, deflateSync } from "node:zlib";
+import { host } from "./host.ts";
 import { escapeHtml, type Site, themeColors } from "./site.ts";
 
 // The site's icons, made from its settings so every app has one without doing
@@ -66,6 +66,22 @@ const FONT: Record<string, string> = {
   "8": "01110100011000101110100011000101110",
   "9": "01110100011000101111000010001001100",
 };
+
+/** CRC-32 (ISO 3309, as PNG chunks carry it). */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
 
 const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
@@ -165,7 +181,7 @@ export function iconPng(site: Site, size: number, radius = 0): Uint8Array {
   const parts = [
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw)),
+    chunk("IDAT", host().deflate(raw)),
     chunk("IEND", new Uint8Array(0)),
   ];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));

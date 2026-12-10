@@ -1,13 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { toBase64Url, toHex } from "./bytes.ts";
+import { host } from "./host.ts";
+import { joinPath } from "./paths.ts";
 
 export const MIGRATIONS_TABLE = "_kamubase_migrations";
 
 export function openDatabase(dataDir: string, options: { replicated?: boolean } = {}): DatabaseSync {
-  mkdirSync(dataDir, { recursive: true });
-  const db = new DatabaseSync(join(dataDir, "app.db"));
+  const db = host().openDatabase(joinPath(dataDir, "app.db"));
   // WAL is what Litestream replicates, and it lets reads run during a write.
   db.exec("PRAGMA journal_mode = WAL");
   db.exec("PRAGMA synchronous = NORMAL");
@@ -42,13 +41,17 @@ export interface MigrationFolder {
 /** A migration folder's label: a folder name (letters, digits, ., - and _). */
 export const MIGRATION_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
+const decoder = new TextDecoder();
+
 function sqlFiles(dir: string): string[] | null {
-  try {
-    return readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
+  return host().files.list(dir)?.filter((f) => f.endsWith(".sql")) ?? null;
+}
+
+/** A file of a migration folder, as text. */
+function readSql(dir: string, file: string): string {
+  const bytes = host().files.read(joinPath(dir, file));
+  if (!bytes) throw new Error(`Migration ${joinPath(dir, file)} is gone`);
+  return decoder.decode(bytes);
 }
 
 /**
@@ -87,8 +90,8 @@ export function runMigrations(db: DatabaseSync, folders: MigrationFolder[]): str
   const record = db.prepare(`INSERT INTO ${MIGRATIONS_TABLE} (name, checksum) VALUES (?, ?)`);
   const applied: string[] = [];
   for (const { name, dir, file } of files) {
-    const sql = readFileSync(join(dir, file), "utf8");
-    const checksum = createHash("sha256").update(sql).digest("hex");
+    const sql = readSql(dir, file);
+    const checksum = toHex(host().crypto.sha256(sql));
     const row = seen.get(name) as { checksum: string } | undefined;
     if (row) {
       if (row.checksum !== checksum) {
@@ -126,15 +129,11 @@ export function listMigrations(db: DatabaseSync): AppliedMigration[] {
  * provisioned from outside.
  */
 export function volumeAuthSecret(dataDir: string): string {
-  mkdirSync(dataDir, { recursive: true });
-  const file = join(dataDir, "auth-secret");
-  try {
-    return readFileSync(file, "utf8").trim();
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
-  const secret = randomBytes(48).toString("base64url");
-  writeFileSync(file, secret, { mode: 0o600, flag: "wx" });
+  const file = joinPath(dataDir, "auth-secret");
+  const existing = host().files.read(file);
+  if (existing) return decoder.decode(existing).trim();
+  const secret = toBase64Url(crypto.getRandomValues(new Uint8Array(48)));
+  host().files.create(file, secret);
   return secret;
 }
 
@@ -161,13 +160,13 @@ export function schemaSources(folders: MigrationFolder[]): SchemaSources {
   for (const { label, dir } of folders) {
     let names: string[];
     try {
-      names = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+      names = sqlFiles(dir) ?? [];
     } catch {
       continue;
     }
     for (const file of names) {
       const name = `${label}/${file}`;
-      const sql = readFileSync(join(dir, file), "utf8").replace(/--[^\n]*/g, "");
+      const sql = readSql(dir, file).replace(/--[^\n]*/g, "");
       for (const table of createdTables(sql)) out.set(table, { file: name, columns: new Map() });
       for (const m of sql.matchAll(new RegExp(String.raw`ALTER\s+TABLE\s+${IDENT}\s+ADD\s+(?:COLUMN\s+)?${IDENT}`, "gi"))) {
         out.get(m[1]!)?.columns.set(m[2]!, name);
@@ -195,7 +194,7 @@ export function tableClashes(folders: MigrationFolder[]): string[] {
   const problems: string[] = [];
   for (const { label, dir } of folders) {
     const mine = new Set<string>();
-    for (const file of sqlFiles(dir) ?? []) for (const t of createdTables(readFileSync(join(dir, file), "utf8"))) mine.add(t.toLowerCase());
+    for (const file of sqlFiles(dir) ?? []) for (const t of createdTables(readSql(dir, file))) mine.add(t.toLowerCase());
     for (const t of mine) {
       const other = owner.get(t);
       if (other !== undefined) problems.push(`The table ${t} is created by the migrations of both ${other} and ${label}.`);

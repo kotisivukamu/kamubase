@@ -1,5 +1,6 @@
-import { createHmac } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { toBase64Url } from "./bytes.ts";
+import { host } from "./host.ts";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
@@ -155,7 +156,7 @@ interface MemberRow {
 
 /** The pool's signing secret: its own, so a cookie signed for the audience never verifies here. */
 export function superadminSecret(instanceSecret: string): string {
-  return createHmac("sha256", instanceSecret).update("kamubase superadmin pool v2").digest("base64url");
+  return toBase64Url(host().crypto.hmacSha256(instanceSecret, "kamubase superadmin pool v2"));
 }
 
 export interface SuperadminAuth {
