@@ -204,8 +204,9 @@ instance writes a secret, and no value is ever on the volume.
   of `createApp` (migrations and blueprints' `install` done) the file runs
   once, in one transaction, on a database not seeded before (ledger
   `_kamubase_dev_seed`); a failing file stops the boot with nothing applied.
-  `createApp` refuses it when `KAMUBASE_URL` is not `localhost`, `127.0.0.1`
-  or `[::1]`, so it can never reach an instance. The seeds are the repo
+  On Node `createApp` refuses it when `KAMUBASE_URL` is not `localhost`,
+  `127.0.0.1` or `[::1]`, so it can never reach an instance; the browser
+  host (only ever a preview, on the preview's own origin) takes it as is. The seeds are the repo
   template's: `templates/base/dev/seed.sql` (people to sign in as: Aino
   Esimerkki, Eero Testinen, Maija Mallikas, Ville Näyte, Helmi Koe, all
   `@example.fi`, and the superadmin `owner@example.fi` as an `invite` row)
@@ -2373,8 +2374,10 @@ Web Crypto, streams, URL) and runs unchanged on both.
   `import.meta.url` is built as its path there) and `manifest.json`
   (version, sizes, SHA-256). `--tar <file>` packs it. `runtime.js` exports
   the whole library plus `browserRuntime`: `boot({ env, files, persist?,
-  sqliteUrl?, frameAncestors?, onMail? })`, `handle(wireRequest)` (one
-  request at a time), `mail()`, `clearCookies()`, `stop()`. A worker
+  sqliteUrl?, frameAncestors?, onMail?, cookies? })`, `handle(wireRequest)` (one
+  request at a time), `mail()`, `clearCookies()`, `cookies()` (the jar's
+  pairs, which the next worker's `boot({ cookies })` takes over, so a
+  restart after a code change keeps the visitor signed in), `stop()`. A worker
   imports `runtime.js`, boots it, then imports the repo's bundle (its own
   TypeScript bundled with `@kamubase/core` pointing at `runtime.js` and
   each file's `import.meta.url` as `file:///<path in the repo>`), whose

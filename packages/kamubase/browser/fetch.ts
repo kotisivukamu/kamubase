@@ -109,4 +109,12 @@ export class CookieJar {
   clear(): void {
     this.#cookies.clear();
   }
+  /** The cookies as name/value pairs, to carry them into the next worker. */
+  entries(): [string, string][] {
+    return [...this.#cookies];
+  }
+  /** Takes over pairs from `entries()` of an earlier jar. */
+  load(pairs: [string, string][]): void {
+    for (const [name, value] of pairs) this.#cookies.set(name, value);
+  }
 }

@@ -54,6 +54,12 @@ export interface BootOptions {
   frameAncestors?: string;
   /** Each message the app sends (none leaves the browser). */
   onMail?(message: EmailMessage): void;
+  /**
+   * The cookie jar of an earlier worker (`browserRuntime.cookies()`): the
+   * editor restarts the worker on every code change, and the visitor stays
+   * signed in across it (with the same KAMUBASE_AUTH_SECRET and database).
+   */
+  cookies?: [string, string][];
 }
 
 /** A request as it crosses postMessage. */
@@ -93,6 +99,7 @@ async function boot(o: BootOptions): Promise<{ ms: { sqlite: number; total: numb
   const sqliteMs = performance.now() - t0;
   installServerFetchTypes();
   frameAncestors = o.frameAncestors;
+  if (o.cookies) jar.load(o.cookies);
   const encoder = new TextEncoder();
   const files = new Map<string, Uint8Array>();
   for (const [path, data] of Object.entries(o.files)) files.set(path, typeof data === "string" ? encoder.encode(data) : data);
@@ -148,6 +155,8 @@ export const browserRuntime = {
   mail: (): readonly EmailMessage[] => [...outbox],
   /** Forgets the cookies (a signed-out visitor). */
   clearCookies: () => jar.clear(),
+  /** The cookie jar as name/value pairs, for `boot({ cookies })` of the next worker. */
+  cookies: (): [string, string][] => jar.entries(),
   /** What a stop signal does on a server: scheduled jobs wind down, then the app closes (its database too). */
   async stop(): Promise<void> {
     for (const stop of stops.splice(0)) await stop();
