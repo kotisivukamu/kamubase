@@ -1,5 +1,22 @@
 # @kamubase/core
 
+## 0.5.0
+
+### New
+
+- The library runs in a browser worker as well as on Node: everything that differs between the two is one host interface (`src/host.ts`), with the Node host in `src/node/` and a browser host over SQLite WASM. Each release attaches `kamubase-browser.tar.gz` (the browser runtime: `runtime.js`, SQLite WASM, the library's files) for an editor's preview of an app. Nothing changes for apps on Node.
+- `NotInPreview` is exported: what the browser runtime cannot do (the app's own SMTP server, Amazon SNS feedback, Litestream) throws it, and the app answers with a 501 that says so.
+
+### Fixes
+
+- The browser runtime applies `KAMUBASE_DEV_SEED` although the preview's URL is not local: the check that keeps the seed off instances applies to Node only.
+- The control panel and the admin area have the language dropdown in the top bar beside the user menu, as on the platform dashboard, instead of inside the user menu.
+
+### Features
+
+- Browser runtime: `browserRuntime.cookies()` and `boot({ cookies })` carry the cookie jar into the next worker, so the editor's restart after a code change keeps the visitor signed in.
+- `KAMUBASE_DEV_SEED` names an SQL file (a repo's `dev/seed.sql`) that runs once on an empty database, after the migrations, for local work and the editor's preview; it is refused unless `KAMUBASE_URL` is local. The repo templates get a `dev/seed.sql` with made-up users, roles and sample rows, `pnpm dev` applies it and `pnpm db:reset` deletes `data/`.
+
 ## 0.4.0
 
 ### Breaking
