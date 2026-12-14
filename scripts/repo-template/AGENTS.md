@@ -286,6 +286,14 @@ palette.
   the server; run `pnpm build` again after adding classes). Basecoat's
   scripts (dropdown menus, tabs) are loaded by the library on every page and
   start on markup added later too.
+- Motion must stay light on a visitor's machine (and in the editor's
+  preview, which stops a page that keeps the machine busy). Animate only
+  `transform` and `opacity`, on HTML elements or on a whole `<svg>`, never
+  on elements inside an SVG (`<g>`, `<circle>`): those are not composited,
+  so every frame repaints the picture. Keep blurs (`filter: blur()`,
+  `feGaussianBlur`, `backdrop-filter`) on still layers, never animated or
+  under something that moves. No endless JavaScript animation loops. Turn
+  motion off under `@media (prefers-reduced-motion: reduce)`.
 
 ## Languages and texts
 
