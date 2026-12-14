@@ -11,6 +11,15 @@ const node = (r: number, deg: number, size: number, alt = false) => {
   return `<circle cx="${(C.x + r * Math.cos(a)).toFixed(1)}" cy="${(C.y + r * Math.sin(a)).toFixed(1)}" r="${size}" class="kb-art-node${alt ? " kb-art-node-alt" : ""}"/>`;
 };
 
+// Each turning ring of nodes is its own <svg> layer, rotated as a whole
+// around the middle of the page (the viewBox centre, at the box centre under
+// xMidYMid). A CSS transform on an HTML-level box runs on the compositor;
+// the same rotation on <g> elements inside one <svg> repainted the whole
+// picture, blurred glows included, every frame, which stuttered in Firefox
+// and in a busy editor preview.
+const spin = (n: number, nodes: string[]) =>
+  `<svg class="kb-art kb-art-layer kb-art-spin kb-art-spin-${n}" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" focusable="false">${nodes.join("")}</svg>`;
+
 export const DOOR_ART = `<svg class="kb-art" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" focusable="false">
 <defs>
 <pattern id="kb-art-dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" class="kb-art-dot"/></pattern>
@@ -25,11 +34,7 @@ export const DOOR_ART = `<svg class="kb-art" viewBox="0 0 1440 900" preserveAspe
 </g>
 <rect width="1440" height="900" fill="url(#kb-art-dots)" mask="url(#kb-art-mask)"/>
 <g class="kb-art-rings">${ring(290)}${ring(410, true)}${ring(550)}${ring(720, true)}</g>
-<g class="kb-art-spin kb-art-spin-1">${node(290, 0, 5)}${node(290, 135, 3.5)}${node(290, 250, 2.5, true)}</g>
-<g class="kb-art-spin kb-art-spin-2">${node(410, -90, 4.5, true)}${node(410, 30, 3)}</g>
-<g class="kb-art-spin kb-art-spin-3">${node(550, 180, 6, true)}${node(550, -45, 3.5)}${node(550, 70, 2.5)}</g>
-<g class="kb-art-spin kb-art-spin-4">${node(720, 200, 4)}${node(720, -20, 5, true)}</g>
-</svg>`;
+</svg>${spin(1, [node(290, 0, 5), node(290, 135, 3.5), node(290, 250, 2.5, true)])}${spin(2, [node(410, -90, 4.5, true), node(410, 30, 3)])}${spin(3, [node(550, 180, 6, true), node(550, -45, 3.5), node(550, 70, 2.5)])}${spin(4, [node(720, 200, 4), node(720, -20, 5, true)])}`;
 
 // The control panel's door: no accent glow and no orbit, but a cool,
 // darker ground with a drafting grid that fades out from the middle, two

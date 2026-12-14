@@ -709,7 +709,8 @@
   .kb-art-ring-dash { stroke-dasharray: 2 10; stroke-linecap: round; stroke-width: 1.5; }
   .kb-art-node { fill: var(--primary); }
   .kb-art-node-alt { fill: var(--card); stroke: var(--primary); stroke-width: 1.5; }
-  .kb-art-spin { transform-box: view-box; transform-origin: 720px 450px; animation: kb-art-turn 120s linear infinite; }
+  .kb-art-layer { position: absolute; inset: 0; }
+  .kb-art-spin { transform-origin: 50% 50%; will-change: transform; animation: kb-art-turn 120s linear infinite; }
   .kb-art-spin-2 { animation-duration: 170s; animation-direction: reverse; }
   .kb-art-spin-3 { animation-duration: 240s; }
   .kb-art-spin-4 { animation-duration: 320s; animation-direction: reverse; }
