@@ -705,21 +705,9 @@
   .kb-art-glow-2 { fill: color-mix(in oklab, var(--primary), #ff4f9a 35%); opacity: 0.07; }
   .kb-art-glow-3 { fill: color-mix(in oklab, var(--primary), #22c7b8 35%); opacity: 0.07; }
   .kb-art-dot { fill: color-mix(in srgb, var(--foreground) 22%, transparent); }
-  .kb-art-ring { fill: none; stroke: color-mix(in srgb, var(--primary) 22%, transparent); stroke-width: 1; }
-  .kb-art-ring-dash { stroke-dasharray: 2 10; stroke-linecap: round; stroke-width: 1.5; }
-  .kb-art-node { fill: var(--primary); }
-  .kb-art-node-alt { fill: var(--card); stroke: var(--primary); stroke-width: 1.5; }
-  .kb-art-layer { position: absolute; inset: 0; }
-  .kb-art-spin { transform-origin: 50% 50%; will-change: transform; animation: kb-art-turn 120s linear infinite; }
-  .kb-art-spin-2 { animation-duration: 170s; animation-direction: reverse; }
-  .kb-art-spin-3 { animation-duration: 240s; }
-  .kb-art-spin-4 { animation-duration: 320s; animation-direction: reverse; }
-  @keyframes kb-art-turn { to { transform: rotate(360deg); } }
   .dark .kb-art-glow-1 { opacity: 0.16; }
   .dark :is(.kb-art-glow-2, .kb-art-glow-3) { opacity: 0.08; }
   .dark .kb-art-dot { fill: color-mix(in srgb, var(--foreground) 16%, transparent); }
-  .dark .kb-art-ring { stroke: color-mix(in srgb, var(--primary) 30%, transparent); }
-  @media (prefers-reduced-motion: reduce) { .kb-art-spin { animation: none; } }
 
   .kb-door-main {
     box-sizing: border-box;

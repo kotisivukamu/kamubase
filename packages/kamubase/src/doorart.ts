@@ -1,24 +1,10 @@
-// The front door's background: soft glows in the site's accent, a dotted
-// grid that fades out from the middle, and rings with small nodes turning
-// slowly around the sign-in card. Pure SVG drawn under the strict CSP (no
-// style attributes): every colour and motion is ui.css's, on the classes
-// below, so the accent and dark mode reach it and reduced motion stops it.
-
-const C = { x: 720, y: 450 };
-const ring = (r: number, dash = false) => `<circle cx="${C.x}" cy="${C.y}" r="${r}" class="kb-art-ring${dash ? " kb-art-ring-dash" : ""}"/>`;
-const node = (r: number, deg: number, size: number, alt = false) => {
-  const a = (deg * Math.PI) / 180;
-  return `<circle cx="${(C.x + r * Math.cos(a)).toFixed(1)}" cy="${(C.y + r * Math.sin(a)).toFixed(1)}" r="${size}" class="kb-art-node${alt ? " kb-art-node-alt" : ""}"/>`;
-};
-
-// Each turning ring of nodes is its own <svg> layer, rotated as a whole
-// around the middle of the page (the viewBox centre, at the box centre under
-// xMidYMid). A CSS transform on an HTML-level box runs on the compositor;
-// the same rotation on <g> elements inside one <svg> repainted the whole
-// picture, blurred glows included, every frame, which stuttered in Firefox
-// and in a busy editor preview.
-const spin = (n: number, nodes: string[]) =>
-  `<svg class="kb-art kb-art-layer kb-art-spin kb-art-spin-${n}" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" focusable="false">${nodes.join("")}</svg>`;
+// The front door's background: soft glows in the site's accent and a dotted
+// grid that fades out from the middle, under the sign-in card. Still: an
+// earlier version turned rings of nodes around the card, and even as
+// compositor-only layers that stuttered now and then in a busy browser (the
+// editor's preview, Firefox), so nothing here moves. Pure SVG drawn under
+// the strict CSP (no style attributes): every colour is ui.css's, on the
+// classes below, so the accent and dark mode reach it.
 
 export const DOOR_ART = `<svg class="kb-art" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" focusable="false">
 <defs>
@@ -33,8 +19,7 @@ export const DOOR_ART = `<svg class="kb-art" viewBox="0 0 1440 900" preserveAspe
 <circle class="kb-art-glow kb-art-glow-3" cx="800" cy="820" r="300"/>
 </g>
 <rect width="1440" height="900" fill="url(#kb-art-dots)" mask="url(#kb-art-mask)"/>
-<g class="kb-art-rings">${ring(290)}${ring(410, true)}${ring(550)}${ring(720, true)}</g>
-</svg>${spin(1, [node(290, 0, 5), node(290, 135, 3.5), node(290, 250, 2.5, true)])}${spin(2, [node(410, -90, 4.5, true), node(410, 30, 3)])}${spin(3, [node(550, 180, 6, true), node(550, -45, 3.5), node(550, 70, 2.5)])}${spin(4, [node(720, 200, 4), node(720, -20, 5, true)])}`;
+</svg>`;
 
 // The control panel's door: no accent glow and no orbit, but a cool,
 // darker ground with a drafting grid that fades out from the middle, two
