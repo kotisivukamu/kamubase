@@ -165,14 +165,15 @@ interface Deps {
   getUser(c: Context): Promise<User | null>;
 }
 
-export function mountDataPages(root: Hono, d: Deps): void {
+/** Mounts the account's actions now; returns a function that mounts the default account page, called last (`seal`) so the app's own /profile wins. */
+export function mountDataPages(root: Hono, d: Deps): () => void {
   const { ui, site, db } = d;
   const t = inRequestLang(TEXTS, () => site.lang);
-  if (!d.userPool) return;
+  if (!d.userPool) return () => {};
 
   // ---------- The audience's own account ----------
 
-  root.get("/profile", async (c) => {
+  const profilePage = (): void => void root.get("/profile", async (c) => {
     const user = await d.getUser(c);
     if (!user) return c.redirect("/sign-in?next=%2Fprofile", 303);
     const error = c.req.query("error") === "confirm" ? ui.alert({ tone: "danger", text: t.deleteMismatch, role: "alert" }) : "";
@@ -235,6 +236,7 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
     return new Response(null, { status: 303, headers });
   };
   root.post("/profile/delete", deleteAccount);
+  return profilePage;
 }
 
 /** Deletes an audience account and everything the apps hooked in, in one transaction. */

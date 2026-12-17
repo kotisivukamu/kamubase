@@ -12,6 +12,7 @@ here, by the rules in `AGENTS.md`.
 | `package.json` | Depends on `@kamubase/core` only. Code imports `HTTPException`, `Context`, `html` and the rest from it. |
 | `src/server.ts` | Creates the app (`createApp`) with its blueprints and this repo's migrations, adds the routes, listens. |
 | `src/routes.ts` | This repo's own routes: `/site.css` from `public/` (built), and whatever the site needs. |
+| `src/site/` | The public pages, this repo's own code: front page and sign-in, account page, privacy and terms, and the header and background around them. |
 | `src/<name>/` | A blueprint's code and its `README.md` (paths, role, settings). |
 | `src/ui/site.css` | This site's look: Tailwind 4 with a shadcn/ui theme block. `pnpm build` writes it to `public/site.css` (not committed), loaded last on every page of the instance; the platform's build runs `pnpm build` too. |
 | `src/ui/basecoat/` | Basecoat (MIT), the shadcn/ui-style component CSS and scripts the library's pages are made of, vendored at the version in `VERSION`. Its tokens are imported by `src/ui/site.css`. |
@@ -23,14 +24,15 @@ here, by the rules in `AGENTS.md`.
 
 ## What every app has
 
-The library's part, the same with or without blueprints (a blueprint may
-replace the front page with its own):
+The same with or without blueprints (a blueprint may replace the front
+page with its own):
 
-- **Front page** (`/`, the library's front door): the site's name and intro, whether
-  the visitor is signed in, a link to sign in (`/sign-in`, the library's
-  page: emailed link or password) and, signed in, to the account page
-  (`/profile`: address, delete the account) and to
-  `/admin` for anyone holding a role. In each visitor's language, Finnish
+- **Front page** (`/`, `src/site/front.ts`): the site's name and intro, whether
+  the visitor is signed in, the sign-in (`/sign-in`: emailed code or link,
+  or password) and, signed in, links to the account page
+  (`/profile`, `src/site/profile.ts`: name, address, delete the account) and to
+  `/admin` for anyone holding a role. Privacy and terms are in
+  `src/site/legal.ts`. In each visitor's language, Finnish
   and English by default (`KAMUBASE_SITE_LANGS`, with a switch; Swedish
   too if listed), `KAMUBASE_SITE_LANG` the default.
 - **Accounts** (`/auth`): anyone may sign up (unless `src/server.ts` says

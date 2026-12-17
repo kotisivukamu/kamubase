@@ -27,6 +27,24 @@ import type { Crumb, MenuItem, Ui } from "./ui.ts";
 // thing ui.js adds is a speculation rule, JSON that names a URL to
 // prefetch; `'inline-speculation-rules'` allows exactly that and no script.)
 
+/**
+ * The body of a public page, drawn by the app (`createApp({ publicShell })`):
+ * the app's repo owns its public look (header, footer, background), while
+ * the document around it (head, CSP, styles, scripts) stays the library's.
+ * Not used for the control plane, the agents' pages or the style guide.
+ */
+export interface PublicShellPage {
+  /** `page` (header and a column), `focus` (one narrow card) or `door` (the front door). */
+  layout: "page" | "focus" | "door";
+  /** The page's content, already escaped. */
+  main: Html;
+  /** The language switch, empty for one language. */
+  langSwitch: Html;
+  site: Site;
+  ui: Ui;
+}
+export type PublicShell = (page: PublicShellPage) => Content;
+
 /** Path prefixes ui.js never prefetches and speculative requests are refused for, per app (`ui`). */
 const noPrefetchLists = new WeakMap<Ui, readonly string[]>();
 export const setNoPrefetch = (ui: Ui, prefixes: readonly string[]): void => void noPrefetchLists.set(ui, prefixes);
@@ -192,14 +210,17 @@ ${p.body}
 /**
  * A `page`, `focus`, `door` or `panel` layout page. `langSwitch` (the
  * language switch, empty for one language) goes in the top bar of `page`
- * and in the top corner of the others.
+ * and in the top corner of the others. With the app's `shell`, it draws the
+ * body of every layout but `panel` (the control plane's door).
  */
-export function renderShell(site: Site, ui: Ui, page: PageOptions, langSwitch: Content = ""): string {
+export function renderShell(site: Site, ui: Ui, page: PageOptions, langSwitch: Content = "", shell?: PublicShell): string {
   const layout = page.layout ?? "page";
   const switcher = render(langSwitch);
   const corner = switcher ? `<div class="kb-lang-corner">${switcher}</div>\n` : "";
   const body =
-    layout === "door" || layout === "panel"
+    shell && layout !== "panel"
+      ? render(shell({ layout, main: raw(mainHtml(page.main)), langSwitch: raw(switcher), site, ui }))
+      : layout === "door" || layout === "panel"
       ? `<div class="kb-door-art" aria-hidden="true">${layout === "panel" ? PANEL_ART : DOOR_ART}</div>
 ${corner}<main class="kb-door-main" id="main">
 ${mainHtml(page.main)}

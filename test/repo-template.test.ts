@@ -60,10 +60,14 @@ for (const app of Object.keys(APPS) as App[]) {
     for (const n of names) {
       const top = n.split("/");
       if (["src", "migrations", "public", "vendor"].includes(top[0]!) && top.length > 2) {
-        assert.ok(["app", ...blueprints].includes(top[1]!) || n.startsWith("src/ui/"), `${n} is in the folder of a blueprint, of the app or of the look (src/ui/)`);
+        assert.ok(["app", ...blueprints].includes(top[1]!) || n.startsWith("src/ui/") || n.startsWith("src/site/"), `${n} is in the folder of a blueprint, of the app, of the look (src/ui/) or of the public pages (src/site/)`);
       }
     }
     assert.match(files["src/server.ts"]!, /migrations: new URL\("\.\.\/migrations\/app", import\.meta\.url\)/);
+    // The public pages are the repo's own: every app wires them, the blueprints' apps too.
+    assert.ok(names.includes("src/site/front.ts") && names.includes("src/site/shell.ts"), `${app}: src/site/`);
+    assert.match(files["src/server.ts"]!, /^  publicShell,$/m);
+    assert.match(files["src/server.ts"]!, /^addPublicPages\(app\);$/m);
   });
 }
 

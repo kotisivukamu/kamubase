@@ -30,10 +30,10 @@ import { createOwnMailer, type OwnMailer, type TransportSettings } from "./outbo
 import type { Sender } from "./mime.ts";
 import { createMailer, type MailEvents, type SendEmail, type SendEmailBatch, type SendEmailOverride } from "./email.ts";
 import { type Env, readEnv } from "./env.ts";
-import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
+import { type FrontDoor, frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
 import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
-import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser } from "./layout.ts";
+import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, type PublicShell, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser } from "./layout.ts";
 import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
 import { clientKey, createLimitStore, LIBRARY_LIMITS, type LimitResult, type LimitRule, networkKey, normalizeKey } from "./ratelimit.ts";
 import type { User } from "./pools.ts";
@@ -106,9 +106,9 @@ export { type Assets, loadAssets } from "./assets.ts";
 export { randomToken, sha256Hex, verifyHmacSha256Hex } from "./crypto.ts";
 export { NotInPreview, type PreviewFeature } from "./host.ts";
 export { type Env, readEnv } from "./env.ts";
-export type { Place } from "./frontdoor.ts";
+export type { FrontDoor, FrontDoorState, Place } from "./frontdoor.ts";
 export { type Attrs, attrs, type Content, cx, Html, html, ICON_NAMES, icon, type IconName, raw, render } from "./html.ts";
-export type { AppPageOptions, CspAllow, NavItem, PageOptions } from "./layout.ts";
+export type { AppPageOptions, CspAllow, NavItem, PageOptions, PublicShell, PublicShellPage } from "./layout.ts";
 export {
   type ButtonOptions,
   type ButtonVariant,
@@ -208,6 +208,13 @@ export interface CreateAppOptions {
   site?: Partial<Site>;
   /** What the front door says when `KAMUBASE_SITE_INTRO` is unset, per language. */
   defaultIntro?: Partial<Record<SiteLang, string>>;
+  /**
+   * The body of every public page (`renderPage`'s layouts, the blueprints'
+   * public pages, the error pages): the repo's own header, footer and
+   * background (src/site/shell.ts in a new repo). The control plane, the
+   * agents' pages and the style guide keep the library's.
+   */
+  publicShell?: PublicShell;
   /** The app's kind, for agents and the platform's dashboard (`talk`, `lms`, `news`). Default `base`. */
   appType?: string;
   /** More for the agents' instructions (the MCP server's `instructions`, for superadmins' agents), after the library's. English. */
@@ -284,6 +291,16 @@ export interface App {
   requireUser(c: Context): Promise<User>;
   /** The signed-in user, or null. */
   getUser(c: Context): Promise<User | null>;
+  /**
+   * What the front door (`/`, `/sign-in`) shows to this request: who is
+   * signed in, whether they still accept the terms, which sign-ins are on,
+   * the intro in the request's language. Or a redirect, for someone signed
+   * in with `?next=` (return it). The repo's src/site/front.ts draws it;
+   * the forms post to the library (`/_kamubase/front.js`).
+   */
+  frontDoor(c: Context): Promise<Response | FrontDoor>;
+  /** What deleting an account also removes, one line each, from the apps' delete hooks: for the account page (`/profile`). */
+  accountDeleteNotes(lang: SiteLang): string[];
   /**
    * The signed-in user holding `role` (or any of the roles), or a 401/403
    * (a page is sent to the sign-in, `/?next=`). Counts only: a verified
@@ -816,8 +833,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     return safeNext(url.pathname + url.search, "/");
   };
   const langSwitch = (c: Context, next?: string): Html => ui.langSwitch({ langs: site.langs, next: next ?? hereOf(c) });
+  // The app's public shell draws every page but the operators' own: the
+  // control plane, the agents' sign-in and approval, the style guide. A
+  // broken shell in the repo must not lock a superadmin out.
+  const coreOwned = (path: string) => isCpPath(path) || path === "/mcp" || path.startsWith("/mcp/") || path.startsWith("/_kamubase/");
   const renderPage = (c: Context, page: PageOptions): Response =>
-    pageResponse(c, renderShell(site, ui, page, langSwitch(c)), page.status ?? 200, pageHeaders(site, page.allow));
+    pageResponse(c, renderShell(site, ui, page, langSwitch(c), coreOwned(c.req.path) ? undefined : options.publicShell), page.status ?? 200, pageHeaders(site, page.allow));
   const tooMany = (c: Context, retryAfter: number): Response => {
     const seconds = Math.max(1, Math.ceil(retryAfter));
     const headers = { "retry-after": String(seconds), "cache-control": "no-store" };
@@ -1444,7 +1465,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       },
     });
   }
-  mountDataPages(root, {
+  const mountProfilePage = mountDataPages(root, {
     db,
     site,
     ui,
@@ -1557,6 +1578,30 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // ui.css is some 400 KB (Tailwind and every Basecoat component): sent gzipped (about 45 KB) where accepted.
   root.get("/_kamubase/:file", (c) => assets.response(c.req.param("file"), { "x-content-type-options": "nosniff" }, c.req.raw) ?? c.json({ error: "Not found" }, 404));
 
+  // What the front door (/ and /sign-in) shows to this request, or where it
+  // sends them: the app's own pages (src/site/front.ts) draw it.
+  const frontDoor = async (c: Context): Promise<Response | FrontDoor> => {
+    const user = auth ? await getUser(c) : null;
+    const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
+    // The first sign-in (or new terms) stops at the door for the terms; then on to next.
+    const termsPending = user ? !termsAccepted(user.id) : false;
+    if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
+    return {
+      intro: introIn(ui.lang),
+      userPool,
+      termsPending,
+      codes: codePlugin !== null,
+      user,
+      passwords,
+      inviteOnly,
+      next,
+      hasRole: user ? (roleStore?.of(user).length ?? 0) > 0 : false,
+      hasPassword: user && passwordOf ? passwordOf.get(user.id) !== undefined : false,
+      linkError: c.req.query("error") !== undefined,
+      deleted: c.req.query("deleted") !== undefined,
+    };
+  };
+
   // The defaults go in last, at the first request: a customer's route for the same path wins.
   let sealed = false;
   const seal = () => {
@@ -1565,28 +1610,13 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     root.route("/", pages);
     cron.seal();
     const door = async (c: Context) => {
-      const user = auth ? await getUser(c) : null;
-      const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
-      // The first sign-in (or new terms) stops at the door for the terms; then on to next.
-      const termsPending = user ? !termsAccepted(user.id) : false;
-      if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
-      const page = frontDoorPage({ ...site, intro: introIn(ui.lang) }, ui, {
-        userPool,
-        termsPending,
-        codes: codePlugin !== null,
-        user,
-        passwords,
-        inviteOnly,
-        next,
-        hasRole: user ? (roleStore?.of(user).length ?? 0) > 0 : false,
-        hasPassword: user && passwordOf ? passwordOf.get(user.id) !== undefined : false,
-        linkError: c.req.query("error") !== undefined,
-        deleted: c.req.query("deleted") !== undefined,
-      });
-      return renderPage(c, page);
+      const state = await frontDoor(c);
+      if (state instanceof Response) return state;
+      return renderPage(c, frontDoorPage({ ...site, intro: state.intro }, ui, state));
     };
     root.get("/", door);
     root.get("/sign-in", door);
+    mountProfilePage();
     // The default privacy policy and terms, or a redirect to the site's own (KAMUBASE_PRIVACY_URL, KAMUBASE_TERMS_URL).
     root.get("/privacy", (c) => (site.privacyUrl ? c.redirect(site.privacyUrl, 302) : renderPage(c, legalPage(site, "privacy", ui.lang))));
     root.get("/terms", (c) => (site.termsUrl ? c.redirect(site.termsUrl, 302) : renderPage(c, legalPage(site, "terms", ui.lang))));
@@ -1663,6 +1693,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       return root.fetch(request);
     },
     getUser,
+    frontDoor,
+    accountDeleteNotes: (lang) => userDeleteHooks.map((h) => textOf(h.note, lang)).filter(Boolean),
     requireUser,
     requireRole,
     getUserWithRole,

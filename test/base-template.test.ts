@@ -8,27 +8,77 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createApp, type SiteLang } from "../packages/kamubase/dist/index.js";
+import { createApp, html, type SiteLang } from "../packages/kamubase/dist/index.js";
 import { addRoutes } from "../templates/base/src/routes.ts";
+import { addPublicPages, publicShell } from "../templates/base/src/site/index.ts";
 import { browser, type Mail, userSignIn } from "./helpers.ts";
 
 const BASE = "https://app.example.fi";
 const HTML = { accept: "text/html" };
 const template = fileURLToPath(new URL("../templates/base/", import.meta.url));
 
-async function setup(lang: SiteLang) {
+/** The app as src/server.ts makes it (`own`: with the repo's public pages in src/site/), or with the library's defaults only. */
+async function setup(lang: SiteLang, own = true, env: Record<string, string> = {}) {
   const mail: Mail[] = [];
   const app = await createApp({
     appType: "base",
-    env: { KAMUBASE_SITE_NAME: "Kahvila", KAMUBASE_SITE_LANG: lang, KAMUBASE_SITE_INTRO: "Kahvilan oma palvelu." },
+    env: { KAMUBASE_SITE_NAME: "Kahvila", KAMUBASE_SITE_LANG: lang, KAMUBASE_SITE_INTRO: "Kahvilan oma palvelu.", ...env },
     config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-base-")), port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [], instanceId: "" },
     sendEmail: async (m) => void mail.push(m),
+    ...(own ? { publicShell } : {}),
   });
   await addRoutes(app);
+  if (own) addPublicPages(app);
   return { app, mail, call: browser(app, BASE) };
 }
 
-test("the front page is the library's front door: what this is, a sign-in, the signed-in person's card, in fi, en and sv", async () => {
+// The repo's public pages (src/site/) start as a copy of the library's
+// defaults: until someone edits them, a page is the same byte for byte.
+test("src/site/ draws the same public pages as the library's defaults, signed out and in, in fi, en and sv", async () => {
+  for (const lang of ["fi", "en", "sv"] as const) {
+    for (const env of [{}, { KAMUBASE_SITE_LANGS: "fi,en,sv", KAMUBASE_SITE_OPERATOR: "Kahvila Oy" }]) {
+      const own = await setup(lang, true, env);
+      const lib = await setup(lang, false, env);
+      const pages = async (s: typeof own, cookie?: string) => {
+        const out: Record<string, string> = {};
+        for (const path of ["/", "/sign-in", "/sign-in?next=%2Fadmin", "/?error=x", "/?deleted", "/privacy", "/terms", "/profile", "/profile?error=confirm", "/admin"]) {
+          const res = await s.call(path, { cookie, headers: HTML });
+          out[path] = `${res.status} ${res.headers.get("location") ?? ""}\n${(await res.text()).replace(/data-kb-csrf="[^"]*"|name="kb-csrf" value="[^"]*"/g, "").replace(/"(f-[a-z]+)-[0-9a-z]+(-hint)?"/g, '"$1$2"')}`;
+        }
+        return out;
+      };
+      assert.deepEqual(await pages(own), await pages(lib), `signed out, ${lang} ${JSON.stringify(env)}`);
+      const ownTerms = await userSignIn(own.call, own.mail, "anna@example.fi", false);
+      const libTerms = await userSignIn(lib.call, lib.mail, "anna@example.fi", false);
+      assert.deepEqual(await pages(own, ownTerms), await pages(lib, libTerms), `terms pending, ${lang}`);
+      for (const [s, cookie] of [[own, ownTerms], [lib, libTerms]] as const) assert.equal((await s.call("/auth-terms/accept", { cookie, json: { accept: true } })).status, 200);
+      assert.deepEqual(await pages(own, ownTerms), await pages(lib, libTerms), `signed in, ${lang}`);
+      own.app.close();
+      lib.app.close();
+    }
+  }
+});
+
+test("the repo's shell draws the public pages, never the control panel's or the agents'", async () => {
+  const mail: Mail[] = [];
+  const app = await createApp({
+    appType: "base",
+    env: { KAMUBASE_SITE_NAME: "Kahvila" },
+    config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-base-")), port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [], instanceId: "" },
+    sendEmail: async (m) => void mail.push(m),
+    publicShell: ({ layout, main }) => html`<header class="mine">Nakki ${layout}</header><main id="main">${main}</main>`,
+  });
+  addPublicPages(app);
+  const call = browser(app, BASE);
+  for (const path of ["/", "/sign-in", "/privacy", "/terms"]) assert.match(await (await call(path, { headers: HTML })).text(), /<header class="mine">Nakki (door|page)<\/header>/, path);
+  for (const path of ["/_/", "/mcp/sign-in"]) {
+    const page = await (await call(path, { headers: HTML })).text();
+    assert.doesNotMatch(page, /Nakki/, path);
+  }
+  app.close();
+});
+
+test("the front page (src/site/front.ts): what this is, a sign-in, the signed-in person's card, in fi, en and sv", async () => {
   const words = {
     fi: { next: "Jatka", account: "Oma tili", signOut: "Kirjaudu ulos" },
     en: { next: "Continue", account: "Your account", signOut: "Sign out" },
@@ -63,7 +113,8 @@ test("the front page is the library's front door: what this is, a sign-in, the s
 test("the template is the bare starting point: no migrations, no features", () => {
   assert.deepEqual(readdirSync(join(template, "migrations")), ["app"]);
   assert.deepEqual(readdirSync(join(template, "migrations", "app")), [".gitkeep"]);
-  assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts", "ui"]);
+  assert.deepEqual(readdirSync(join(template, "src")).sort(), ["routes.ts", "server.ts", "site", "ui"]);
+  assert.deepEqual(readdirSync(join(template, "src", "site")).sort(), ["art.ts", "front.ts", "index.ts", "legal.ts", "profile.ts", "shell.ts"]);
   // src/ui: the look (site.css, Tailwind) and the vendored Basecoat, a link to the workspace's one copy.
   assert.deepEqual(readdirSync(join(template, "src", "ui")).sort(), ["basecoat", "site.css"]);
 });

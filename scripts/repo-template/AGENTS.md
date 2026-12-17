@@ -89,6 +89,7 @@ heading "Breaking"), fix the code on that branch and publish again.
 | --- | --- |
 | `src/server.ts` | Creates the app (`createApp`) with its blueprints and this repo's migrations, adds the routes, listens. |
 | `src/routes.ts` | This repo's own routes. |
+| `src/site/` | The public pages, this repo's own: front page and sign-in (`front.ts`), account page (`profile.ts`), privacy and terms (`legal.ts`), and the header, footer and background around every public page (`shell.ts`). See "Public pages" below. |
 | `src/<name>/` | A blueprint's code (and its `README.md`): this repo's own, change it freely. |
 | `migrations/<name>/` | A blueprint's SQL; `migrations/app/` this repo's own. Each folder applied in name order at every boot. |
 | `src/ui/site.css` | This site's look: Tailwind 4 and a shadcn/ui theme block. `pnpm build` writes `public/site.css` (not committed), loaded last on every page. |
@@ -243,11 +244,39 @@ local), and publishing does not run it.
 - Routes of the app and the library are taken: `/auth*`, `/admin` (the
   role-holders' home), `/_/*`, `/_cron/*`, `/_kamubase/*`, `/_files/*`, `/mcp*`,
   `/.well-known/*`, `/healthz`, plus the blueprints' own (each blueprint's
-  `README.md` lists them). `/`, `/site.css` and the icons are defaults a
+  `README.md` lists them). `/`, `/sign-in`, `/profile`, `/privacy` and
+  `/terms` are `src/site/`'s; `/site.css` and the icons are defaults a
   route here replaces.
 - One server, one volume: no background workers or timers of your own (use
   scheduled jobs), no second database, no files written outside
   `app.storage`.
+
+## Public pages
+
+Everything a visitor sees is this repo's code, in `src/site/`: change the
+text, markup and look freely (the header with the site's name, the
+background, the sign-in card, the privacy policy). The admin side stays the
+library's and cannot be changed here: `/admin`, the control panel at `/_/`,
+and the agents' pages at `/mcp`.
+
+- `shell.ts` draws the body of every public page around its content
+  (`page`, `focus` and `door` layouts), the blueprints' public pages and
+  the error pages included. `<head>`, the CSP and the stylesheets stay the
+  library's; style with Tailwind in `src/ui/site.css`.
+- `front.ts` is `/` and `/sign-in`. `app.frontDoor(c)` says what to show
+  (signed in or not, the terms still to accept, which sign-ins are on);
+  the library signs people in. Keep the hooks listed at the top of
+  `front.ts` (`data-kb="link"`, `.kb-signin`, `.kb-email-step`, ...) when
+  restyling, or signing in stops working; `pnpm test` checks the main ones.
+- `profile.ts` is `/profile`; the library saves the name and deletes the
+  account (`POST /profile/delete`). `legal.ts` holds the privacy policy and
+  terms: say there what this app keeps beyond the library's own.
+- The site's name, intro, logo and accent come from the dashboard
+  (`app.site`); text written into these files is not translated, so give
+  each of `KAMUBASE_SITE_LANGS` its own, as the files do.
+- They are default pages (`app.pages`): a blueprint's own front page (the
+  courses' catalogue, the newsletter's subscribe page) and a route in
+  `src/routes.ts` for the same path answer first.
 
 ## Pages and the design system
 
@@ -262,7 +291,9 @@ palette.
 
 - Shells: `app.renderAppPage(c, { title, main, ... })` for
   role-holders' views (sidebar, header; checks the role); `app.renderPage(c, { main })`
-  for public pages, `layout: "focus"` for a single card.
+  for public pages, `layout: "focus"` for a single card, `layout: "door"`
+  for the front page's. Their header, footer and background are
+  `src/site/shell.ts`.
 - Lists: `ui.tabs` -> `ui.toolbar` -> `ui.table` -> `ui.pagination`. Forms:
   `ui.formSection` + `ui.saveBar`. Settings: a stack of `ui.card`s. Messages:
   `ui.result`, `ui.alert`, `ui.badge` (words, never colour alone).

@@ -1,7 +1,8 @@
 // Boots this backend as it runs in production (node src/server.ts) on an
 // empty data directory and checks that it answers: the migrations applied,
 // the routes in src/routes.ts are mounted and public/ is readable, with the
-// CSS `pnpm build` makes (pnpm test runs it first). Run it with `pnpm test`
+// CSS `pnpm build` makes (pnpm test runs it first), and the public pages in
+// src/site/ still have what signing in needs. Run it with `pnpm test`
 // before every push; the image is built only from a repo where it passes.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -51,6 +52,16 @@ test("the server boots and serves its own routes", async () => {
     assert.match(await css.text(), /--primary:/, "public/site.css is the Tailwind build of src/ui/site.css");
     assert.match(await (await fetch(`${base}/_kamubase/ui.css`)).text(), /\.btn/, "the library's CSS has Basecoat's components");
     assert.equal((await fetch(`${base}/`)).status, 200);
+    // The public pages in src/site/: the sign-in keeps the hooks the library's
+    // front.js needs (a blueprint with its own sign-in page, the courses', is
+    // not drawn there), the account page asks to sign in, privacy and terms answer.
+    const signIn = await (await fetch(`${base}/sign-in`, { headers: { accept: "text/html" } })).text();
+    if (/<body class="kb kb-door"/.test(signIn)) {
+      assert.match(signIn, /<script src="\/_kamubase\/front\.js" defer>/, "src/site/front.ts: the sign-in loads /_kamubase/front.js");
+      assert.match(signIn, /class="[^"]*\bkb-signin\b[\s\S]*<form [^>]*data-kb="link"[\s\S]*name="email"/, "src/site/front.ts: the sign-in card (.kb-signin) has the email form (data-kb=\"link\", name=\"email\")");
+    }
+    assert.equal((await fetch(`${base}/profile`, { redirect: "manual" })).status, 303, "src/site/profile.ts: /profile sends a signed-out visitor to sign in");
+    for (const path of ["/privacy", "/terms"]) assert.equal((await fetch(`${base}${path}`, { redirect: "manual" })).status, 200, `src/site/legal.ts: ${path}`);
   } finally {
     child.kill();
     rmSync(dataDir, { recursive: true, force: true });

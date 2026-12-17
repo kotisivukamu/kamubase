@@ -785,6 +785,22 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   the links and the two paths (302) at the site's own pages; an app may
   also route the paths itself. An app that keeps more personal data
   (comments, course progress, subscribers) must say so in its own policy.
+- **The public pages are the customer repo's code.** A new repo has
+  `src/site/` (from `templates/base/`, in every app's repo): the front
+  door and `/sign-in` (`front.ts`, drawing `app.frontDoor(c)`: the state
+  above, or the `?next=` redirect), `/profile` (`profile.ts`; the name and
+  `POST /profile/delete` stay the library's), `/privacy` and `/terms`
+  (`legal.ts`, the same texts), and `createApp({ publicShell })`
+  (`shell.ts`): the body of every `renderPage` page, so the blueprints'
+  public pages and the error pages too. They start as copies of the
+  library's defaults, byte for byte (`test/base-template.test.ts` holds
+  them to that), and are mounted on `app.pages`, so a blueprint's own `/`
+  answers first. The library's defaults stay for a repo without them. The
+  shell never draws the operators' pages: the control plane (`/_/*`, also
+  its `panel` door), `/mcp/*` and `/_kamubase/*`, so a broken shell in a
+  repo cannot lock a superadmin out. A change to the door's markup or
+  texts here is made in both places (`frontdoor.ts` and
+  `templates/base/src/site/front.ts`), or the equality test fails.
 - **Site settings** are env, not secret, and one set for every app:
   `KAMUBASE_SITE_NAME` (default the app's, else the hostname),
   `KAMUBASE_SITE_INTRO`, `KAMUBASE_SITE_LOGO_URL` (`https:`; its origin is
