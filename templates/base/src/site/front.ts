@@ -1,23 +1,29 @@
-import { type App, type Context, type Dictionary, type FrontDoor, html, type Html, type PageOptions, raw, type Site, type Ui } from "@kamubase/core";
+import { type App, type Context, type Dictionary, html, type Html, type PageOptions, raw, safeNext, type User } from "@kamubase/core";
 import { legalLinks, legalTexts } from "./legal.ts";
 
 // The front page (/) and the sign-in (/sign-in, where a page that needs a
-// signed-in person sends them with ?next=): this app's own, edit them freely,
-// texts and look alike. app.frontDoor(c) says what to show (who is signed
-// in, whether they still accept the terms, which sign-ins are on); the
-// library does the signing in. The sign-in email's own text is the library's.
+// signed-in person sends them with ?next=): this app's own, edit them
+// freely, texts and look alike. The browser side is public/site/sign-in.js,
+// also this app's own.
 //
-// The forms are posted by the library's /_kamubase/front.js, which also
-// steps through the states. Keep its hooks when you restyle:
-//   <form data-kb="link|code|password|set-password|terms">  what the form does
-//   data-kb="sign-out"            a sign-out button (ui.js)
-//   .kb-signin > .kb-email-step, .kb-code-step   the two steps of the card
-//   data-kb-code="back|resend"    the code step's buttons
-//   [data-kb-email], .kb-status   where it writes the address and messages
-//   data-next, data-then, data-ok, data-failed, data-too-many, data-wrong,
-//   data-resent                   where to go next and the form's messages
-// Change the markup around them as you like, then run `pnpm test`
-// (test/boot.test.ts checks the sign-in still has them).
+// What the library offers for it:
+//   app.getUser(c)              who is signed in (the session cookie), or null
+//   app.termsPending(user)      the terms are still to accept (first sign-in)
+//   app.signInOptions           { codes, inviteOnly }
+//   app.roles.of(user)          the roles they hold (a link to /admin)
+//   app.intro(lang)             the site's intro, set in the dashboard
+//   safeNext(path, "/")         a ?next= path that stays on this site
+// and the HTTP API sign-in.js calls (JSON, the session is a cookie):
+//   POST /auth/sign-in/magic-link  { email, callbackURL, errorCallbackURL }
+//                                  emails a link (and a code, with codes on)
+//   POST /auth/sign-in/email-otp   { email, otp }  signs in with the code
+//   POST /auth-terms/accept        { accept: true }
+//   POST /auth/sign-out            {}
+// A failed link comes back to /?error=..., a deleted account to /?deleted.
+// The sign-in email's own text is the library's.
+// The markup's data-kb attributes and kb- classes below are what sign-in.js
+// looks for: change the two together. `pnpm test` signs nobody in, so try
+// a change in the preview.
 
 /** The library's public source, credited under the card. */
 const KAMUBASE_REPO = "https://github.com/kotisivukamu/kamubase";
@@ -32,19 +38,9 @@ interface Texts {
   signInOrJoin: string;
   email: string;
   sendLink: string;
-  linkHelp: string;
   linkSent: string;
-  withPassword: string;
-  password: string;
   signIn: string;
-  signedInAs: string;
   signOut: string;
-  nothingHere: string;
-  passwordTitle: string;
-  passwordHelp: string;
-  newPassword: string;
-  setPassword: string;
-  passwordSet: string;
   linkInvalid: string;
   failed: string;
   tooMany: string;
@@ -53,9 +49,7 @@ interface Texts {
   panelText: string;
   toAdmin: string;
   inviteOnly: string;
-  account: string;
   deleted: string;
-  codeHelp: string;
   next: string;
   codeTitle: string;
   codeSentTo: string;
@@ -73,19 +67,9 @@ const TEXTS = {
     signInOrJoin: "Kirjaudu tai luo tili",
     email: "Sähköpostiosoite",
     sendLink: "Lähetä kirjautumislinkki",
-    linkHelp: "Saat sähköpostiisi linkin, joka kirjaa sinut sisään. Salasanaa ei tarvita.",
     linkSent: "Kirjautumislinkki on lähetetty. Se toimii kerran ja on voimassa 5 minuuttia.",
-    withPassword: "Kirjaudu salasanalla",
-    password: "Salasana",
     signIn: "Kirjaudu",
-    signedInAs: "Kirjautuneena",
     signOut: "Kirjaudu ulos",
-    nothingHere: "Tällä tunnuksella ei ole täällä muuta.",
-    passwordTitle: "Salasana (valinnainen)",
-    passwordHelp: "Voit kirjautua jatkossakin sähköpostilinkillä. Jos haluat kirjautua myös salasanalla, aseta se tässä.",
-    newPassword: "Uusi salasana, vähintään 8 merkkiä",
-    setPassword: "Aseta salasana",
-    passwordSet: "Salasana on asetettu.",
     linkInvalid: "Kirjautumislinkki ei ole voimassa. Se on voinut vanhentua tai olla jo käytetty. Pyydä uusi linkki.",
     failed: "Ei onnistunut. Yritä uudelleen.",
     tooMany: "Liian monta yritystä. Odota hetki ja yritä uudelleen.",
@@ -94,9 +78,7 @@ const TEXTS = {
     panelText: "Palvelun pääkäyttäjät kirjautuvat hallintapaneeliin omalla tunnuksellaan.",
     toAdmin: "Siirry ylläpitoon",
     inviteOnly: "Kirjautuminen on vain kutsutuille. Saat linkin, jos osoitteesi on kutsuttu.",
-    account: "Tilin tiedot ja poistaminen",
     deleted: "Tilisi on poistettu.",
-    codeHelp: "Saat koodin sähköpostiisi.",
     next: "Jatka",
     codeTitle: "Tarkista sähköpostisi",
     codeSentTo: "Koodi lähti osoitteeseen",
@@ -112,19 +94,9 @@ const TEXTS = {
     signInOrJoin: "Sign in or create an account",
     email: "Email address",
     sendLink: "Send sign-in link",
-    linkHelp: "We email you a link that signs you in. No password needed.",
     linkSent: "The sign-in link is on its way. It works once and is valid for 5 minutes.",
-    withPassword: "Sign in with a password",
-    password: "Password",
     signIn: "Sign in",
-    signedInAs: "Signed in as",
     signOut: "Sign out",
-    nothingHere: "There is nothing else here for this account.",
-    passwordTitle: "Password (optional)",
-    passwordHelp: "You can keep signing in with an emailed link. To also sign in with a password, set one here.",
-    newPassword: "New password, at least 8 characters",
-    setPassword: "Set password",
-    passwordSet: "Your password is set.",
     linkInvalid: "The sign-in link is not valid. It may have expired or been used already. Ask for a new one.",
     failed: "That did not work. Try again.",
     tooMany: "Too many attempts. Wait a moment and try again.",
@@ -133,9 +105,7 @@ const TEXTS = {
     panelText: "The superadmins of this service sign in to the control panel with their own account.",
     toAdmin: "Go to admin",
     inviteOnly: "Sign-in is for invited people only. A link is sent if your address was invited.",
-    account: "Account details and deletion",
     deleted: "Your account has been deleted.",
-    codeHelp: "We email you a code.",
     next: "Continue",
     codeTitle: "Check your email",
     codeSentTo: "Code sent to",
@@ -151,19 +121,9 @@ const TEXTS = {
     signInOrJoin: "Logga in eller skapa ett konto",
     email: "E-postadress",
     sendLink: "Skicka inloggningslänk",
-    linkHelp: "Du får en länk per e-post som loggar in dig. Inget lösenord behövs.",
     linkSent: "Inloggningslänken är skickad. Den fungerar en gång och gäller i 5 minuter.",
-    withPassword: "Logga in med lösenord",
-    password: "Lösenord",
     signIn: "Logga in",
-    signedInAs: "Inloggad som",
     signOut: "Logga ut",
-    nothingHere: "Det finns inget mer här för det här kontot.",
-    passwordTitle: "Lösenord (valfritt)",
-    passwordHelp: "Du kan fortsätta logga in med en e-postlänk. Om du också vill logga in med lösenord, ange ett här.",
-    newPassword: "Nytt lösenord, minst 8 tecken",
-    setPassword: "Spara lösenord",
-    passwordSet: "Lösenordet är sparat.",
     linkInvalid: "Inloggningslänken gäller inte. Den kan ha gått ut eller redan använts. Be om en ny länk.",
     failed: "Det gick inte. Försök igen.",
     tooMany: "För många försök. Vänta en stund och försök igen.",
@@ -172,9 +132,7 @@ const TEXTS = {
     panelText: "Tjänstens superadministratörer loggar in i kontrollpanelen med sitt eget konto.",
     toAdmin: "Till administrationen",
     inviteOnly: "Inloggning är bara för inbjudna. En länk skickas om din adress är inbjuden.",
-    account: "Kontouppgifter och borttagning",
     deleted: "Ditt konto har tagits bort.",
-    codeHelp: "Du får en kod per e-post.",
     next: "Fortsätt",
     codeTitle: "Kolla din e-post",
     codeSentTo: "Koden skickades till",
@@ -201,9 +159,11 @@ const messages = (t: Texts, ok: string) =>
 const status = raw('<p class="kb-status" role="status" aria-live="polite" hidden></p>');
 
 /** The front door, in the `door` layout: the drawn background, the site's name and a sign-in or the signed-in person's card. */
-function frontPage(site: Site, ui: Ui, state: FrontDoor): PageOptions {
+function frontPage(app: App, c: Context, state: State): PageOptions {
+  const { site, ui } = app;
   const t = TEXTS[ui.lang];
-  const intro = state.intro ? html`<div class="kb-intro">${raw(paragraphs(state.intro).join("\n"))}</div>` : "";
+  const introText = app.intro(app.lang(c));
+  const intro = introText ? html`<div class="kb-intro">${raw(paragraphs(introText).join("\n"))}</div>` : "";
   const mark = site.logoUrl
     ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="40">`
     : html`<span class="kb-brand-mark" aria-hidden="true">${[...site.name.trim()][0]?.toUpperCase() ?? "K"}</span>`;
@@ -217,22 +177,22 @@ function frontPage(site: Site, ui: Ui, state: FrontDoor): PageOptions {
   const foot = html`<footer class="kb-door-foot"><a href="${links.privacy}"${external(links.privacy)}>${lt.privacy}</a><a href="${links.terms}"${external(links.terms)}>${lt.terms}</a></footer>`;
   const credit = html`<p class="kb-door-credit"><a href="${KAMUBASE_REPO}" target="_blank" rel="noopener">${GITHUB_MARK}<span>Kamubase</span></a></p>`;
   const next = state.next ? raw(` data-next="${html`${state.next}`}"`) : "";
-  const page = (main: Html): PageOptions => ({ main: html`${main}${credit}`, layout: "door", scripts: ["/_kamubase/front.js"] });
-  if (!state.userPool) {
+  const page = (main: Html): PageOptions => ({ main: html`${main}${credit}`, layout: "door", scripts: ["/site/sign-in.js"] });
+  if (!app.hasUserPool) {
     return page(html`${hero}<section class="card kb-card-plain kb-door-card kb-door-staff"><h2 class="kb-card-title">${t.panelTitle}</h2><p class="text-muted-foreground">${t.panelText}</p>${ui.button({ label: t.panelLink, href: "/_/", variant: "primary", block: true, icon: "lock" })}${foot}</section>`);
   }
   if (!state.user) {
-    const error = state.linkError
+    const error = c.req.query("error") !== undefined
       ? ui.alert({ tone: "danger", text: t.linkInvalid, role: "alert" })
-      : state.deleted
+      : c.req.query("deleted") !== undefined
         ? ui.alert({ tone: "success", text: t.deleted })
         : "";
-    const codes = state.codes === true;
+    const { codes, inviteOnly } = app.signInOptions;
     // Before the address is given: what is sent to it, and where the privacy
     // policy tells how the data is handled (information, not consent; the
     // terms are accepted once an account is made).
     const notice = html`<p class="kb-door-notice">${codes ? lt.notice.code : lt.notice.link} ${lt.notice.before}<a href="${links.privacy}" target="_blank" rel="noopener">${lt.privacyFrom}</a>${lt.notice.after}</p>`;
-    // With codes: step one asks the address, step two (shown by front.js
+    // With codes: step one asks the address, step two (shown by sign-in.js
     // once the email is sent) the code; the link in the same email works too.
     const codeStep = codes
       ? html`<div class="kb-code-step" hidden>
@@ -259,10 +219,10 @@ ${ui.button({ label: t.resend, variant: "ghost", size: "sm", icon: "mail", class
     return page(html`${hero}
 <section class="card kb-card-plain kb-door-card kb-signin" aria-labelledby="kb-signin">
 <div class="kb-email-step">
-<h2 class="kb-card-title kb-door-title" id="kb-signin">${state.inviteOnly ? t.signInTitle : t.signInOrJoin}</h2>
+<h2 class="kb-card-title kb-door-title" id="kb-signin">${inviteOnly ? t.signInTitle : t.signInOrJoin}</h2>
 ${error}
 <form class="grid gap-4" data-kb="link"${next}${codes ? raw(' data-then="code"') : ""} ${messages(t, codes ? "" : t.linkSent)}>
-${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: state.inviteOnly ? t.inviteOnly : undefined })}
+${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "email", required: true, hint: inviteOnly ? t.inviteOnly : undefined })}
 ${ui.button({ label: codes ? t.next : t.sendLink, type: "submit", variant: "primary", block: true })}
 ${status}
 ${notice}
@@ -293,7 +253,7 @@ ${foot}
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
 <div class="kb-profile-who"><p class="kb-profile-name">${name}</p>${user.name ? html`<p class="text-muted-foreground kb-profile-email">${user.email}</p>` : ""}</div></div>
 <div class="kb-profile-actions">
-${state.hasRole ? ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings", block: true }) : ""}
+${app.roles.of(user).length > 0 ? ui.button({ label: t.toAdmin, href: "/admin", variant: "primary", icon: "settings", block: true }) : ""}
 ${ui.button({ label: t.myAccount, href: "/profile", icon: "user", block: true })}
 ${ui.button({ label: t.signOut, icon: "logout", variant: "ghost", block: true, attrs: { "data-kb": "sign-out" } })}
 </div>
@@ -301,11 +261,22 @@ ${foot}
 </section>`);
 }
 
+interface State {
+  user: User | null;
+  /** Where to go once signed in (?next=, a path on this site). */
+  next: string | undefined;
+  termsPending: boolean;
+}
+
 export function addFrontPages(app: App): void {
   const show = async (c: Context) => {
-    const state = await app.frontDoor(c);
-    if (state instanceof Response) return state;
-    return app.renderPage(c, frontPage(app.site, app.ui, state));
+    const user = await app.getUser(c);
+    const asked = c.req.query("next");
+    const next = asked !== undefined ? safeNext(asked, "/") : undefined;
+    // The first sign-in (or new terms) stops here for the terms; then on to next.
+    const termsPending = user ? app.termsPending(user) : false;
+    if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
+    return app.renderPage(c, frontPage(app, c, { user, next, termsPending }));
   };
   app.pages.get("/", show);
   app.pages.get("/sign-in", show);

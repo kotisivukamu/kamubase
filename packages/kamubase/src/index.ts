@@ -30,7 +30,7 @@ import { createOwnMailer, type OwnMailer, type TransportSettings } from "./outbo
 import type { Sender } from "./mime.ts";
 import { createMailer, type MailEvents, type SendEmail, type SendEmailBatch, type SendEmailOverride } from "./email.ts";
 import { type Env, readEnv } from "./env.ts";
-import { type FrontDoor, frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
+import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
 import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
 import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, type PublicShell, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser } from "./layout.ts";
@@ -106,7 +106,8 @@ export { type Assets, loadAssets } from "./assets.ts";
 export { randomToken, sha256Hex, verifyHmacSha256Hex } from "./crypto.ts";
 export { NotInPreview, type PreviewFeature } from "./host.ts";
 export { type Env, readEnv } from "./env.ts";
-export type { FrontDoor, FrontDoorState, Place } from "./frontdoor.ts";
+export type { Place } from "./frontdoor.ts";
+export { safeNext } from "./controlplane.ts";
 export { type Attrs, attrs, type Content, cx, Html, html, ICON_NAMES, icon, type IconName, raw, render } from "./html.ts";
 export type { AppPageOptions, CspAllow, NavItem, PageOptions, PublicShell, PublicShellPage } from "./layout.ts";
 export {
@@ -292,13 +293,20 @@ export interface App {
   /** The signed-in user, or null. */
   getUser(c: Context): Promise<User | null>;
   /**
-   * What the front door (`/`, `/sign-in`) shows to this request: who is
-   * signed in, whether they still accept the terms, which sign-ins are on,
-   * the intro in the request's language. Or a redirect, for someone signed
-   * in with `?next=` (return it). The repo's src/site/front.ts draws it;
-   * the forms post to the library (`/_kamubase/front.js`).
+   * Whether the signed-in person still has to accept the terms (their first
+   * sign-in, or new terms): the sign-in page asks before anything else and
+   * posts `POST /auth-terms/accept`. Until then `?next=` should not be followed.
    */
-  frontDoor(c: Context): Promise<Response | FrontDoor>;
+  termsPending(user: User): boolean;
+  /**
+   * How the audience signs in, for the app's own sign-in page: `codes`, the
+   * sign-in email carries a 6-digit code besides the link
+   * (`POST /auth/sign-in/email-otp`); `inviteOnly`, only invited addresses
+   * may sign in, and nobody signs up.
+   */
+  signInOptions: { codes: boolean; inviteOnly: boolean };
+  /** The front page's intro in a language: `KAMUBASE_SITE_INTRO` as written (content is not translated), else the app's `defaultIntro` in that language. */
+  intro(lang: SiteLang): string;
   /** What deleting an account also removes, one line each, from the apps' delete hooks: for the account page (`/profile`). */
   accountDeleteNotes(lang: SiteLang): string[];
   /**
@@ -1578,30 +1586,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // ui.css is some 400 KB (Tailwind and every Basecoat component): sent gzipped (about 45 KB) where accepted.
   root.get("/_kamubase/:file", (c) => assets.response(c.req.param("file"), { "x-content-type-options": "nosniff" }, c.req.raw) ?? c.json({ error: "Not found" }, 404));
 
-  // What the front door (/ and /sign-in) shows to this request, or where it
-  // sends them: the app's own pages (src/site/front.ts) draw it.
-  const frontDoor = async (c: Context): Promise<Response | FrontDoor> => {
-    const user = auth ? await getUser(c) : null;
-    const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
-    // The first sign-in (or new terms) stops at the door for the terms; then on to next.
-    const termsPending = user ? !termsAccepted(user.id) : false;
-    if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
-    return {
-      intro: introIn(ui.lang),
-      userPool,
-      termsPending,
-      codes: codePlugin !== null,
-      user,
-      passwords,
-      inviteOnly,
-      next,
-      hasRole: user ? (roleStore?.of(user).length ?? 0) > 0 : false,
-      hasPassword: user && passwordOf ? passwordOf.get(user.id) !== undefined : false,
-      linkError: c.req.query("error") !== undefined,
-      deleted: c.req.query("deleted") !== undefined,
-    };
-  };
-
   // The defaults go in last, at the first request: a customer's route for the same path wins.
   let sealed = false;
   const seal = () => {
@@ -1610,9 +1594,25 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     root.route("/", pages);
     cron.seal();
     const door = async (c: Context) => {
-      const state = await frontDoor(c);
-      if (state instanceof Response) return state;
-      return renderPage(c, frontDoorPage({ ...site, intro: state.intro }, ui, state));
+      const user = auth ? await getUser(c) : null;
+      const next = c.req.query("next") !== undefined ? safeNext(c.req.query("next"), "/") : undefined;
+      // The first sign-in (or new terms) stops at the door for the terms; then on to next.
+      const termsPending = user ? !termsAccepted(user.id) : false;
+      if (user && next && next !== "/" && !termsPending) return c.redirect(next, 303);
+      const page = frontDoorPage({ ...site, intro: introIn(ui.lang) }, ui, {
+        userPool,
+        termsPending,
+        codes: codePlugin !== null,
+        user,
+        passwords,
+        inviteOnly,
+        next,
+        hasRole: user ? (roleStore?.of(user).length ?? 0) > 0 : false,
+        hasPassword: user && passwordOf ? passwordOf.get(user.id) !== undefined : false,
+        linkError: c.req.query("error") !== undefined,
+        deleted: c.req.query("deleted") !== undefined,
+      });
+      return renderPage(c, page);
     };
     root.get("/", door);
     root.get("/sign-in", door);
@@ -1693,7 +1693,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       return root.fetch(request);
     },
     getUser,
-    frontDoor,
+    termsPending: (user) => !termsAccepted(user.id),
+    signInOptions: { codes: codePlugin !== null, inviteOnly },
+    intro: introIn,
     accountDeleteNotes: (lang) => userDeleteHooks.map((h) => textOf(h.note, lang)).filter(Boolean),
     requireUser,
     requireRole,

@@ -252,9 +252,6 @@ export interface FrontDoorState {
   codes?: boolean;
 }
 
-/** The front door's state for one request, with the intro in its language (`app.frontDoor`). */
-export type FrontDoor = FrontDoorState & { intro: string };
-
 const paragraphs = (text: string): Html[] =>
   text
     .split(/\n\s*\n/)

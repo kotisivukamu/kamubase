@@ -786,21 +786,28 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   also route the paths itself. An app that keeps more personal data
   (comments, course progress, subscribers) must say so in its own policy.
 - **The public pages are the customer repo's code.** A new repo has
-  `src/site/` (from `templates/base/`, in every app's repo): the front
-  door and `/sign-in` (`front.ts`, drawing `app.frontDoor(c)`: the state
-  above, or the `?next=` redirect), `/profile` (`profile.ts`; the name and
-  `POST /profile/delete` stay the library's), `/privacy` and `/terms`
-  (`legal.ts`, the same texts), and `createApp({ publicShell })`
-  (`shell.ts`): the body of every `renderPage` page, so the blueprints'
-  public pages and the error pages too. They start as copies of the
-  library's defaults, byte for byte (`test/base-template.test.ts` holds
-  them to that), and are mounted on `app.pages`, so a blueprint's own `/`
-  answers first. The library's defaults stay for a repo without them. The
-  shell never draws the operators' pages: the control plane (`/_/*`, also
-  its `panel` door), `/mcp/*` and `/_kamubase/*`, so a broken shell in a
-  repo cannot lock a superadmin out. A change to the door's markup or
-  texts here is made in both places (`frontdoor.ts` and
-  `templates/base/src/site/front.ts`), or the equality test fails.
+  `src/site/` and `public/site/sign-in.js` (from `templates/base/`, in
+  every app's repo): `/` and `/sign-in` (`front.ts`), `/profile`
+  (`profile.ts`), `/privacy` and `/terms` (`legal.ts`), and
+  `createApp({ publicShell })` (`shell.ts`): the body of every
+  `renderPage` page, so the blueprints' public pages and the error pages
+  too. They use only the public API, as any app would: `app.getUser(c)`,
+  `app.termsPending(user)`, `app.signInOptions`, `app.roles.of(user)`,
+  `app.intro(lang)`, `app.accountDeleteNotes(lang)`, `safeNext`, and the
+  HTTP endpoints above; the library's `front.js` serves only its own
+  default door and the control plane's. They start as copies of the
+  library's defaults, byte for byte but for the script
+  (`test/base-template.test.ts` holds them to that; a change to the
+  door's markup or texts is made in both `frontdoor.ts` and
+  `templates/base/src/site/front.ts`), and `test/e2e/site.e2e.ts` signs
+  in through them in Chromium. They are mounted on `app.pages`, so a
+  blueprint's own `/` answers first; a repo without them gets the
+  library's defaults. The shell never draws the operators' pages: the
+  control plane (`/_/*`, also its `panel` door), `/mcp/*` and
+  `/_kamubase/*`, so a broken shell in a repo cannot lock a superadmin out.
+  `sign-in.js` brings a new sign-in back through `/sign-in` (the link's
+  `callbackURL`, and after the code), so the terms are asked before
+  `?next=`; the library's own `front.js` still goes straight to `?next=`.
 - **Site settings** are env, not secret, and one set for every app:
   `KAMUBASE_SITE_NAME` (default the app's, else the hostname),
   `KAMUBASE_SITE_INTRO`, `KAMUBASE_SITE_LOGO_URL` (`https:`; its origin is

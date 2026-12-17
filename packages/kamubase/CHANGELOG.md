@@ -4,7 +4,7 @@
 
 ### New
 
-- The public pages can be the app's own code: `createApp({ publicShell })` draws the header, footer and background of every public page, and `app.frontDoor(c)` gives a page of the app's own what the front door shows (with `app.accountDeleteNotes` for an account page). A new repo has them all in `src/site/`: the front page and sign-in, the account page, privacy and terms, and the shell, ready to edit. The control panel and the agents' pages keep the library's look.
+- The public pages are the app's own code: a new repo has the front page and sign-in, the account page, privacy and terms, and the header and background around every public page in `src/site/`, with the sign-in's browser script in `public/site/sign-in.js`, all ready to edit. They are built on the library's API like any app's pages: `createApp({ publicShell })` for the header and background, `app.termsPending(user)`, `app.signInOptions`, `app.intro(lang)`, `app.accountDeleteNotes(lang)`, `safeNext`, and the sign-in endpoints. The control panel and the agents' pages keep the library's look.
 
 ### Fixes
 

@@ -16,5 +16,5 @@ const app = await createApp({
   publicShell,
 });
 await addRoutes(app);
-addPublicPages(app);
+await addPublicPages(app);
 app.listen();

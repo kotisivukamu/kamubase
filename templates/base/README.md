@@ -12,7 +12,7 @@ here, by the rules in `AGENTS.md`.
 | `package.json` | Depends on `@kamubase/core` only. Code imports `HTTPException`, `Context`, `html` and the rest from it. |
 | `src/server.ts` | Creates the app (`createApp`) with its blueprints and this repo's migrations, adds the routes, listens. |
 | `src/routes.ts` | This repo's own routes: `/site.css` from `public/` (built), and whatever the site needs. |
-| `src/site/` | The public pages, this repo's own code: front page and sign-in, account page, privacy and terms, and the header and background around them. |
+| `src/site/`, `public/site/` | The public pages, this repo's own code: front page and sign-in (with its browser script `public/site/sign-in.js`), account page, privacy and terms, and the header and background around them. They call the library's sign-in API. |
 | `src/<name>/` | A blueprint's code and its `README.md` (paths, role, settings). |
 | `src/ui/site.css` | This site's look: Tailwind 4 with a shadcn/ui theme block. `pnpm build` writes it to `public/site.css` (not committed), loaded last on every page of the instance; the platform's build runs `pnpm build` too. |
 | `src/ui/basecoat/` | Basecoat (MIT), the shadcn/ui-style component CSS and scripts the library's pages are made of, vendored at the version in `VERSION`. Its tokens are imported by `src/ui/site.css`. |

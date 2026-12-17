@@ -3,10 +3,10 @@ import type { SiteLang } from "@kamubase/core";
 import { brand } from "./shell.ts";
 
 // The account page (/profile): a signed-in visitor's name and address, and
-// deleting the account. Edit it freely. The library saves the name
-// (front.js, <form data-kb="name">) and deletes the account
-// (POST /profile/delete, which checks the typed address and removes what
-// the apps hooked in); keep those two forms' fields.
+// deleting the account. Edit it freely. public/site/sign-in.js saves the
+// name (<form data-kb="name">, POST /auth/update-user); the library deletes
+// the account (POST /profile/delete with the typed address, which removes
+// what the apps hooked in too) and sends the browser to /?deleted.
 
 interface Texts {
   account: string;
@@ -120,7 +120,7 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
       title: `${t.account} · ${site.name}`,
       noindex: true,
       layout: "door",
-      scripts: ["/_kamubase/front.js"],
+      scripts: ["/site/sign-in.js"],
       main: html`${head}${error}${me}${remove}${back}`,
     });
   });

@@ -28,12 +28,13 @@ async function setup(lang: SiteLang, own = true, env: Record<string, string> = {
     ...(own ? { publicShell } : {}),
   });
   await addRoutes(app);
-  if (own) addPublicPages(app);
+  if (own) await addPublicPages(app);
   return { app, mail, call: browser(app, BASE) };
 }
 
 // The repo's public pages (src/site/) start as a copy of the library's
-// defaults: until someone edits them, a page is the same byte for byte.
+// defaults: until someone edits them, a page is the same byte for byte,
+// but for its script (the repo's own public/site/sign-in.js, not front.js).
 test("src/site/ draws the same public pages as the library's defaults, signed out and in, in fi, en and sv", async () => {
   for (const lang of ["fi", "en", "sv"] as const) {
     for (const env of [{}, { KAMUBASE_SITE_LANGS: "fi,en,sv", KAMUBASE_SITE_OPERATOR: "Kahvila Oy" }]) {
@@ -43,7 +44,7 @@ test("src/site/ draws the same public pages as the library's defaults, signed ou
         const out: Record<string, string> = {};
         for (const path of ["/", "/sign-in", "/sign-in?next=%2Fadmin", "/?error=x", "/?deleted", "/privacy", "/terms", "/profile", "/profile?error=confirm", "/admin"]) {
           const res = await s.call(path, { cookie, headers: HTML });
-          out[path] = `${res.status} ${res.headers.get("location") ?? ""}\n${(await res.text()).replace(/data-kb-csrf="[^"]*"|name="kb-csrf" value="[^"]*"/g, "").replace(/"(f-[a-z]+)-[0-9a-z]+(-hint)?"/g, '"$1$2"')}`;
+          out[path] = `${res.status} ${res.headers.get("location") ?? ""}\n${(await res.text()).replace(/data-kb-csrf="[^"]*"|name="kb-csrf" value="[^"]*"/g, "").replace(/"(f-[a-z]+)-[0-9a-z]+(-hint)?"/g, '"$1$2"').replace('<script src="/site/sign-in.js" defer>', '<script src="/_kamubase/front.js" defer>')}`;
         }
         return out;
       };
@@ -68,7 +69,7 @@ test("the repo's shell draws the public pages, never the control panel's or the 
     sendEmail: async (m) => void mail.push(m),
     publicShell: ({ layout, main }) => html`<header class="mine">Nakki ${layout}</header><main id="main">${main}</main>`,
   });
-  addPublicPages(app);
+  await addPublicPages(app);
   const call = browser(app, BASE);
   for (const path of ["/", "/sign-in", "/privacy", "/terms"]) assert.match(await (await call(path, { headers: HTML })).text(), /<header class="mine">Nakki (door|page)<\/header>/, path);
   for (const path of ["/_/", "/mcp/sign-in"]) {

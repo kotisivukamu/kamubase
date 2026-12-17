@@ -253,24 +253,35 @@ local), and publishing does not run it.
 
 ## Public pages
 
-Everything a visitor sees is this repo's code, in `src/site/`: change the
-text, markup and look freely (the header with the site's name, the
-background, the sign-in card, the privacy policy). The admin side stays the
-library's and cannot be changed here: `/admin`, the control panel at `/_/`,
-and the agents' pages at `/mcp`.
+Everything a visitor sees is this repo's code: the pages in `src/site/`
+and their browser script `public/site/sign-in.js`. Change the text, markup,
+look and behaviour freely (the header with the site's name, the
+background, the sign-in, the privacy policy). The library is the backend
+they call; the admin side stays the library's and cannot be changed here:
+`/admin`, the control panel at `/_/`, and the agents' pages at `/mcp`.
 
 - `shell.ts` draws the body of every public page around its content
   (`page`, `focus` and `door` layouts), the blueprints' public pages and
   the error pages included. `<head>`, the CSP and the stylesheets stay the
   library's; style with Tailwind in `src/ui/site.css`.
-- `front.ts` is `/` and `/sign-in`. `app.frontDoor(c)` says what to show
-  (signed in or not, the terms still to accept, which sign-ins are on);
-  the library signs people in. Keep the hooks listed at the top of
-  `front.ts` (`data-kb="link"`, `.kb-signin`, `.kb-email-step`, ...) when
-  restyling, or signing in stops working; `pnpm test` checks the main ones.
-- `profile.ts` is `/profile`; the library saves the name and deletes the
-  account (`POST /profile/delete`). `legal.ts` holds the privacy policy and
-  terms: say there what this app keeps beyond the library's own.
+- `front.ts` is `/` and `/sign-in`, `profile.ts` is `/profile`, `legal.ts`
+  holds the privacy policy and terms (say there what this app keeps beyond
+  the library's own).
+- The backend for them: `app.getUser(c)` (the session cookie),
+  `app.termsPending(user)`, `app.signInOptions`, `app.roles.of(user)`,
+  `app.intro(lang)`, `safeNext(path, "/")` for `?next=`, and the HTTP API
+  `sign-in.js` calls: `POST /auth/sign-in/magic-link`,
+  `POST /auth/sign-in/email-otp`, `POST /auth-terms/accept`,
+  `POST /auth/update-user`, `POST /auth/sign-out`, `POST /profile/delete`.
+  The top of `front.ts` lists what each takes. Signing in itself (codes,
+  sessions, limits, the email's text) is the library's.
+- The first sign-in must accept the terms before going on: keep the
+  terms step, and send a signed-in visitor back through `/sign-in` (as
+  `sign-in.js` does) rather than straight to `?next=`.
+- The markup's `data-kb` attributes and `kb-` classes are what
+  `sign-in.js` looks for: change the two together, then try signing in
+  in the preview (`pnpm test` checks the pages and their scripts answer,
+  not a sign-in).
 - The site's name, intro, logo and accent come from the dashboard
   (`app.site`); text written into these files is not translated, so give
   each of `KAMUBASE_SITE_LANGS` its own, as the files do.
