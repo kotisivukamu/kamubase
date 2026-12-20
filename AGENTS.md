@@ -2607,7 +2607,10 @@ Up to 0.2.0 four packages were released (in lockstep until 0.2.0); from
   workflow at the released commit, with all four templates attached
   (`talk.json`, `lms.json`, `news.json`, `base.json`), each depending on
   that version, and `kamubase-browser.tar.gz`, the browser runtime of
-  that version (see "The host seam and the browser runtime"). A release of an older line (below npm's `latest`) is not
+  that version (see "The host seam and the browser runtime"), and the
+  type bundles `kamubase-types-<platform>.tar.gz` (linux-x64 and
+  linux-arm64) with their manifests `kamubase-types-<platform>.json`
+  (see "Type bundles" below). A release of an older line (below npm's `latest`) is not
   marked as GitHub's latest release, and on npm it gets the dist-tag
   `release-<major>.<minor>` (0.x) or `release-<major>`, so npm's `latest`
   never moves back.
@@ -2620,12 +2623,34 @@ Up to 0.2.0 four packages were released (in lockstep until 0.2.0); from
   release-x.y>`, trusted publishing, no token), waits until npmjs serves
   it, then, if the version has a CHANGELOG.md section and no release yet,
   makes every template against npmjs, checks a repo from each installs,
-  typechecks and passes its test, builds the browser runtime, and creates
-  the release with the templates and the runtime attached. Not `changeset publish`: it would publish under
+  typechecks and passes its test, builds the type bundles and the browser
+  runtime, and creates the release with the templates, the type bundles
+  and the runtime attached. Not `changeset publish`: it would publish under
   `latest` and through pnpm, not npm's trusted publishing. Versions are
   immutable; a re-run (run the workflow again on the same branch) only
   adds what is missing. 0.2.0 has no CHANGELOG.md section, so it gets no
   release here.
+
+- **Type bundles** (`scripts/types-bundle.ts`, `test/types-bundle.test.ts`):
+  everything `tsc --noEmit` needs to typecheck an app made from that
+  version's template with no network, for a platform's save check (Studio's
+  studio-check has no egress and installs these instead of running npm, so
+  a core release needs nothing added there). Built from the release's
+  `base.json`: `node_modules/` with `@kamubase/core`, what its types import
+  and `@types/node` at exactly the versions of the template's
+  `pnpm-lock.yaml` (installed flat, no scripts), pruned to `.d.ts`/`.d.mts`/
+  `.d.cts` and `package.json` files (about 12 MB); `typescript/`, the
+  `lib/` of `@typescript/typescript-<platform>` at the lockfile's
+  TypeScript (the native tsc and its lib files, checked against the
+  registry's integrity); and `manifest.json` (`{format, core, typescript,
+  types_node, platform}`). A gzipped ustar tar, reproducible, no links.
+  The `.json` asset is that manifest plus `asset`, `size` and `sha256`
+  (hex, of the .tar.gz). An app's files in a folder beside `node_modules/`
+  find it by walking up, and `typescript/tsc --noEmit -p tsconfig.json`
+  there is the release build's typecheck. Releases from before bundles
+  existed get theirs with `node scripts/types-bundle.ts backfill <version>
+  --out <dir> --upload` (builds from that release's `base.json`, then
+  `gh release upload`, which never replaces an asset).
 
 To release (the release skill, `.claude/skills/release/SKILL.md`, does steps
 1 to 3):

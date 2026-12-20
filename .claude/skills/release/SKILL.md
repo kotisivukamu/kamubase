@@ -19,7 +19,9 @@ in short:
   provenance; an older line under the dist-tag `release-x.y`, never
   `latest`), and creates the GitHub release `@kamubase/core@<version>`,
   notes = that CHANGELOG.md section, with every repo template attached
-  (`talk.json`, `lms.json`, `news.json`, `base.json`).
+  (`talk.json`, `lms.json`, `news.json`, `base.json`), the browser runtime
+  (`kamubase-browser.tar.gz`) and the type bundles
+  (`kamubase-types-<platform>.tar.gz` + `.json`).
 - A hosting platform flags updates by the `### Breaking` and `### Security`
   headings of the notes. A version on npm is immutable: a mistake means a
   new version.
