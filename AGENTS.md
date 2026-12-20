@@ -199,6 +199,10 @@ instance writes a secret, and no value is ever on the volume.
   and with a bucket `KB_SECRET_AWS_ACCESS_KEY_ID` and
   `KB_SECRET_AWS_SECRET_ACCESS_KEY`.
 - `KAMUBASE_INSTANCE_ID` (plain env) is shown in the control plane.
+- `KAMUBASE_PLATFORM_JWKS_URL` and `KAMUBASE_PLATFORM_ISSUER` (plain env,
+  both or neither): the platform's key set and issuer, so `/mcp` takes the
+  platform's signed tokens for a superadmin (its agent, Kotisivukamu
+  Studio), within the app's own setting; see "The platform's agent".
 - **Test data: `KAMUBASE_DEV_SEED`** (a path to an SQL file, in a repo
   `dev/seed.sql`) is for local work and the editor's preview only. At the end
   of `createApp` (migrations and blueprints' `install` done) the file runs
@@ -561,6 +565,9 @@ address, and `/admin` stays the role-holders' area on the regular side.
 - **Your account** (`/_/account`): two-step sign-in (on with the QR code
   and a code, backup codes once; new backup codes; off), password, sign
   out everywhere.
+- **Kotisivukamu Studio's agent** (`/_/platform-agent`, only with
+  `KAMUBASE_PLATFORM_JWKS_URL` set): its access per area or off, and the
+  notice on the overview; see "The platform's agent".
 - **For agents**: `GET /_/api/describe` (a superadmin session) answers in
   one call what the app has: tables with columns, foreign keys and defining
   migration, the hidden tables' names and the rule, roles (with crossSite
@@ -1021,8 +1028,11 @@ change it makes is audited in the superadmin pool as that superadmin, with
 teachers, moderators, editors: the user pool) connects no agent, whatever
 role they hold, even with a superadmin's own address. **Every instance
 serves `/mcp`** (`src/mcp.ts`), those without a user pool too. The platform
-holds no door into the instance: it neither proxies `/mcp` nor has a token
-for it, and the dashboard only reads the public description.
+neither proxies `/mcp` nor holds a token of it; when the instance is
+configured to trust it, the platform may sign a short token that vouches
+for one of the instance's superadmins, for its own agent (Kotisivukamu
+Studio), within a setting the superadmins control (see "The platform's
+agent" below). The dashboard otherwise only reads the public description.
 Tools answer in English, whatever languages the instance speaks (see
 "Languages").
 
@@ -1334,6 +1344,79 @@ the control panel's sign-in and the approval page. claude.ai: Settings,
 Connectors, Add custom connector, the same URL. Remove access on
 `/_/account`, or `claude mcp logout <name>` (which only forgets the token on
 that machine).
+
+### The platform's agent (Kotisivukamu Studio)
+
+Decided 2026-12 (owner-approved): Kotisivukamu Studio's chat agent uses
+each app's own `/mcp` tools without an OAuth click; the platform vouches
+for the person. Off unless the platform sets both (plain env, read in
+`src/config.ts` like `KAMUBASE_OWNER_EMAILS`; one without the other stops
+the start; both are shown in Settings):
+
+- `KAMUBASE_PLATFORM_JWKS_URL`: the platform's public key set (`https:`;
+  `http:` only to localhost), fetched with core's fetch
+  (`createApp({ fetch })`), kept an hour, fetched again at once for a `kid`
+  it does not have (at most once a minute per unknown kid, 6 times a
+  minute in all), so a rotation needs nothing here. Kotisivukamu's is
+  `https://api.kotisivukamu.fi/.well-known/jwks.json`.
+- `KAMUBASE_PLATFORM_ISSUER`: the tokens' `iss`, exactly
+  (`https://api.kotisivukamu.fi`).
+
+**The token** (`src/platformtoken.ts`, Web Crypto only, no dependency, the
+browser runtime too), sent as `Authorization: Bearer <jwt>` to
+`POST https://<host>/mcp` like an OAuth access token (a bearer of three
+base64url parts is taken as the platform's; the OAuth tokens are opaque):
+
+| Part | Value |
+| --- | --- |
+| header `alg` | `EdDSA` (Ed25519, what kotisivukamu signs with), or `ES256` / `RS256` (2048 bits or more) |
+| header `typ` | `kamubase-platform+jwt` (required: no other token of the same key, such as Studio's context cookie, passes) |
+| header `kid` | a key of the JWKS (its `kty`, `crv` and any `alg` must match the header's alg) |
+| `iss` | `KAMUBASE_PLATFORM_ISSUER` |
+| `aud` | this instance's origin (`KAMUBASE_URL`'s, e.g. `https://talk.example.fi`), as a string or a one-element array; nothing else |
+| `sub` | the person's email address |
+| `iat`, `exp` | both required; `exp - iat` at most 3600 s |
+| `nbf` | honoured when present |
+| `agent` | optional display name, default "Kotisivukamu Studio" (control characters dropped, 60 characters) |
+
+60 s of clock difference is tolerated. Checked at every request, like an
+OAuth token: signature, issuer, audience, time, then **`sub` must be a
+current superadmin**: a joined member of `_kamubase_superadmins`, or one the
+platform names in `KAMUBASE_OWNER_EMAILS` who has not signed in yet. Any
+other address is a 403 (`-32003`, "... is not a superadmin of this app");
+a token never makes an account. A token that fails a check is a 401 with
+the reason (and counts against `agent unauthorized`).
+
+**The setting** "platform agent access", one per app, in
+`_kamubase_platform_agent` (hidden; one row: `mode` on or off, `areas`
+JSON area -> level, who changed it and when, last used at, by whom,
+through which agent name). **Default: on, write for every area** (full
+access). A level is stored for each area shown when it is saved; an area
+not in it (an app's area declared later) is write. Off, or every area at
+none, refuses every platform token with a 403 that says so. The token's
+tools are filtered exactly as an approved OAuth connection's
+(`tools/list`, `tools/call` `-32602`, `whoami`'s `access`, the server's
+instructions), with the same limits (`agent request`, `agent person`,
+`agent write`) keyed by the superadmin; the client id is
+`kamubase-platform`. Every change through it is audited as the superadmin
+with `via` = `agent: <agent claim>`, as an OAuth agent's.
+
+**In the control plane** (only while `KAMUBASE_PLATFORM_JWKS_URL` is set):
+`/_/platform-agent` (under Settings in the breadcrumbs; linked from the notice and
+the account page) shows the access in words and when it was last used,
+the approval page's rows per area (none, read, write) with Save, and Turn
+off (Turn on when off). Raising any area (or turning it on) needs a fresh
+sign-in, as giving a role does; limiting or turning off does not. Audited
+`platform_agent.access` (detail: the access in words, or `off`). At full
+access the overview (`/_/`) and the account page carry a warning notice
+(`cptext.platformAgent.noticeFull`: "Kotisivukamu Studion agentilla on
+täysi pääsy tämän sovelluksen tietoihin, käyttäjiin ja lokeihin. Tiedot
+lähetetään tekoälymallille käsiteltäviksi. Suosittelemme rajaamaan
+pääsyä.") with "Rajaa työkaluja" and "Poista käytöstä"; when limited, a
+quiet line with the access and the same link; off, nothing. The account
+page's connected agents list has the platform's agent first (its badge,
+the access, last used, the link). The public description gets
+`kamubase.platform_agent: { issuer }`. Tests: `test/platform-agent.test.ts`.
 
 **Tables** (hidden, see the rule above): the plugin's, renamed into the
 superadmin pool: `_kamubase_superadmin_oauth_client`, `..._oauth_access_token`,

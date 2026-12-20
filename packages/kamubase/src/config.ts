@@ -51,6 +51,15 @@ export interface Config {
    * image's entrypoint; AGENTS.md, "Continuous backup"). Missing = off.
    */
   backup?: BackupConfig;
+  /**
+   * The platform's key set (env `KAMUBASE_PLATFORM_JWKS_URL`): with
+   * `platformIssuer`, /mcp also takes the platform's signed tokens for a
+   * superadmin (Kotisivukamu Studio's agent; AGENTS.md, "The platform's
+   * agent"). Both unset = off.
+   */
+  platformJwksUrl?: string;
+  /** The `iss` of the platform's tokens (env `KAMUBASE_PLATFORM_ISSUER`), exactly. */
+  platformIssuer?: string;
 }
 
 export interface BackupConfig {
@@ -177,7 +186,25 @@ export function loadConfig(env: Env = readEnv()): Config {
     clientIpHeader: clientIpHeaderOf(env),
     mailAllowPrivate: env.KAMUBASE_MAIL_ALLOW_PRIVATE === "1",
     backup: loadBackup(env),
+    ...loadPlatform(env),
   };
+}
+
+/** The platform's agent tokens: both settings or neither; the key set over https (http only to this machine, for development). */
+function loadPlatform(env: Env): Pick<Config, "platformJwksUrl" | "platformIssuer"> {
+  const jwks = env.KAMUBASE_PLATFORM_JWKS_URL?.trim() ?? "";
+  const issuer = env.KAMUBASE_PLATFORM_ISSUER?.trim() ?? "";
+  if (!jwks && !issuer) return {};
+  if (!jwks || !issuer) throw new Error("KAMUBASE_PLATFORM_JWKS_URL and KAMUBASE_PLATFORM_ISSUER go together: set both, or neither");
+  let url: URL;
+  try {
+    url = new URL(jwks);
+  } catch {
+    throw new Error("KAMUBASE_PLATFORM_JWKS_URL must be a URL");
+  }
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("KAMUBASE_PLATFORM_JWKS_URL must be https:");
+  return { platformJwksUrl: jwks, platformIssuer: issuer };
 }
 
 /** On when the platform set a replica (the bucket), or a folder for one in development. */

@@ -83,6 +83,30 @@ export function ensureAgentGrants(db: DatabaseSync, userTable: string): void {
   );
 }
 
+/**
+ * The platform's agent (Kotisivukamu Studio, mcp.ts): one row, the
+ * superadmins' setting for it. `mode` on or off; `areas` the levels set per
+ * area (JSON, area -> level; an area not in it is write); who changed it
+ * last; when it was last used, by which superadmin, through which agent.
+ */
+export const PLATFORM_AGENT_TABLE = "_kamubase_platform_agent";
+
+export function ensurePlatformAgent(db: DatabaseSync): void {
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS ${PLATFORM_AGENT_TABLE} (
+       id INTEGER PRIMARY KEY CHECK (id = 1),
+       mode TEXT NOT NULL DEFAULT 'on' CHECK (mode IN ('on', 'off')),
+       areas TEXT NOT NULL DEFAULT '{}',
+       updated_at TEXT,
+       updated_by TEXT,
+       last_used_at TEXT,
+       last_used_by TEXT,
+       last_agent TEXT
+     )`,
+  );
+  db.exec(`INSERT OR IGNORE INTO ${PLATFORM_AGENT_TABLE} (id) VALUES (1)`);
+}
+
 /** Ends one connection, or all of a superadmin's (no client): tokens, refresh tokens, approvals and grant rows. Answers whether anything went. */
 export function endAgents(db: DatabaseSync, userId: string, clientId?: string): boolean {
   const and = clientId === undefined ? "" : " AND clientId = ?";

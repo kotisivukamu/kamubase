@@ -11,7 +11,11 @@ with one SQLite database, and comes with:
 - mail, file storage (local or S3), scheduled jobs and rate limits
 - an MCP endpoint at `/mcp`, so superadmins can run the app from their own
   agents, with the access per area they approve (none, read or write),
-  every change audited (end users never use it)
+  every change audited (end users never use it); with
+  `KAMUBASE_PLATFORM_JWKS_URL` and `KAMUBASE_PLATFORM_ISSUER` set, also
+  for the hosting platform's agent (Kotisivukamu Studio) on a superadmin's
+  behalf, within a per-app setting in the admin panel (full access by
+  default, limit per area or turn off)
 
 ```ts
 import { createApp } from "@kamubase/core";

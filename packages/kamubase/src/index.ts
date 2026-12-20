@@ -201,7 +201,7 @@ export interface CreateAppOptions {
   roles?: RoleDefinition[];
   /** Replaces the send-API/log mailer; tests use it to capture messages. Returning nothing counts as logged. */
   sendEmail?: SendEmailOverride;
-  /** Reaches the platform's mail API (sends, events). Default the global fetch; tests stub it. */
+  /** Reaches the platform's mail API (sends, events) and its agent key set (KAMUBASE_PLATFORM_JWKS_URL). Default the global fetch; tests stub it. */
   fetch?: typeof fetch;
   /** Extra CA certificates (PEM) the SMTP client of `app.mailer` trusts besides the system's; for tests with a local server. */
   smtpCa?: string;
@@ -1381,6 +1381,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       write: (c, key) => limits.agentWrite.check(c, key),
     },
     renderPage,
+    fetch: options.fetch ?? fetch,
+    platform: config.platformJwksUrl && config.platformIssuer ? { jwksUrl: config.platformJwksUrl, issuer: config.platformIssuer } : undefined,
   });
 
   // After a link sign-in the front door offers a password; Better Auth's setPassword is server-only.
@@ -1529,6 +1531,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       ["KAMUBASE_INSTANCE_ID", config.instanceId],
       ["KAMUBASE_MAIL_ALLOW_PRIVATE", config.mailAllowPrivate ? "1" : ""],
       ["KAMUBASE_CLIENT_IP_HEADER", config.clientIpHeader ?? "none (TCP peer)"],
+      ["KAMUBASE_PLATFORM_JWKS_URL", config.platformJwksUrl ?? ""],
+      ["KAMUBASE_PLATFORM_ISSUER", config.platformIssuer ?? ""],
     ];
     for (const [name, value] of listed) out.push({ name, value, source: from(name, "default") });
     return out;

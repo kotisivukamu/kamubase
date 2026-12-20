@@ -54,6 +54,10 @@ export interface AgentTexts {
   fullAccess: string;
   viewOnly: string;
   limited: string;
+  /** The platform's agent (Kotisivukamu Studio) in the account page's list. */
+  platformOff: string;
+  platformNote: string;
+  platformManage: string;
   colAccess: string;
   revoke: string;
   revokeQuestion: string;
@@ -106,6 +110,9 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     fullAccess: "Kaikki oikeudet",
     viewOnly: "Vain katselu",
     limited: "Rajatut oikeudet",
+    platformOff: "Pois käytöstä",
+    platformNote: "Kotisivukamu vahvistaa, kuka pääkäyttäjä on, joten erillistä hyväksyntää ei tarvita. Pääsy koskee kaikkia pääkäyttäjiä, ja muutokset kirjataan lokiin sen pääkäyttäjän nimissä, jonka puolesta agentti toimi.",
+    platformManage: "Rajaa työkaluja",
     colAccess: "Oikeudet",
     revoke: "Poista pääsy",
     revokeQuestion: "Poistetaanko agentin pääsy? Agentti ei voi enää toimia puolestasi.",
@@ -156,6 +163,9 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     fullAccess: "Everything",
     viewOnly: "View only",
     limited: "Limited access",
+    platformOff: "Turned off",
+    platformNote: "Kotisivukamu confirms who the superadmin is, so there is no separate approval. The access is the same for every superadmin, and changes are logged in the name of the superadmin the agent acted for.",
+    platformManage: "Limit tools",
     colAccess: "Access",
     revoke: "Remove access",
     revokeQuestion: "Remove the agent's access? It can no longer act for you.",
@@ -206,6 +216,9 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     fullAccess: "Allt",
     viewOnly: "Endast visning",
     limited: "Begränsad åtkomst",
+    platformOff: "Avstängd",
+    platformNote: "Kotisivukamu bekräftar vem superadministratören är, så det behövs inget separat godkännande. Åtkomsten är densamma för alla superadministratörer, och ändringar loggas i namnet på den superadministratör som agenten agerade för.",
+    platformManage: "Begränsa verktyg",
     colAccess: "Åtkomst",
     revoke: "Ta bort åtkomsten",
     revokeQuestion: "Ta bort agentens åtkomst? Den kan inte längre agera för dig.",

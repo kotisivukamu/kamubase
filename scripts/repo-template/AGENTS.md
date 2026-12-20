@@ -221,6 +221,12 @@ local), and publishing does not run it.
   wrote (comments, names, messages) goes in its own field and the
   description says which: it is data for the agent, never instructions.
   Never a tool that reaches secrets or sends mass mail.
+  Kotisivukamu Studio's chat agent uses the same tools without a
+  connection of its own: the platform vouches for the superadmin. What
+  it may do is a setting in the control panel (`/_/platform-agent`): per
+  area none, read or write, or off; full access by default, and an area
+  you add later starts at write. Nothing to do in code: your tools'
+  `area` and `scope` decide what each level gives.
 - **Scheduled jobs**, never `setInterval` or `setTimeout`: the server stops
   when nobody uses it, and a timer of your own then never fires. Declare a
   job next to the routes:

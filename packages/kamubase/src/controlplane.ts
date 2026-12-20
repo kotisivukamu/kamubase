@@ -51,6 +51,7 @@ import type { BackupHealth } from "./backup.ts";
 //   /_/backup      a consistent snapshot, the CSV exports
 //   /_/settings    site settings and where each is set, secret names, superadmins, migrations, test mail
 //   /_/account     the superadmin's own password, two-step sign-in, sessions and agents
+//   /_/platform-agent  Kotisivukamu Studio's agent: its access per area, or off (with the platform's key set configured)
 //   /_/two-factor  the sign-in step that asks for the code
 //   /_/api/describe  the instance as JSON for an agent
 
@@ -129,7 +130,7 @@ export interface CpDeps {
   /** A session from this instance's own pages that is signed in but still owes its second factor, or null. */
   pendingSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
   /** The superadmin's connected agents (mcp.ts): the account page lists them, with revoke. */
-  agents: Pick<Agents, "accountCards" | "revoke">;
+  agents: Pick<Agents, "accountCards" | "revoke" | "platform">;
 }
 
 /** Who did it: a superadmin, in the control plane or through an agent (`via` "agent: <name>"). */
@@ -537,8 +538,85 @@ ${panelFoot()}
       : "";
     return page(c, s, {
       title: t.nav.overview,
-      main: html`${flash(c)}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
+      main: html`${flash(c)}${platformNotice()}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
     });
+  });
+
+  // ---------- The platform's agent (Kotisivukamu Studio) ----------
+
+  const pt = inRequestLang((l) => cpTexts(l).platformAgent, () => site.lang);
+  const offForm = (variant: "ghost" | "danger-outline") =>
+    ui.form({
+      action: "/_/platform-agent",
+      hidden: { mode: "off" },
+      body: ui.button({ label: pt.turnOff, type: "submit", size: "sm", variant, confirm: { text: pt.confirmOff, confirmLabel: pt.turnOff, danger: true } }),
+    });
+  /**
+   * On the overview and the account page while the platform's key set is
+   * configured: full access is a warning with the way to limit it or turn
+   * it off; limited access a quiet line saying what it is; off, nothing.
+   */
+  const platformNotice = (): Content => {
+    const p = d.agents.platform;
+    if (!p) return "";
+    const v = p.view();
+    if (v.access === "off") return "";
+    if (v.access === "full") {
+      return ui.alert({
+        tone: "warning",
+        icon: "alert",
+        text: pt.noticeFull,
+        actions: html`${ui.button({ label: pt.limit, href: "/_/platform-agent", size: "sm", variant: "secondary" })}${offForm("ghost")}`,
+      });
+    }
+    return html`<p class="text-sm text-muted-foreground kb-platform-agent-line" data-kb-platform-agent-line>${pt.limitedLine(v.summary)} <a href="/_/platform-agent">${pt.limit}</a></p>`;
+  };
+
+  const platformOf = () => {
+    const p = d.agents.platform;
+    if (!p) throw new HTTPException(404, { message: "Not found" });
+    return p;
+  };
+  root.get("/_/platform-agent", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const p = platformOf();
+    const v = p.view();
+    const on = v.mode === "on";
+    const state = ui.card({
+      title: pt.title,
+      description: pt.intro,
+      body: ui.dl([
+        [pt.access, v.summary],
+        [pt.lastUsed, v.lastUsedAt ? html`${time(v.lastUsedAt)}${v.lastUsedBy ? ` (${v.lastUsedBy})` : ""}` : pt.never],
+      ]),
+      footer: on ? { actions: offForm("danger-outline") } : undefined,
+    });
+    const levels = ui.card({
+      title: pt.areasTitle,
+      description: pt.areasText,
+      form: { method: "post", action: "/_/platform-agent" },
+      body: html`<input type="hidden" name="mode" value="on"><div class="kb-grant-areas">${p.rows(v.levels)}</div>`,
+      footer: { actions: ui.button({ label: on ? t.save : pt.turnOn, type: "submit", variant: "primary", size: "sm" }) },
+    });
+    return page(c, s, {
+      title: pt.title,
+      width: "narrow",
+      current: "/_/settings",
+      breadcrumbs: [{ label: t.nav.settings, href: "/_/settings" }, { label: pt.title }],
+      main: html`${flash(c)}${c.req.query("error") === "reauth" ? reauthCard("/_/platform-agent") : ""}${!on ? ui.alert({ tone: "neutral", text: pt.offLine }) : ""}<div class="kb-settings">${state}${levels}</div>`,
+    });
+  });
+  root.post("/_/platform-agent", async (c) => {
+    const s = await d.requireSuperadmin(c);
+    const p = platformOf();
+    const body = await form(c);
+    const mode = body.mode === "off" ? "off" : "on";
+    const grant = p.grantFromForm(body);
+    // Giving the agent more is handing out power: a fresh sign-in, as for a role. Limiting it or turning it off needs none.
+    if (p.raises(mode, grant) && !isFresh(s)) return back(c, "/_/platform-agent", { error: "reauth" });
+    const saved = p.save(s.email, mode, grant);
+    act({ email: s.email }, "platform_agent.access", null, saved.summary);
+    return back(c, "/_/platform-agent", { done: saved.mode === "off" ? "platformOff" : "platformSaved" });
   });
 
   // ---------- Re-auth, account ----------
@@ -671,7 +749,7 @@ ${panelFoot()}
       description: t.account.description,
       width: "narrow",
       current: "/_/account",
-      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
+      main: html`${flash(c)}${platformNotice()}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
     });
   });
 
