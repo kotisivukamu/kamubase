@@ -110,8 +110,29 @@ function watch(page: Page) {
 
 const VIEWS = [
   { name: "desktop", viewport: { width: 1280, height: 860 } },
-  { name: "phone", viewport: { width: 390, height: 844 } },
+  { name: "phone", viewport: { width: 360, height: 780 } },
 ] as const;
+
+/** The public header (the repo's src/site/shell.ts) is one row, and its inner width lines up with the main column. */
+async function headerFits(page: Page, where: string) {
+  const box = await page.evaluate(() => {
+    const bar = document.querySelector(".kb-topbar")!.getBoundingClientRect();
+    const inner = document.querySelector(".kb-topbar-inner")!.getBoundingClientRect();
+    const main = document.querySelector(".kb-page-main")!.getBoundingClientRect();
+    const rows = new Set([...document.querySelectorAll(".kb-topbar-inner > *")].map((el) => { const r = el.getBoundingClientRect(); return Math.round((r.top + r.bottom) / 16); }));
+    return { bar: bar.height, rows: rows.size, inner: [inner.left, inner.right], main: [main.left, main.right], overflow: document.documentElement.scrollWidth - window.innerWidth };
+  });
+  assert.ok(box.bar <= 64 && box.rows === 1, `header in one row at ${where}: ${JSON.stringify(box)}`);
+  assert.deepEqual(box.inner.map(Math.round), box.main.map(Math.round), `header and column line up at ${where}`);
+  assert.ok(box.overflow <= 0, `no sideways scroll at ${where}: ${box.overflow}px`);
+}
+
+/** Opens the public header's account menu and picks an item. */
+async function accountMenu(page: Page, item: string, role: "menuitem" | "menuitemradio" = "menuitem") {
+  const bar = page.getByRole("banner");
+  await bar.locator("#kb-account-trigger").click();
+  await bar.getByRole(role, { name: item }).click();
+}
 
 /** Screenshots of the page as it is now, at both widths, light and dark. */
 async function shoot(page: Page, name: string) {
@@ -197,7 +218,11 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await page.goto("/");
   await page.getByText("Kursseja ei ole vielä julkaistu.").waitFor();
   assert.equal(await page.title(), "Leipomokoulu");
-  assert.equal(await page.locator(".brand .kb-brand-name").textContent(), "Leipomokoulu");
+  assert.equal(await page.getByRole("banner").locator(".kb-brand .kb-brand-name").textContent(), "Leipomokoulu");
+  // The header is the app's public shell: a sign-in link, and no teachers' door of its own.
+  await page.getByRole("banner").getByRole("link", { name: "Kirjaudu" }).waitFor();
+  assert.equal(await page.getByText("Opettajien kirjautuminen").count(), 0);
+  assert.equal(await page.locator('a[href="/admin"]').count(), 0);
   // The watchers work: an inline style is a CSP violation, and console errors are caught.
   await page.evaluate(() => {
     const style = document.createElement("style");
@@ -239,7 +264,20 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await tp.waitForURL(`${base}/admin/courses`);
   await tp.getByText("Ei vielä kursseja").waitFor();
   await shoot(tp, "teacher-courses-empty");
-  await tp.goto("/admin");
+  // The public pages lead a role-holder to the admin area through the account menu.
+  await tp.goto("/");
+  await tp.getByText("Kursseja ei ole vielä julkaistu.").waitFor();
+  await headerFits(tp, "the teacher's front page");
+  await tp.getByRole("banner").locator("#kb-account-trigger").click();
+  await tp.getByRole("banner").getByRole("menuitem", { name: "Hallinta" }).waitFor();
+  await tp.waitForTimeout(300);
+  await tp.screenshot({ path: join(shots, "teacher-public-menu.png"), animations: "disabled" });
+  await tp.setViewportSize({ width: 360, height: 780 });
+  await tp.waitForTimeout(300);
+  await tp.screenshot({ path: join(shots, "teacher-public-menu-phone.png"), animations: "disabled" });
+  await tp.setViewportSize({ width: 1280, height: 720 });
+  await tp.getByRole("banner").getByRole("menuitem", { name: "Hallinta" }).click();
+  await tp.waitForURL(`${base}/admin`);
   await tp.getByText("Luo ensimmäinen kurssi").waitFor();
   await tp.locator(".kb-account .badge", { hasText: "Opettaja" }).waitFor();
   await shoot(tp, "teacher-home");
@@ -491,8 +529,16 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await sp.emulateMedia({ media: "screen" });
   // The student's own account page, from the header.
   await sp.goto("/courses/leivonnan-perusteet");
-  await sp.getByRole("banner").getByRole("link", { name: "Oma tili" }).click();
+  await sp.getByRole("heading", { level: 1, name: "Leivonnan perusteet" }).waitFor();
+  for (const view of VIEWS) {
+    await sp.setViewportSize(view.viewport);
+    await headerFits(sp, `a course page, ${view.name}`);
+  }
+  await sp.setViewportSize({ width: 1280, height: 720 });
+  assert.equal(await sp.getByRole("banner").getByRole("menuitem", { name: "Hallinta" }).count(), 0, "a student has no admin link");
+  await accountMenu(sp, "Oma tili");
   await sp.waitForURL(`${base}/profile`);
+  await headerFits(sp, "the account page");
   await sp.getByText("Poista tili", { exact: true }).click();
   await sp.getByText("Edistymisesi poistetaan.").waitFor();
   await shoot(sp, "student-account");
@@ -540,22 +586,21 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   }
   await phoneTeacher.close();
 
-  // The header's language switch: a plain form post that brings the student back to the same page in English, and back.
+  // The languages in the account menu: the same page again in English, and back.
   const here = new URL(sp.url()).pathname;
-  await sp.getByRole("banner").getByRole("button", { name: "Kieli: Suomi" }).click();
-  await sp.getByRole("banner").getByRole("menuitemradio", { name: "English" }).click();
-  await sp.getByRole("banner").getByRole("button", { name: "Sign out" }).waitFor();
+  await accountMenu(sp, "English", "menuitemradio");
+  await sp.waitForFunction(() => document.documentElement.lang === "en");
+  await sp.getByRole("banner").getByRole("button", { name: /Account menu/ }).waitFor();
   assert.equal(new URL(sp.url()).pathname, here);
-  assert.equal(await sp.evaluate(() => document.documentElement.lang), "en");
   await shoot(sp, "student-english");
-  await sp.getByRole("banner").getByRole("button", { name: "Language: English" }).click();
-  await sp.getByRole("banner").getByRole("menuitemradio", { name: "Suomi" }).click();
-  await sp.getByRole("banner").getByRole("button", { name: "Kirjaudu ulos" }).waitFor();
-  assert.equal(await sp.evaluate(() => document.documentElement.lang), "fi");
+  await accountMenu(sp, "Suomi", "menuitemradio");
+  await sp.waitForFunction(() => document.documentElement.lang === "fi");
+  await sp.getByRole("banner").getByRole("button", { name: /Tilivalikko/ }).waitFor();
 
-  // Sign out from the header.
-  await sp.getByRole("button", { name: "Kirjaudu ulos" }).click();
+  // Sign out from the account menu.
+  await accountMenu(sp, "Kirjaudu ulos");
   await sp.getByRole("banner").getByRole("link", { name: "Kirjaudu" }).waitFor();
+  await shoot(sp, "signed-out-course");
 
   for (const context of [anon, teacherCtx, studentCtx, mobile, dark]) await context.close();
   writeFileSync(join(shots, "problems.txt"), problems.join("\n"));

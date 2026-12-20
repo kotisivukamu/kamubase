@@ -2,11 +2,14 @@
 // server.ts of a repo made from it makes one (blueprints/<name>/server.ts),
 // with the test overrides (config, env, a captured mailer, a stubbed fetch).
 // The return value is the app with the blueprint's API on it, the shape the
-// tests were written against.
+// tests were written against. The LMS also gets the base template's public
+// pages and shell (templates/base/src/site), as its repo's server.ts mounts
+// them: its student pages are drawn inside that shell.
 import { type App, type Config, createApp, type Env, type SendEmailOverride } from "../packages/kamubase/dist/index.js";
 import { COMMENTS_INTRO, comments, type Comments, type CommentsOptions } from "../blueprints/comments/src/comments/index.ts";
 import { COURSES_INTRO, COURSES_SITE_NAME, type Courses, courses, type CoursesOptions, coursesSignIn } from "../blueprints/courses/src/courses/index.ts";
 import { type Newsletter, newsletter, NEWSLETTER_INTRO, type NewsletterOptions } from "../blueprints/newsletter/src/newsletter/index.ts";
+import { addPublicPages, publicShell } from "../templates/base/src/site/index.ts";
 
 interface Common {
   config?: Config;
@@ -41,7 +44,9 @@ export async function createLms(options: LmsOptions = {}): Promise<Lms> {
     auth: coursesSignIn,
     blueprints: [bp],
     migrations: options.migrations,
+    publicShell,
   });
+  await addPublicPages(app);
   return Object.assign(app, app.blueprint(bp));
 }
 
