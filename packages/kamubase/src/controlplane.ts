@@ -1955,6 +1955,17 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
         rows: d.settings().map((x) => [html`<span class="font-mono">${x.name}</span>`, x.value || html`<span class="text-muted-foreground">—</span>`, html`<span class="font-mono text-muted-foreground">${x.source}</span>`]),
       }),
     });
+    // Kotisivukamu Studio's agent, with the platform's key set configured: its access now and the way to change it.
+    const pv = d.agents.platform?.view();
+    const platformCard = pv
+      ? ui.card({
+          title: pt.title,
+          description: pt.settingsText,
+          body: ui.dl([[pt.access, pv.summary]]),
+          footer: { actions: ui.button({ label: pt.limit, href: "/_/platform-agent", size: "sm", variant: "secondary", icon: "settings" }) },
+          attrs: { "data-kb-platform-agent-settings": "" },
+        })
+      : "";
     const secrets = d.secretNames();
     const secretCard = ui.card({
       title: t.settings.secrets,
@@ -2040,7 +2051,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     return page(c, s, {
       title: t.nav.settings,
       description: t.settings.description,
-      main: html`${flash(c)}${ok ? "" : reauthCard("/_/settings")}<div class="kb-settings">${recommend}${settings}${secretCard}${superadmins}${mailServers}${migrations}${mailTest}</div>`,
+      main: html`${flash(c)}${ok ? "" : reauthCard("/_/settings")}<div class="kb-settings">${recommend}${settings}${platformCard}${secretCard}${superadmins}${mailServers}${migrations}${mailTest}</div>`,
     });
   });
 

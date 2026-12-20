@@ -86,7 +86,9 @@ export function ensureAgentGrants(db: DatabaseSync, userTable: string): void {
 /**
  * The platform's agent (Kotisivukamu Studio, mcp.ts): one row, the
  * superadmins' setting for it. `mode` on or off; `areas` the levels set per
- * area (JSON, area -> level; an area not in it is write); who changed it
+ * area (JSON, area -> level); `limited` whether the last saved setting was less than
+ * full access (then an area not in `areas`, one the app declared later, is
+ * none; while it was never limited, write); who changed it
  * last; when it was last used, by which superadmin, through which agent.
  */
 export const PLATFORM_AGENT_TABLE = "_kamubase_platform_agent";
@@ -97,6 +99,7 @@ export function ensurePlatformAgent(db: DatabaseSync): void {
        id INTEGER PRIMARY KEY CHECK (id = 1),
        mode TEXT NOT NULL DEFAULT 'on' CHECK (mode IN ('on', 'off')),
        areas TEXT NOT NULL DEFAULT '{}',
+       limited INTEGER NOT NULL DEFAULT 0,
        updated_at TEXT,
        updated_by TEXT,
        last_used_at TEXT,

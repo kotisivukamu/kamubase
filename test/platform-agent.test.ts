@@ -183,7 +183,7 @@ test("refused with 403: an address that is not a superadmin; no account is made 
   assert.equal((app.db.prepare("SELECT count(*) AS n FROM _kamubase_superadmins WHERE email = 'vieras@example.fi'").get() as { n: number }).n, 0);
 });
 
-test("the setting: limited access filters the tools as an approval does, off refuses, a new area is write, every change audited", async () => {
+test("the setting: limited access filters the tools as an approval does, off refuses, a new area stays closed, every change audited", async () => {
   const { app, call, token, tools, setAccess, superadmin } = await setup();
   const t = await token();
   // Data read only, notes write, everything else none.
@@ -199,10 +199,11 @@ test("the setting: limited access filters the tools as an approval does, off ref
   const audit = app.db.prepare("SELECT actor, detail FROM _kamubase_audit WHERE action = 'platform_agent.access' ORDER BY id DESC").get() as any;
   assert.equal(audit.actor, OWNER);
   assert.match(audit.detail, /Data|Tiedot/);
-  // An area the app declares later is write.
+  // An area the app declares after the setting was limited is none: nothing opens by itself.
   app.toolArea({ name: "later", title: { fi: "Myöhempi", en: "Later" } });
   app.tool({ name: "later_do", area: "later", title: "Do", description: "Does.", scope: "write", handler: () => ({ ok: true }) });
-  assert.ok((await tools(t)).includes("later_do"));
+  assert.ok(!(await tools(t)).includes("later_do"));
+  assert.equal((await callTool(call, t, "whoami")).result.areas.find((a: any) => a.area === "later").level, "none");
   // Off: every token is refused with 403, saying where to turn it on.
   assert.match((await setAccess({ mode: "off" })) ?? "", /done=platformOff/);
   const off = await rpc(call, t, "tools/list");
@@ -217,6 +218,28 @@ test("the setting: limited access filters the tools as an approval does, off ref
   // The page shows the form with the levels kept for turning it on again.
   const page = await (await call("/_/platform-agent", { cookie: await superadmin() })).text();
   assert.match(page, /name="area_data"/);
+});
+
+test("a new area is write while the setting is the untouched full access, and again after full access is saved", async () => {
+  const { app, call, token, tools, setAccess, superadmin } = await setup();
+  const t = await token();
+  app.toolArea({ name: "later", title: { fi: "Myöhempi", en: "Later" } });
+  app.tool({ name: "later_do", area: "later", title: "Do", description: "Does.", scope: "write", handler: () => ({ ok: true }) });
+  assert.ok((await tools(t)).includes("later_do"));
+  // Saved at full access (every area at its highest): still the default's rule.
+  await setAccess({ mode: "on", area_data: "write", area_notes: "write", area_users: "write", area_files: "write", area_monitoring: "read", area_settings: "write", area_later: "write" });
+  app.toolArea({ name: "after", title: { fi: "Jälkeen", en: "After" } });
+  app.tool({ name: "after_do", area: "after", title: "Do", description: "Does.", scope: "read", handler: () => ({ ok: true }) });
+  assert.ok((await tools(t)).includes("after_do"));
+  // Turning off and on again keeps a limited setting limited.
+  await setAccess({ mode: "on", area_data: "read", area_notes: "none", area_users: "none", area_files: "none", area_monitoring: "none", area_settings: "none", area_later: "none", area_after: "none" });
+  await setAccess({ mode: "off" });
+  app.toolArea({ name: "third", title: { fi: "Kolmas", en: "Third" } });
+  app.tool({ name: "third_do", area: "third", title: "Do", description: "Does.", scope: "read", handler: () => ({ ok: true }) });
+  // The page's form, which turning it on posts, offers the new area at none.
+  const page = await (await call("/_/platform-agent", { cookie: await superadmin() })).text();
+  assert.match(page, /<input[^>]*name="area_third"[^>]*value="none"[^>]*checked|<input[^>]*value="none"[^>]*name="area_third"[^>]*checked/);
+  assert.equal((await rpc(call, t, "tools/list")).status, 403);
 });
 
 test("JWKS rotation: a token with a new kid fetches the key set again; an unknown kid does not refetch on every request", async () => {
@@ -245,6 +268,9 @@ test("the notice: a warning on the overview and the account page at full access,
   // The connected agents list names the platform's agent, with when it was last used.
   await rpc(call, await token(), "tools/list");
   const listed = await (await call("/_/account", { cookie })).text();
+  // Settings links the page too, with the access now.
+  const settings = await (await call("/_/settings", { cookie })).text();
+  assert.match(settings, /data-kb-platform-agent-settings[\s\S]*href="\/_\/platform-agent"/);
   assert.match(listed, /data-kb-platform-agent/);
   assert.match(listed, /Kotisivukamu Studio/);
   assert.match(listed, /<time datetime=/);
@@ -263,6 +289,7 @@ test("feature off without the env: no notice, no settings page, a JWT is just an
   const overview = await (await call("/_/", { cookie })).text();
   assert.doesNotMatch(overview, /platform-agent|Kotisivukamu Studio/);
   assert.equal((await call("/_/platform-agent", { cookie })).status, 404);
+  assert.doesNotMatch(await (await call("/_/settings", { cookie })).text(), /platform-agent/);
   const r = await rpc(call, await token(), "tools/list");
   assert.equal(r.status, 401);
   assert.equal(r.body.error.message, "The token is not valid");

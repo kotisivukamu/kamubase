@@ -440,18 +440,25 @@ export function mountAgents(d: AgentDeps): Agents {
     ? createPlatformVerifier({ jwksUrl: d.platform.jwksUrl, issuer: d.platform.issuer, audience: new URL(d.base).origin, fetch: d.fetch ?? fetch })
     : null;
   if (verifier) ensurePlatformAgent(db);
-  type PlatformRow = { mode: "on" | "off"; areas: string; last_used_at: string | null; last_used_by: string | null; last_agent: string | null };
+  type PlatformRow = { mode: "on" | "off"; areas: string; limited: number; last_used_at: string | null; last_used_by: string | null; last_agent: string | null };
   const platformRow = (): PlatformRow =>
-    (db.prepare(`SELECT mode, areas, last_used_at, last_used_by, last_agent FROM ${PLATFORM_AGENT_TABLE} WHERE id = 1`).get() as PlatformRow | undefined) ?? {
+    (db.prepare(`SELECT mode, areas, limited, last_used_at, last_used_by, last_agent FROM ${PLATFORM_AGENT_TABLE} WHERE id = 1`).get() as PlatformRow | undefined) ?? {
       mode: "on",
       areas: "{}",
+      limited: 0,
       last_used_at: null,
       last_used_by: null,
       last_agent: null,
     };
-  /** The platform's grant as it applies: off, every area none; on, each area its stored level, write where none is stored (a new area too). */
-  const platformGrant = (mode: "on" | "off", stored: AgentGrant): AgentGrant =>
-    Object.fromEntries([...areaNames].map((name) => [name, mode === "off" ? "none" : (stored[name] ?? "write")])) as AgentGrant;
+  /**
+   * The platform's grant as it applies: off, every area none; on, each area
+   * its stored level. An area with none stored (one the app declared later)
+   * is write while the setting is the untouched full access, none once a
+   * superadmin has limited it: nothing opens by itself after they chose to limit.
+   */
+  const platformGrant = (mode: "on" | "off", stored: AgentGrant, limited: boolean): AgentGrant =>
+    Object.fromEntries([...areaNames].map((name) => [name, mode === "off" ? "none" : (stored[name] ?? (limited ? "none" : "write"))])) as AgentGrant;
+  const rowGrant = (row: PlatformRow, mode = row.mode) => platformGrant(mode, parseGrant(row.areas), row.limited === 1);
   type Forbidden = { forbidden: string };
   const platformPrincipal = async (token: string): Promise<Principal | Forbidden | string> => {
     const r = await verifier!.verify(token);
@@ -464,7 +471,7 @@ export function mountAgents(d: AgentDeps): Agents {
     }
     const row = platformRow();
     if (row.mode === "off") return { forbidden: "The platform's agent is turned off in this app's control panel (/_/). A superadmin can turn it on there." };
-    const grant = platformGrant(row.mode, parseGrant(row.areas));
+    const grant = rowGrant(row);
     const u = superadminByEmail.get(email) as { id: string; name: string } | undefined;
     const clientName = agent || PLATFORM_AGENT_DEFAULT_NAME;
     const superadmin = markedSuperadmin(email, u?.name || m.name || email, { clientId: PLATFORM_CLIENT_ID, name: clientName }, grant);
@@ -905,12 +912,12 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
         view: () => {
           const row = platformRow();
           const areas = areasShown();
-          const grant = platformGrant(row.mode, parseGrant(row.areas));
+          const grant = rowGrant(row);
           const access = row.mode === "off" ? "off" : presetOf(grant, areas);
           return {
             mode: row.mode,
             grant,
-            levels: platformGrant("on", parseGrant(row.areas)),
+            levels: rowGrant(row, "on"),
             access,
             summary: access === "off" ? t.platformOff : accessSummary(grant, areas),
             agent: row.last_agent || PLATFORM_AGENT_DEFAULT_NAME,
@@ -922,19 +929,21 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
         grantFromForm: (body) => grantFromForm(body, areasShown()).grant,
         raises: (mode, grant) => {
           if (mode === "off") return false;
-          const row = platformRow();
-          const now = platformGrant(row.mode, parseGrant(row.areas));
-          const next = platformGrant("on", grant);
+          const now = rowGrant(platformRow());
+          const next = platformGrant("on", grant, true);
           return areasShown().some((a) => rank[levelOf(next, a)] > rank[levelOf(now, a)]);
         },
         save: (email, mode, grant) => {
           const areas = areasShown();
+          const row = platformRow();
+          const chosen = platformGrant("on", grant, true);
           // Every area at none opens nothing: that is off.
-          const effective = mode === "on" && areas.some((a) => levelOf(platformGrant("on", grant), a) !== "none") ? "on" : "off";
-          // The areas shown now are stored as chosen; one declared later is write (the default) until set.
-          const stored = effective === "on" ? Object.fromEntries(areas.map((a) => [a.name, levelOf(platformGrant("on", grant), a)])) : parseGrant(platformRow().areas);
-          db.prepare(`UPDATE ${PLATFORM_AGENT_TABLE} SET mode = ?, areas = ?, updated_at = ?, updated_by = ? WHERE id = 1`).run(effective, JSON.stringify(stored), new Date().toISOString(), email);
-          const summary = effective === "off" ? "off" : accessSummary(platformGrant("on", stored as AgentGrant), areas);
+          const effective = mode === "on" && areas.some((a) => levelOf(chosen, a) !== "none") ? "on" : "off";
+          // Turning off keeps the levels (and whether they were limited) for turning on again.
+          const stored = effective === "on" ? (Object.fromEntries(areas.map((a) => [a.name, levelOf(chosen, a)])) as AgentGrant) : parseGrant(row.areas);
+          const limited = effective === "on" ? presetOf(stored, areas) !== "full" : row.limited === 1;
+          db.prepare(`UPDATE ${PLATFORM_AGENT_TABLE} SET mode = ?, areas = ?, limited = ?, updated_at = ?, updated_by = ? WHERE id = 1`).run(effective, JSON.stringify(stored), limited ? 1 : 0, new Date().toISOString(), email);
+          const summary = effective === "off" ? "off" : accessSummary(platformGrant("on", stored, limited), areas);
           return { mode: effective, summary };
         },
       }

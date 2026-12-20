@@ -382,8 +382,9 @@ const EN = {
     access: "Access",
     lastUsed: "Last used",
     never: "Not yet",
+    settingsText: "What the chat agent of Kotisivukamu Studio may do in this app, for every superadmin.",
     areasTitle: "Access per area",
-    areasText: "View gives an area's tools that only look; View and change gives all of them. An area the app adds later has full access until you set it.",
+    areasText: "View gives an area's tools that only look; View and change gives all of them. While the access is full, an area the app adds later is full too; once you limit it, a new area has no access until you open it.",
   },
   csrf: { title: "The page is out of date", text: "The form did not carry this session's token, so nothing was done. Open the page again and try once more." },
   mailServers: {
@@ -864,8 +865,9 @@ const FI: CpTexts = {
     access: "Pääsy",
     lastUsed: "Käytetty viimeksi",
     never: "Ei vielä",
+    settingsText: "Mitä Kotisivukamu Studion chat-agentti saa tehdä tässä sovelluksessa. Asetus koskee kaikkia pääkäyttäjiä.",
     areasTitle: "Pääsy alueittain",
-    areasText: "Katsoo antaa alueen työkalut, jotka vain näyttävät tietoja. Toimii antaa kaikki alueen työkalut. Myöhemmin lisätyllä alueella on täysi pääsy, kunnes rajaat sen.",
+    areasText: "Katsoo antaa alueen työkalut, jotka vain näyttävät tietoja. Toimii antaa kaikki alueen työkalut. Kun pääsy on täysi, myöhemmin lisätyllä alueella on myös täysi pääsy. Kun olet rajannut pääsyä, uudelle alueelle ei ole pääsyä ennen kuin avaat sen.",
   },
   csrf: { title: "Sivu on vanhentunut", text: "Lomakkeessa ei ollut tämän istunnon tunnistetta, joten mitään ei tehty. Avaa sivu uudelleen ja yritä vielä kerran." },
   mailServers: {
@@ -1004,8 +1006,9 @@ const SV: CpTexts = {
     access: "Åtkomst",
     lastUsed: "Senast använd",
     never: "Inte än",
+    settingsText: "Vad chattagenten i Kotisivukamu Studio får göra i appen. Inställningen gäller alla superadministratörer.",
     areasTitle: "Åtkomst per område",
-    areasText: "Visa ger områdets verktyg som bara visar uppgifter; Visa och ändra ger alla. Ett område som appen lägger till senare har full åtkomst tills du begränsar det.",
+    areasText: "Visa ger områdets verktyg som bara visar uppgifter; Visa och ändra ger alla. Med full åtkomst får ett område som appen lägger till senare också full åtkomst. När du har begränsat åtkomsten har ett nytt område ingen åtkomst förrän du öppnar det.",
   },
   csrf: { title: "Sidan är inaktuell", text: "Formuläret saknade sessionens token, så inget gjordes. Öppna sidan igen och försök en gång till." },
   mailServers: {

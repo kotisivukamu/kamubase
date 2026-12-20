@@ -1389,10 +1389,14 @@ the reason (and counts against `agent unauthorized`).
 
 **The setting** "platform agent access", one per app, in
 `_kamubase_platform_agent` (hidden; one row: `mode` on or off, `areas`
-JSON area -> level, who changed it and when, last used at, by whom,
-through which agent name). **Default: on, write for every area** (full
-access). A level is stored for each area shown when it is saved; an area
-not in it (an app's area declared later) is write. Off, or every area at
+JSON area -> level, `limited`, who changed it and when, last used at, by
+whom, through which agent name). **Default: on, write for every area**
+(full access). A level is stored for each area shown when it is saved,
+and `limited` says whether that was less than full access. An area not in
+it (an app's area declared later) is write while the setting is full
+access (never saved, or saved at full), and **none once a superadmin has
+limited it**: nothing opens by itself after they chose to limit (owner's
+decision). Turning off keeps the levels and `limited`. Off, or every area at
 none, refuses every platform token with a 403 that says so. The token's
 tools are filtered exactly as an approved OAuth connection's
 (`tools/list`, `tools/call` `-32602`, `whoami`'s `access`, the server's
@@ -1402,8 +1406,8 @@ instructions), with the same limits (`agent request`, `agent person`,
 with `via` = `agent: <agent claim>`, as an OAuth agent's.
 
 **In the control plane** (only while `KAMUBASE_PLATFORM_JWKS_URL` is set):
-`/_/platform-agent` (under Settings in the breadcrumbs; linked from the notice and
-the account page) shows the access in words and when it was last used,
+`/_/platform-agent` (under Settings: a card on `/_/settings` with the
+access now links it, as do the notice and the account page) shows the access in words and when it was last used,
 the approval page's rows per area (none, read, write) with Save, and Turn
 off (Turn on when off). Raising any area (or turning it on) needs a fresh
 sign-in, as giving a role does; limiting or turning off does not. Audited
