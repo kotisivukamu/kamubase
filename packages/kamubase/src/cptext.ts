@@ -156,6 +156,8 @@ const EN = {
   users: {
     noPool: "This app has no user accounts.",
     noPoolText: "It was made with createApp({ users: false }).",
+    noneDeclared: "This app has no roles to give",
+    noneDeclaredText: "Roles are defined in the app's code (createApp({ roles }) in src/server.ts, or a blueprint's). Once a role is declared and the app is published, it is given here by address.",
     inviteTitle: "Give a role",
     inviteText:
       "By address. The role lands on the account once the address is proven by an emailed sign-in link: at once for an account that already proved it, else at its next link sign-in. A password sign-up never gets a role. Invites lapse in 14 days.",
@@ -617,6 +619,8 @@ const FI: CpTexts = {
   users: {
     noPool: "Tässä sovelluksessa ei ole käyttäjätunnuksia.",
     noPoolText: "Se on tehty asetuksella createApp({ users: false }).",
+    noneDeclared: "Sovelluksessa ei ole annettavia rooleja",
+    noneDeclaredText: "Roolit määritellään sovelluksen koodissa (createApp({ roles }) tiedostossa src/server.ts tai jokin sen osista). Kun rooli on määritelty ja sovellus julkaistu, rooli annetaan täällä osoitteen perusteella.",
     inviteTitle: "Anna rooli",
     inviteText:
       "Osoitteella. Rooli tulee voimaan, kun osoite on todistettu sähköpostilinkillä: heti tunnukselle, joka on sen jo todistanut, muuten seuraavalla linkkikirjautumisella. Salasanalla luotu tunnus ei saa roolia. Kutsu vanhenee 14 päivässä.",

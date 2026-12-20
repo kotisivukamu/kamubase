@@ -1196,7 +1196,8 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
           })}</div>`,
           footer: { actions: ui.button({ label: t.users.inviteButton, type: "submit", variant: "primary", size: "sm", icon: "mail", disabled: !ok }) },
         })
-      : "";
+      : // The panel never defines a role: it says where one is defined.
+        ui.card({ title: t.users.noneDeclared, description: t.users.noneDeclaredText });
     const table = ui.table({
       caption: t.nav.users,
       columns: [{ label: t.users.person, primary: true }, { label: t.users.roles }, { label: t.users.verified }, { label: t.users.lastSignIn }, { label: "", actions: true }],

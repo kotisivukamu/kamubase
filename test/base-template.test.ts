@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createApp, html, type SiteLang } from "../packages/kamubase/dist/index.js";
 import { addRoutes } from "../templates/base/src/routes.ts";
 import { addPublicPages, publicShell } from "../templates/base/src/site/index.ts";
-import { browser, type Mail, userSignIn } from "./helpers.ts";
+import { browser, type Mail, superadminSignIn, userSignIn } from "./helpers.ts";
 
 const BASE = "https://app.example.fi";
 const HTML = { accept: "text/html" };
@@ -109,6 +109,23 @@ test("the front page (src/site/front.ts): what this is, a sign-in, the signed-in
     assert.equal((await call("/site.css")).status, 200);
     app.close();
   }
+});
+
+test("the control panel's users page says an app without roles has none to give, and where they are defined", async () => {
+  const mail: Mail[] = [];
+  const app = await createApp({
+    appType: "base",
+    env: { KAMUBASE_SITE_LANG: "fi" },
+    config: { dataDir: mkdtempSync(join(tmpdir(), "kamubase-base-")), port: 0, baseUrl: BASE, authSecret: "", trustedOrigins: [], instanceId: "", ownerEmails: ["owner@example.fi"] },
+    sendEmail: async (m) => void mail.push(m),
+  });
+  const call = browser(app, BASE);
+  const sa = await superadminSignIn(call, mail, "owner@example.fi");
+  const page = await (await call("/_/users", { cookie: sa })).text();
+  assert.match(page, /Sovelluksessa ei ole annettavia rooleja/);
+  assert.match(page, /createApp\(\{ roles \}\)/);
+  assert.doesNotMatch(page, /action="\/_\/users\/invite"/);
+  app.close();
 });
 
 test("the template is the bare starting point: no migrations, no features", () => {

@@ -474,7 +474,8 @@ address, and `/admin` stays the role-holders' area on the regular side.
   404 on every route. WITHOUT ROWID tables are read only.
 - **Users and roles** (`/_/users`): accounts with search and a role filter,
   roles, verified state, last sign-in, disabled; give a role by address
-  (fresh sign-in), waiting invites (cancel); a user's page: details, revoke
+  (fresh sign-in; an app that declares no roles gets a card saying so and
+  that roles are defined in code), waiting invites (cancel); a user's page: details, revoke
   a role, end sessions, disable/enable, delete (the apps' `onUserDelete`
   hooks run as for a self-delete).
 - **SQL editor** (`/_/sql`, `public/sql.js` over a plain textarea that
