@@ -23,9 +23,10 @@ p { margin: 0 0 1em; }
 
 /* ---------- Layout ---------- */
 
-/* The courses read wider than the library's one column: the header's inner
-   width and the main column share --kb-width, so they stay lined up. */
-body.kb-page { --kb-width: 64rem; }
+/* The course pages use the whole site width (the header's inner width,
+   the same on every public page) instead of the library's narrow column,
+   so the column lines up with the header. */
+body.kb-page { --kb-width: var(--kb-width-site); }
 .reading, .narrow { max-width: 46rem; }
 .stack > * + * { margin-top: calc(var(--spacing) * 4); }
 

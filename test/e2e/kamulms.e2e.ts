@@ -113,8 +113,12 @@ const VIEWS = [
   { name: "phone", viewport: { width: 360, height: 780 } },
 ] as const;
 
-/** The public header (the repo's src/site/shell.ts) is one row, and its inner width lines up with the main column. */
-async function headerFits(page: Page, where: string) {
+/**
+ * The public header (the repo's src/site/shell.ts) is one row, and its inner
+ * width is the site width on every page. A course page's column is that
+ * width; a narrower page (the account page) has its column centred inside it.
+ */
+async function headerFits(page: Page, where: string, column: "site" | "narrower" = "site") {
   const box = await page.evaluate(() => {
     const bar = document.querySelector(".kb-topbar")!.getBoundingClientRect();
     const inner = document.querySelector(".kb-topbar-inner")!.getBoundingClientRect();
@@ -123,7 +127,14 @@ async function headerFits(page: Page, where: string) {
     return { bar: bar.height, rows: rows.size, inner: [inner.left, inner.right], main: [main.left, main.right], overflow: document.documentElement.scrollWidth - window.innerWidth };
   });
   assert.ok(box.bar <= 64 && box.rows === 1, `header in one row at ${where}: ${JSON.stringify(box)}`);
-  assert.deepEqual(box.inner.map(Math.round), box.main.map(Math.round), `header and column line up at ${where}`);
+  const width = page.viewportSize()!.width;
+  const inner = box.inner.map(Math.round);
+  if (width >= 1100) assert.equal(inner[1]! - inner[0]!, 1024, `the header is the site width (64rem) at ${where}: ${JSON.stringify(box)}`);
+  if (column === "site") assert.deepEqual(box.main.map(Math.round), inner, `header and column line up at ${where}`);
+  else {
+    const [left, right] = box.main.map(Math.round) as [number, number];
+    assert.ok(left >= inner[0]! && right <= inner[1]! && Math.abs(left - inner[0]! - (inner[1]! - right)) <= 1, `the column sits centred under the header at ${where}: ${JSON.stringify(box)}`);
+  }
   assert.ok(box.overflow <= 0, `no sideways scroll at ${where}: ${box.overflow}px`);
 }
 
@@ -538,7 +549,11 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   assert.equal(await sp.getByRole("banner").getByRole("menuitem", { name: "Hallinta" }).count(), 0, "a student has no admin link");
   await accountMenu(sp, "Oma tili");
   await sp.waitForURL(`${base}/profile`);
-  await headerFits(sp, "the account page");
+  for (const view of VIEWS) {
+    await sp.setViewportSize(view.viewport);
+    await headerFits(sp, `the account page, ${view.name}`, "narrower");
+  }
+  await sp.setViewportSize({ width: 1280, height: 720 });
   await sp.getByText("Poista tili", { exact: true }).click();
   await sp.getByText("Edistymisesi poistetaan.").waitFor();
   await shoot(sp, "student-account");
