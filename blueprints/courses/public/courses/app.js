@@ -3,7 +3,7 @@
 // footer) is the app's public shell, drawn by the server
 // (src/courses/pages.ts, src/site/shell.ts). Teachers work in the admin
 // shell (/admin/courses), server pages.
-import { api, ApiError, badge, busy, button, el, errorText, field, infoBox, link, notice } from "./dom.js";
+import { api, ApiError, badge, busy, button, el, errorText, field, icon, infoBox, link, notice, srOnly } from "./dom.js";
 import { lang, t } from "./i18n.js";
 import { render as renderMarkdown } from "./markdown.js";
 
@@ -49,11 +49,11 @@ async function loadMe() {
 
 // ---------- Views ----------
 
-/** A view: breadcrumbs and the "lesson n/m" line go above the h1, the rest below. */
+/** A view: the breadcrumb line goes above the h1, the rest below. */
 const page = (title, ...nodes) => {
   const h1 = el("h1", null, title);
   h1.tabIndex = -1;
-  const above = nodes.filter((n) => n.classList?.contains("crumbs") || n.classList?.contains("eyebrow"));
+  const above = nodes.filter((n) => n.classList?.contains("crumbs"));
   const frag = document.createDocumentFragment();
   frag.append(...above, h1, ...nodes.filter((n) => !above.includes(n)));
   return frag;
@@ -74,6 +74,45 @@ const failure = (err) => {
 
 const description = (text) => el("p", "description", text);
 
+/**
+ * The breadcrumb line above a view's h1, in the library's breadcrumb markup
+ * (ui.breadcrumbs): links, and the last item as plain text when it has no
+ * href. `extra` goes at the line's right end.
+ */
+const crumbs = (items, extra) => {
+  const row = el("div", "crumbs");
+  const nav = el("nav", "breadcrumb kb-breadcrumbs");
+  nav.setAttribute("aria-label", t.breadcrumbs);
+  const ol = el("ol");
+  items.forEach((item, i) => {
+    if (i > 0) {
+      const sep = el("li");
+      sep.setAttribute("aria-hidden", "true");
+      sep.append(icon("chevron-right"));
+      ol.append(sep);
+    }
+    const li = el("li");
+    if (item.href) li.append(link(item.href, item.label));
+    else {
+      const here = el("span", null, item.label);
+      here.setAttribute("aria-current", "page");
+      li.append(here);
+    }
+    ol.append(li);
+  });
+  nav.append(ol);
+  row.append(nav);
+  if (extra) row.append(extra);
+  return row;
+};
+
+/** One item of a muted meta line: an icon and a few words. */
+const metaItem = (iconName, text, className = "meta-item") => {
+  const span = el("span", className);
+  span.append(icon(iconName), el("span", null, text));
+  return span;
+};
+
 const progressBar = (done, total) => {
   const bar = el("progress", "progress");
   bar.max = Math.max(total, 1);
@@ -91,13 +130,16 @@ async function viewCourses() {
     h2.append(link(`/courses/${course.slug}`, course.title));
     card.append(h2);
     if (course.description) card.append(el("p", "card-text", course.description));
+    // One muted line: how many lessons, how far this person is, and why
+    // the lessons are closed when they are. Only a draft gets a badge.
     const meta = el("p", "meta");
+    const progress = state.me.user && course.access && course.lesson_count > 0;
     meta.append(el("span", null, t.lessonCount(course.lesson_count)));
-    if (state.me.user && course.lesson_count > 0) meta.append(el("span", null, t.doneOf(course.completed_count, course.lesson_count)));
+    if (progress) meta.append(el("span", null, t.doneOf(course.completed_count, course.lesson_count)));
+    if (!course.access) meta.append(metaItem("lock", t.courseReason[course.reason]));
     if (!course.published) meta.append(badge(t.draft));
-    meta.append(badge(course.access ? t.available : t.courseReason[course.reason], course.access ? "success" : "neutral"));
     card.append(meta);
-    if (state.me.user && course.lesson_count > 0) card.append(progressBar(course.completed_count, course.lesson_count));
+    if (progress) card.append(progressBar(course.completed_count, course.lesson_count));
     list.append(card);
   }
   document.title = state.site.name;
@@ -124,13 +166,25 @@ function buyBox(course) {
   return box;
 }
 
+/**
+ * A lesson's place in the list: its number, a check once done, or a lock.
+ * The state is also said in words for screen readers.
+ */
+const lessonMark = (lesson, className) => {
+  const mark = el("span", className);
+  if (lesson.completed) mark.append(icon("check"), srOnly(t.done));
+  else if (lesson.locked) mark.append(icon("lock", t.locked));
+  else mark.textContent = String(lesson.position);
+  return mark;
+};
+
 async function viewCourse(slug) {
   const { course, lessons } = await api(`/api/courses/${encodeURIComponent(slug)}`);
   document.title = `${course.title} · ${state.site.name}`;
   const nodes = [];
-  const back = el("p", "crumbs");
-  back.append(link("/", t.allCourses));
-  if (state.me.teacher) back.append(link(`/admin/courses/${course.id}`, t.editCourse));
+  const edit = state.me.teacher ? link(`/admin/courses/${course.id}`, t.editCourse, "ghost sm") : null;
+  edit?.prepend(icon("edit"));
+  const back = crumbs([{ href: "/", label: t.allCourses }], edit);
   if (course.description) nodes.push(description(course.description));
 
   if (course.reason && course.buy_url) {
@@ -143,45 +197,45 @@ async function viewCourse(slug) {
     nodes.push(notice(t.courseNotEnrolled(state.me.user.email)));
   }
 
+  // Progress, and the one way on, for someone with access.
   const done = lessons.filter((l) => l.completed).length;
-  if (lessons.length > 0 && state.me.user) {
-    const summary = el("div", "summary");
-    summary.append(el("span", null, t.doneOf(done, lessons.length)), progressBar(done, lessons.length));
-    nodes.push(summary);
+  if (lessons.length > 0 && state.me.user && !course.reason) {
+    const block = el("div", "progress-block");
+    const status = el("div", "progress-status");
     const nextUp = lessons.find((l) => !l.completed && !l.locked);
-    if (nextUp) nodes.push(link(lessonHref(course.slug, nextUp.id), done === 0 ? t.start : t.continueWith(nextUp.title), "primary"));
-    else if (done === lessons.length) {
-      const box = notice(t.courseDone, "ok");
-      box.append(link(`/courses/${course.slug}/certificate`, t.certificate, "primary sm"));
-      nodes.push(box);
-    }
+    const allDone = done === lessons.length;
+    status.append(el("p", "progress-text", allDone ? t.courseDone : t.doneOf(done, lessons.length)), progressBar(done, lessons.length));
+    block.append(status);
+    if (allDone) block.append(link(`/courses/${course.slug}/certificate`, t.certificate, "primary"));
+    else if (nextUp) block.append(link(lessonHref(course.slug, nextUp.id), done === 0 ? t.start : t.continueWith(nextUp.title), "primary"));
+    nodes.push(block);
   }
 
-  const h2 = el("h2", null, t.lessons);
-  nodes.push(h2);
+  nodes.push(el("h2", null, t.lessons));
   if (lessons.length === 0) {
     nodes.push(el("p", "empty", t.noLessons));
   } else {
     const list = el("ol", "lessons");
     for (const lesson of lessons) {
-      const item = el("li", lesson.locked ? "lesson locked" : "lesson");
-      item.append(el("span", "lesson-no", String(lesson.position)));
+      const item = el("li", `lesson${lesson.locked ? " locked" : ""}${lesson.completed ? " done" : ""}`);
+      item.append(lessonMark(lesson, "lesson-no"));
       const body = el("div", "lesson-main");
       if (lesson.locked) body.append(el("span", "lesson-title", lesson.title));
       else body.append(link(lessonHref(course.slug, lesson.id), lesson.title, "lesson-title"));
-      const meta = el("div", "meta");
-      if (lesson.completed) meta.append(badge(`✓ ${t.done}`, "success"));
-      if (lesson.free_preview) meta.append(badge(t.freePreview));
-      if (lesson.has_video) meta.append(el("span", null, t.video));
+      const meta = el("p", "meta");
+      if (lesson.has_video) meta.append(metaItem("video", t.video));
+      if (lesson.free_preview) meta.append(metaItem("eye", t.freePreview));
       // Locked for the whole course: the box above says why, once.
       if (lesson.locked && lesson.reason !== course.reason) meta.append(el("span", "lock", t.lessonReason[lesson.reason]));
-      body.append(meta);
+      if (meta.childElementCount) body.append(meta);
       item.append(body);
       list.append(item);
     }
     nodes.push(list);
   }
-  return page(course.title, back, ...nodes);
+  const wrap = el("div", "column");
+  wrap.append(page(course.title, back, ...nodes));
+  return wrap;
 }
 
 /**
@@ -269,12 +323,86 @@ function fileList(lesson) {
     const item = el("li");
     const a = link(`/api/lessons/${lesson.id}/files/${file.id}`, file.name);
     a.setAttribute("download", "");
+    a.prepend(icon("download"));
     item.append(a, el("span", "muted", sizeText(file.size)));
     list.append(item);
   }
   box.append(h2, list);
   return box;
 }
+
+// The lesson page puts the course's outline beside the lesson from this
+// width up (app.css has the same breakpoint); below it the outline folds.
+const WIDE = matchMedia("(min-width: 60rem)");
+
+/**
+ * The course's lessons beside a lesson: the current one marked, done and
+ * locked ones as on the course page. A section on wide screens, a folded
+ * <details> on narrow ones; drawn again when the width crosses the line or
+ * the lessons change.
+ */
+function lessonOutline(course, currentId) {
+  const aside = el("aside", "lesson-outline");
+  aside.setAttribute("aria-label", t.lessons);
+  let lessons = [];
+  let open = false;
+  const draw = () => {
+    const list = el("ol", "outline-list");
+    for (const lesson of lessons) {
+      const item = el("li", `outline-item${lesson.id === currentId ? " current" : ""}${lesson.locked ? " locked" : ""}${lesson.completed ? " done" : ""}`);
+      item.append(lessonMark(lesson, "outline-mark"));
+      if (lesson.locked) item.append(el("span", "outline-title", lesson.title));
+      else {
+        const a = link(lessonHref(course.slug, lesson.id), lesson.title, "outline-title");
+        if (lesson.id === currentId) a.setAttribute("aria-current", "page");
+        item.append(a);
+      }
+      list.append(item);
+    }
+    const h2 = el("h2", "outline-heading", t.lessons);
+    if (WIDE.matches) {
+      aside.replaceChildren(h2, list);
+    } else {
+      const details = el("details", "outline-details");
+      details.open = open;
+      details.addEventListener("toggle", () => (open = details.open));
+      const summary = el("summary");
+      const done = lessons.filter((l) => l.completed).length;
+      summary.append(h2, el("span", "outline-count", state.me.user ? t.doneOf(done, lessons.length) : t.lessonCount(lessons.length)));
+      details.append(summary, list);
+      aside.replaceChildren(details);
+    }
+  };
+  const onWidth = () => (aside.isConnected ? draw() : WIDE.removeEventListener("change", onWidth));
+  WIDE.addEventListener("change", onWidth);
+  return {
+    node: aside,
+    update(next) {
+      lessons = next;
+      draw();
+    },
+  };
+}
+
+/** The lesson's column and the outline beside it. */
+const lessonLayout = (outline, ...nodes) => {
+  const layout = el("div", "lesson-layout");
+  const body = el("div", "lesson-body");
+  body.append(...nodes);
+  layout.append(body, outline.node);
+  return layout;
+};
+
+/** A link to the previous or next lesson: a small label above the title. */
+const pagerLink = (href, label, title, dir) => {
+  const a = link(href, null, "pager-link");
+  const top = el("span", "pager-label");
+  top.append(el("span", null, label));
+  if (dir === "prev") top.prepend(icon("chevron-left"));
+  else top.append(icon("chevron-right"));
+  a.append(top, el("span", "pager-title", title));
+  return a;
+};
 
 async function viewLesson(slug, id) {
   const { course, lessons: initial } = await api(`/api/courses/${encodeURIComponent(slug)}`);
@@ -284,9 +412,9 @@ async function viewLesson(slug, id) {
   const summary = lessons[index];
   document.title = `${summary.title} · ${state.site.name}`;
 
-  const crumbs = el("p", "crumbs");
-  crumbs.append(link(`/courses/${course.slug}`, course.title));
-  const position = el("p", "eyebrow", t.lessonNofN(index + 1, lessons.length));
+  const trail = crumbs([{ href: `/courses/${course.slug}`, label: course.title }, { label: t.lessonNofN(index + 1, lessons.length) }]);
+  const outline = lessonOutline(course, summary.id);
+  outline.update(lessons);
 
   // The course listing already says whether the lesson is locked, so a
   // locked lesson is explained without asking for it.
@@ -309,9 +437,7 @@ async function viewLesson(slug, id) {
       if (reason === "sign_in") box.append(link(signInHref(), t.signIn, "primary"));
       else box.append(link(`/courses/${course.slug}`, t.backToCourse, "primary"));
     }
-    const wrap = el("div", "reading");
-    wrap.append(page(summary.title, crumbs, position, el("h2", "sr-only", t.lockedTitle), box));
-    return wrap;
+    return lessonLayout(outline, page(summary.title, trail, el("h2", "sr-only", t.lockedTitle), box));
   }
 
   const nodes = [];
@@ -322,32 +448,33 @@ async function viewLesson(slug, id) {
   nodes.push(article);
   if (lesson.files?.length) nodes.push(fileList(lesson));
 
+  // One footer row: previous at the left, marking done in the middle, next
+  // at the right (with why it is still closed, when it is).
+  const footer = el("div", "lesson-footer");
+  const prevSlot = el("div", "pager-prev");
   const doneBox = el("div", "done-box");
-  const doneStatus = el("div");
-  const pager = el("nav", "pager");
-  pager.setAttribute("aria-label", t.lessons);
+  const nextSlot = el("div", "pager-next");
+  const doneStatus = el("div", "done-status");
+  footer.append(prevSlot, doneBox, nextSlot);
 
   const renderPager = () => {
     const prev = lessons[index - 1];
     const next = lessons[index + 1];
-    const left = el("div", "pager-prev");
-    const right = el("div", "pager-next");
-    if (prev) {
-      left.append(el("span", "pager-label", t.previous));
-      left.append(prev.locked ? el("span", null, prev.title) : link(lessonHref(course.slug, prev.id), prev.title));
-    }
-    if (next) {
-      right.append(el("span", "pager-label", t.next));
-      if (next.locked) {
-        right.append(el("span", null, next.title));
-        right.append(el("span", "lock", next.reason === "previous_lesson" ? t.nextLocked : t.lessonReason[next.reason]));
-      } else {
-        right.append(link(lessonHref(course.slug, next.id), next.title));
-      }
+    prevSlot.replaceChildren();
+    nextSlot.replaceChildren();
+    if (prev && !prev.locked) prevSlot.append(pagerLink(lessonHref(course.slug, prev.id), t.previous, prev.title, "prev"));
+    if (!next) {
+      nextSlot.append(pagerLink(`/courses/${course.slug}`, t.backToCourse, course.title, "next"));
+    } else if (next.locked) {
+      const closed = el("div", "pager-link pager-closed");
+      const top = el("span", "pager-label");
+      top.append(el("span", null, t.next), icon("lock"));
+      closed.append(top, el("span", "pager-title", next.title));
+      closed.append(el("span", "lock", next.reason === "previous_lesson" ? t.nextLocked : t.lessonReason[next.reason]));
+      nextSlot.append(closed);
     } else {
-      right.append(link(`/courses/${course.slug}`, t.backToCourse));
+      nextSlot.append(pagerLink(lessonHref(course.slug, next.id), t.next, next.title, "next"));
     }
-    pager.replaceChildren(left, right);
   };
 
   const renderDone = () => {
@@ -365,23 +492,25 @@ async function viewLesson(slug, id) {
       lessons = (await api(`/api/courses/${encodeURIComponent(course.slug)}`)).lessons;
       renderDone();
       renderPager();
+      outline.update(lessons);
       doneBox.querySelector("button")?.focus();
     };
     if (lesson.completed) {
-      const b = button(t.undoDone, () => busy(b, doneStatus, () => toggle("DELETE")), "secondary");
-      doneBox.append(el("p", "done-mark", `✓ ${t.isDone}`), b);
+      const mark = el("p", "done-mark");
+      mark.append(icon("check"), el("span", null, t.isDone));
+      const b = button(t.undoDone, () => busy(b, doneStatus, () => toggle("DELETE")), "ghost sm");
+      doneBox.append(mark, b);
     } else {
       const b = button(t.markDone, () => busy(b, doneStatus, () => toggle("POST")), "primary");
+      b.prepend(icon("check"));
       doneBox.append(b);
     }
     doneBox.append(doneStatus);
   };
   renderDone();
   renderPager();
-  nodes.push(doneBox, pager);
-  const wrap = el("div", "reading");
-  wrap.append(page(lesson.title, crumbs, position, ...nodes));
-  return wrap;
+  nodes.push(footer);
+  return lessonLayout(outline, page(lesson.title, trail, ...nodes));
 }
 
 function viewSignIn() {

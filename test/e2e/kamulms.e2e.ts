@@ -417,6 +417,11 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   assert.equal(await prose.locator("pre code").textContent(), "<b>koodi ei ole HTML</b>");
   assert.equal(await prose.locator("b").count(), 0);
   await page.getByText("Kirjaudu, niin voit merkitä oppitunnit tehdyiksi.").waitFor();
+  // One breadcrumb line, and beside the lesson the course's lessons: this one marked, the closed ones locked.
+  const trail = page.getByRole("main").getByRole("navigation", { name: "Murupolku" });
+  assert.equal((await trail.innerText()).replace(/\s+/g, " ").trim(), "Leivonnan perusteet Oppitunti 1/3");
+  assert.equal(await page.locator(".lesson-outline [aria-current=page]").textContent(), "Esittely");
+  assert.equal(await page.locator(".lesson-outline .outline-item.locked").count(), 2);
   await page.screenshot({ path: join(shots, "lesson-preview.png"), fullPage: true });
   // The next lesson is locked for an anonymous visitor.
   await page.locator(".pager-next").getByText("Kirjaudu sisään avataksesi").waitFor();
@@ -504,6 +509,7 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await shoot(sp, "lesson-embed");
   await sp.goto("/courses/leivonnan-perusteet");
   await sp.getByText("Tehty 2/3").waitFor();
+  assert.equal(await sp.locator(".lesson.done").count(), 2, "done lessons carry a check");
   await shoot(sp, "student-course");
   await sp.getByRole("link", { name: "Jatka: Uunissa" }).waitFor();
   await sp.screenshot({ path: join(shots, "course-student.png"), fullPage: true });
@@ -582,6 +588,11 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await mp.getByRole("link", { name: "Taikina" }).click();
   await mp.waitForFunction(() => (document.querySelector("video")?.readyState ?? 0) >= 2);
   assert.ok((await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0);
+  // On a phone the course's lessons fold under the lesson.
+  const fold = mp.locator(".lesson-outline details");
+  assert.equal(await fold.getAttribute("open"), null);
+  await fold.locator("summary").click();
+  await fold.locator('[aria-current="page"]', { hasText: "Taikina" }).waitFor();
   await mp.screenshot({ path: join(shots, "mobile-lesson.png"), fullPage: true });
 
   const dark = await newContext({ colorScheme: "dark", storageState: await teacherCtx.storageState() });

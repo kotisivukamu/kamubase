@@ -6,6 +6,7 @@
 const fi = {
   courses: "Kurssit",
   allCourses: "Kaikki kurssit",
+  breadcrumbs: "Murupolku",
   certificate: "Todistus",
   signIn: "Kirjaudu",
   loading: "Ladataan...",
@@ -23,7 +24,6 @@ const fi = {
   noCourses: "Kursseja ei ole vielä julkaistu.",
   lessonCount: (n) => (n === 1 ? "1 oppitunti" : `${n} oppituntia`),
   doneOf: (d, n) => `Tehty ${d}/${n}`,
-  available: "Käytettävissä",
   draft: "Luonnos",
   courseReason: {
     sign_in: "Kirjaudu nähdäksesi oppitunnit",
@@ -43,6 +43,7 @@ const fi = {
   start: "Aloita kurssi",
   continueWith: (title) => `Jatka: ${title}`,
   freePreview: "Ilmainen esikatselu",
+  locked: "Lukittu",
   done: "Tehty",
   video: "Video",
   lessonReason: {
@@ -94,6 +95,7 @@ const fi = {
 const en = {
   courses: "Courses",
   allCourses: "All courses",
+  breadcrumbs: "Breadcrumbs",
   certificate: "Certificate",
   signIn: "Sign in",
   loading: "Loading...",
@@ -111,7 +113,6 @@ const en = {
   noCourses: "No courses have been published yet.",
   lessonCount: (n) => (n === 1 ? "1 lesson" : `${n} lessons`),
   doneOf: (d, n) => `Done ${d}/${n}`,
-  available: "Available",
   draft: "Draft",
   courseReason: {
     sign_in: "Sign in to see the lessons",
@@ -131,6 +132,7 @@ const en = {
   start: "Start the course",
   continueWith: (title) => `Continue: ${title}`,
   freePreview: "Free preview",
+  locked: "Locked",
   done: "Done",
   video: "Video",
   lessonReason: {

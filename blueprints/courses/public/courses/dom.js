@@ -43,6 +43,38 @@ export const link = (href, text, style) => {
   return a;
 };
 
+// Lucide icons (ISC), the same drawings as the library's icon() on the
+// server pages, built as SVG nodes.
+const SVG = "http://www.w3.org/2000/svg";
+const ICONS = {
+  check: [["path", { d: "M20 6 9 17l-5-5" }]],
+  lock: [["rect", { width: "18", height: "11", x: "3", y: "11", rx: "2", ry: "2" }], ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4" }]],
+  video: [["path", { d: "m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" }], ["rect", { x: "2", y: "6", width: "14", height: "12", rx: "2" }]],
+  eye: [["path", { d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" }], ["circle", { cx: "12", cy: "12", r: "3" }]],
+  edit: [["path", { d: "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" }], ["path", { d: "m15 5 4 4" }]],
+  download: [["path", { d: "M12 15V3" }], ["path", { d: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" }], ["path", { d: "m7 10 5 5 5-5" }]],
+  "chevron-left": [["path", { d: "m15 18-6-6 6-6" }]],
+  "chevron-right": [["path", { d: "m9 18 6-6-6-6" }]],
+};
+
+/** An inline SVG icon, hidden from screen readers unless it has a label. */
+export const icon = (name, label) => {
+  const svg = document.createElementNS(SVG, "svg");
+  const attrs = { class: "kb-icon", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", focusable: "false" };
+  if (label) Object.assign(attrs, { role: "img", "aria-label": label });
+  else attrs["aria-hidden"] = "true";
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+  for (const [tag, a] of ICONS[name]) {
+    const part = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(a)) part.setAttribute(k, v);
+    svg.append(part);
+  }
+  return svg;
+};
+
+/** Text for screen readers only. */
+export const srOnly = (text) => el("span", "sr-only", text);
+
 /** Basecoat's badge. tone: "neutral" | "success". */
 export const badge = (text, tone = "neutral") => {
   const b = el("span", "badge", text);
