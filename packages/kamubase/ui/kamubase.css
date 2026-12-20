@@ -582,7 +582,7 @@
   .kb-door-staff { margin-top: calc(var(--spacing) * 5); display: grid; gap: calc(var(--spacing) * 3); }
   .kb-door-account { margin-top: calc(var(--spacing) * 3); font-size: var(--text-sm); }
   /* What else an account's deletion removes (one note per app): lines under the paragraph, not a bulleted list. */
-  .kb-notes { margin: 0 0 calc(var(--spacing) * 4); padding: 0; list-style: none; color: var(--muted-foreground); display: grid; gap: calc(var(--spacing) * 1); }
+  .kb-notes { margin: calc(var(--spacing) * 2) 0 calc(var(--spacing) * 4); padding: 0; list-style: none; color: var(--muted-foreground); display: grid; gap: calc(var(--spacing) * 1); }
   .kb-account-page { max-width: 36rem; margin: 0 auto; }
   /* A labelled progress bar (ui.progress). */
   .kb-progress { display: grid; gap: calc(var(--spacing) * 1); }
