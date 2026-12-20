@@ -263,7 +263,11 @@ they call; the admin side stays the library's and cannot be changed here:
 - `shell.ts` draws the body of every public page around its content
   (`page`, `focus` and `door` layouts), the blueprints' public pages and
   the error pages included. `<head>`, the CSP and the stylesheets stay the
-  library's; style with Tailwind in `src/ui/site.css`.
+  library's; style with Tailwind in `src/ui/site.css`. It is given the
+  page's `user` (signed in, or null) and `admin` (they hold a role, so
+  `/admin` opens for them): the `page` header shows a sign-in link, or
+  one account menu with the account page, the admin area, the languages
+  and the sign-out. The admin side has no other door on the public pages.
 - `front.ts` is `/` and `/sign-in`, `profile.ts` is `/profile`, `legal.ts`
   holds the privacy policy and terms (say there what this app keeps beyond
   the library's own).

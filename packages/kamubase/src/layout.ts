@@ -1,8 +1,10 @@
 import { type Content, cx, Html, html, icon, type IconName, raw, render } from "./html.ts";
 import { DOOR_ART, PANEL_ART } from "./doorart.ts";
 import { iconLinks } from "./icons.ts";
+import { type Dictionary, LANG_NAMES } from "./lang.ts";
 import { endMarker, LIBRARY_NO_PREFETCH } from "./partial.ts";
-import { escapeHtml, type Site, siteImageOrigins } from "./site.ts";
+import type { User } from "./pools.ts";
+import { escapeHtml, type Site, type SiteLang, siteImageOrigins } from "./site.ts";
 import type { Crumb, MenuItem, Ui } from "./ui.ts";
 
 // The page shells (blueprints) every library and app page is rendered in:
@@ -40,6 +42,17 @@ export interface PublicShellPage {
   main: Html;
   /** The language switch, empty for one language. */
   langSwitch: Html;
+  /**
+   * The person signed in on this request, or null: signed out, no user
+   * pool, or a request that is not a page view (only GET and HEAD of a path
+   * without a file extension look the session up for the shell).
+   */
+  user: User | null;
+  /**
+   * Whether `user` may open the admin area at `/admin`: they hold one of
+   * the app's roles (the same test as the front door's button to /admin).
+   */
+  admin: boolean;
   site: Site;
   ui: Ui;
 }
@@ -64,6 +77,8 @@ export interface PageOptions {
   styles?: string[];
   /** Same-origin scripts, loaded with `defer` after `/_kamubase/ui.js`. */
   scripts?: string[];
+  /** Same-origin ES modules (`<script type="module">`), after `scripts`. */
+  modules?: string[];
   status?: 200 | 400 | 403 | 404 | 413 | 429 | 500 | 501;
   /** Adds `<meta name="robots" content="noindex">`. */
   noindex?: boolean;
@@ -175,6 +190,7 @@ interface DocumentParts {
   body: string;
   styles?: string[];
   scripts?: string[];
+  modules?: string[];
   noindex?: boolean;
 }
 
@@ -197,7 +213,7 @@ ${iconLinks(p.site)}
 ${styles.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`).join("\n")}
 <script src="/_kamubase/theme-mode.js"></script>
 ${scripts.map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join("\n")}
-</head>
+${(p.modules ?? []).map((src) => `<script type="module" src="${escapeHtml(src)}"></script>\n`).join("")}</head>
 <body class="${p.bodyClass}" ${texts} ${prefetch}>
 <a class="kb-skip" href="#main">${escapeHtml(t.skip)}</a>
 ${p.body}
@@ -207,19 +223,72 @@ ${p.body}
 `;
 }
 
+/** Who the page is drawn for (`PublicShellPage.user` and `.admin`); `signIn`: the app has a user pool, so a sign-in to offer. */
+export interface Viewer {
+  user: User | null;
+  admin: boolean;
+  signIn: boolean;
+}
+const NOBODY: Viewer = { user: null, admin: false, signIn: false };
+
+const ACCOUNT_TEXTS: Dictionary<{ signIn: string; account: string; admin: string; menu: string }, SiteLang> = {
+  fi: { signIn: "Kirjaudu", account: "Oma tili", admin: "Hallinta", menu: "Tilivalikko" },
+  en: { signIn: "Sign in", account: "Your account", admin: "Admin", menu: "Account menu" },
+  sv: { signIn: "Logga in", account: "Ditt konto", admin: "Administration", menu: "Kontomeny" },
+};
+
+/**
+ * The end of the `page` layout's header: signed out, the language switch
+ * and a sign-in link; signed in, one menu with the account page, the admin
+ * area for a role-holder, the languages and the sign-out.
+ * (templates/base/src/site/shell.ts draws the same.)
+ */
+function accountArea(site: Site, ui: Ui, viewer: Viewer, langSwitch: string): string {
+  const t = ACCOUNT_TEXTS[ui.lang];
+  const { user } = viewer;
+  if (!user) return `${langSwitch}${viewer.signIn ? render(ui.button({ label: t.signIn, href: "/sign-in", variant: "secondary", size: "sm" })) : ""}`;
+  const name = user.name || user.email;
+  const langs: (MenuItem | "separator" | { heading: Content })[] =
+    site.langs.length > 1
+      ? [
+          { heading: ui.texts.language },
+          ...site.langs.map((l) => ({ label: LANG_NAMES[l], attrs: { role: "menuitemradio", "aria-checked": l === ui.lang ? "true" : "false", lang: l, "data-kb-lang": l } })),
+          "separator" as const,
+        ]
+      : [];
+  return render(
+    ui.menu({
+      id: "kb-account",
+      label: t.menu,
+      trigger: html`${ui.avatar({ name, size: "sm" })}<span class="kb-account-name">${name}</span>${icon("chevron-down", { class: "kb-icon-sm" })}<span class="sr-only">${t.menu}</span>`,
+      items: [
+        { heading: html`${ui.texts.signedInAs}<br><strong>${user.email}</strong>` },
+        "separator",
+        { label: t.account, href: "/profile", icon: "user" },
+        ...(viewer.admin ? [{ label: t.admin, href: "/admin", icon: "settings" as const }] : []),
+        "separator",
+        ...langs,
+        { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out" } },
+      ],
+      class: "kb-account-menu",
+    }),
+  );
+}
+
 /**
  * A `page`, `focus`, `door` or `panel` layout page. `langSwitch` (the
- * language switch, empty for one language) goes in the top bar of `page`
- * and in the top corner of the others. With the app's `shell`, it draws the
- * body of every layout but `panel` (the control plane's door).
+ * language switch, empty for one language) goes in the top corner of the
+ * door and focus layouts; the `page` layout's header has the account area
+ * instead (see `accountArea`), for `viewer`. With the app's `shell`, it
+ * draws the body of every layout but `panel` (the control plane's door).
  */
-export function renderShell(site: Site, ui: Ui, page: PageOptions, langSwitch: Content = "", shell?: PublicShell): string {
+export function renderShell(site: Site, ui: Ui, page: PageOptions, langSwitch: Content = "", shell?: PublicShell, viewer: Viewer = NOBODY): string {
   const layout = page.layout ?? "page";
   const switcher = render(langSwitch);
   const corner = switcher ? `<div class="kb-lang-corner">${switcher}</div>\n` : "";
   const body =
     shell && layout !== "panel"
-      ? render(shell({ layout, main: raw(mainHtml(page.main)), langSwitch: raw(switcher), site, ui }))
+      ? render(shell({ layout, main: raw(mainHtml(page.main)), langSwitch: raw(switcher), user: viewer.user, admin: viewer.admin, site, ui }))
       : layout === "door" || layout === "panel"
       ? `<div class="kb-door-art" aria-hidden="true">${layout === "panel" ? PANEL_ART : DOOR_ART}</div>
 ${corner}<main class="kb-door-main" id="main">
@@ -230,7 +299,7 @@ ${mainHtml(page.main)}
 ${brand(site, "kb-brand kb-focus-brand")}
 ${mainHtml(page.main)}
 </main>`
-      : `<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}${switcher ? `<div class="kb-topbar-end">${switcher}</div>` : ""}</div></header>
+      : `<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}<div class="kb-topbar-end">${accountArea(site, ui, viewer, switcher)}</div></div></header>
 <main class="kb-page-main" id="main">
 ${mainHtml(page.main)}
 </main>`;
@@ -242,6 +311,7 @@ ${mainHtml(page.main)}
     body,
     styles: page.styles,
     scripts: page.scripts,
+    modules: page.modules,
     noindex: page.noindex,
   });
 }

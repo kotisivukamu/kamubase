@@ -806,6 +806,19 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   library's defaults. The shell never draws the operators' pages: the
   control plane (`/_/*`, also its `panel` door), `/mcp/*` and
   `/_kamubase/*`, so a broken shell in a repo cannot lock a superadmin out.
+  The shell gets `{ layout, main, langSwitch, user, admin, site, ui }`:
+  `user` is the person signed in on the request (or null) and `admin`
+  whether they hold one of the app's roles, so `/admin` opens for them
+  (the front door's test). Since `renderPage` draws synchronously, the
+  session is looked up before the route for what may be a page (GET or
+  HEAD, a session cookie, a path with no file extension, not `/auth/*`
+  or the operators' pages); the route's first `getUser` reuses that
+  lookup. The `page` layout's header (the library's default and the
+  repo's `shell.ts` alike) has the brand and, at the right, the language
+  switch and a link to `/sign-in` signed out, or one account menu signed
+  in: the name or address, "Oma tili" (`/profile`), "Hallinta" (`/admin`)
+  for a role-holder, the languages when there are several, the sign-out.
+  `/profile` is in that layout.
   `sign-in.js` brings a new sign-in back through `/sign-in` (the link's
   `callbackURL`, and after the code), so the terms are asked before
   `?next=`; the library's own `front.js` still goes straight to `?next=`.
@@ -828,8 +841,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   door is always reachable: a card with a primary button where there is no
   user to sign in, a quiet button under the sign-in otherwise (the
   newsletter's own `/` has its subscribe form, an editors' sign-in card and
-  the quiet button; the LMS's course pages carry a link to `/admin` for
-  teachers in their footer).
+  the quiet button). Teachers and other role-holders sign in like
+  everyone; the account menu of the public header leads them to `/admin`.
 - **Icons**: every page shell (`renderPage`, `renderAppPage`, and through
   `iconLinks(site)` the LMS's student shell) links `/icon.svg` (the site's
   initial on its accent, following dark mode), `/favicon.ico` (a 32px PNG in
@@ -1868,8 +1881,10 @@ instance by default). Open it before building a page.
     The front door itself is `layout: "door"` (the drawn background), the
     control panel's door `layout: "panel"` (its own background).
   - **Public page** (a confirmation, an unsubscribe page):
-    `app.renderPage(c, { main })`: the site's top bar (name, logo, accent)
-    and one column; `ui.result({ tone, title, text, actions })` for the message.
+    `app.renderPage(c, { main })`: the site's top bar (name, logo, accent,
+    the account area) and one column; `ui.result({ tone, title, text, actions })`
+    for the message. `styles`, `scripts` (deferred) and `modules`
+    (`type="module"`) add the page's own files; `allow` its other origins.
 - **Content is escaped by construction.** Build HTML with
   `` html`<p>${value}</p>` `` (escapes every value unless it is `Html`) and
   the helpers, which escape their text arguments and return `Html`. `raw()`

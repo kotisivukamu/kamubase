@@ -1,4 +1,4 @@
-import { html, type Html, type PublicShell, raw, render, type Site } from "@kamubase/core";
+import { type Content, html, type Html, icon, LANG_NAMES, type MenuItem, type PublicShell, type PublicShellPage, raw, render, type Site, type SiteLang } from "@kamubase/core";
 import { DOOR_ART } from "./art.ts";
 
 // The body of every public page: this app's own header, footer and
@@ -10,7 +10,8 @@ import { DOOR_ART } from "./art.ts";
 // control panel at /_/) stay the library's.
 //
 // The layouts a page asks for (`app.renderPage(c, { layout })`):
-//   page  - a header with the site's name and one centred column (default)
+//   page  - a header with the site's name and the account area, and one
+//           centred column (default)
 //   focus - no header: the brand above one narrow card
 //   door  - the front page: the drawn background under one narrow column
 // The <body> has the class kb-page, kb-focus or kb-door to match.
@@ -23,7 +24,50 @@ export function brand(site: Site, className = "kb-brand"): Html {
   return html`<a class="${className}" href="/">${mark}<span class="kb-brand-name">${site.name}</span></a>`;
 }
 
-export const publicShell: PublicShell = ({ layout, main, langSwitch, site }) => {
+const TEXTS: Record<SiteLang, { signIn: string; account: string; admin: string; menu: string }> = {
+  fi: { signIn: "Kirjaudu", account: "Oma tili", admin: "Hallinta", menu: "Tilivalikko" },
+  en: { signIn: "Sign in", account: "Your account", admin: "Admin", menu: "Account menu" },
+  sv: { signIn: "Logga in", account: "Ditt konto", admin: "Administration", menu: "Kontomeny" },
+};
+
+/**
+ * The right end of the header. Signed out: the language switch and a link
+ * to the sign-in. Signed in: one menu (Basecoat's dropdown) with the
+ * account page, the admin area for someone holding a role, the languages
+ * (when the site has several) and the sign-out (ui.js does
+ * data-kb="sign-out").
+ */
+function account({ user, admin, langSwitch, site, ui }: PublicShellPage): Html {
+  const t = TEXTS[ui.lang];
+  if (!user) return html`${langSwitch}${ui.button({ label: t.signIn, href: "/sign-in", variant: "secondary", size: "sm" })}`;
+  const name = user.name || user.email;
+  const langs: (MenuItem | "separator" | { heading: Content })[] =
+    site.langs.length > 1
+      ? [
+          { heading: ui.texts.language },
+          ...site.langs.map((l) => ({ label: LANG_NAMES[l], attrs: { role: "menuitemradio", "aria-checked": l === ui.lang ? "true" : "false", lang: l, "data-kb-lang": l } })),
+          "separator" as const,
+        ]
+      : [];
+  return ui.menu({
+    id: "kb-account",
+    label: t.menu,
+    trigger: html`${ui.avatar({ name, size: "sm" })}<span class="kb-account-name">${name}</span>${icon("chevron-down", { class: "kb-icon-sm" })}<span class="sr-only">${t.menu}</span>`,
+    items: [
+      { heading: html`${ui.texts.signedInAs}<br><strong>${user.email}</strong>` },
+      "separator",
+      { label: t.account, href: "/profile", icon: "user" },
+      ...(admin ? [{ label: t.admin, href: "/admin", icon: "settings" as const }] : []),
+      "separator",
+      ...langs,
+      { label: ui.texts.signOut, icon: "logout", attrs: { "data-kb": "sign-out" } },
+    ],
+    class: "kb-account-menu",
+  });
+}
+
+export const publicShell: PublicShell = (page) => {
+  const { layout, main, langSwitch, site } = page;
   const switcher = render(langSwitch) !== "";
   const corner = switcher ? html`<div class="kb-lang-corner">${langSwitch}</div>\n` : "";
   if (layout === "door") {
@@ -38,7 +82,7 @@ ${brand(site, "kb-brand kb-focus-brand")}
 ${main}
 </main>`;
   }
-  return html`<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}${switcher ? html`<div class="kb-topbar-end">${langSwitch}</div>` : ""}</div></header>
+  return html`<header class="kb-topbar"><div class="kb-topbar-inner">${brand(site)}<div class="kb-topbar-end">${account(page)}</div></div></header>
 <main class="kb-page-main" id="main">
 ${main}
 </main>`;

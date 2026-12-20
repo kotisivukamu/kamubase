@@ -312,6 +312,14 @@
   .kb-logo { display: block; height: 1.75rem; width: auto; max-width: 8rem; object-fit: contain; }
   .kb-user-menu .kb-user-email { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-sm); }
   .kb-user-menu .kb-icon-sm { color: var(--muted-foreground); }
+  /* The public header's account menu (the page layout): the name shortens, the bar stays one row on a phone. */
+  .kb-account-menu { min-width: 0; }
+  .kb-account-menu .kb-menu-trigger { max-width: 100%; min-width: 0; }
+  .kb-account-menu .kb-icon-sm { flex: none; color: var(--muted-foreground); }
+  .kb-account-name { min-width: 0; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+  .kb-account-menu [role="menu"] { min-width: 12rem; }
+  .kb-account-menu [role="menuitemradio"][aria-checked="true"] { color: var(--primary); font-weight: 500; background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  @media (width < 40rem) { .kb-account-name { max-width: 8rem; } }
 
   /* ---------- Blueprint: app shell ---------- */
 
@@ -573,7 +581,8 @@
   /* The front door: the staff's card when the service has no audience, the account link when signed in. */
   .kb-door-staff { margin-top: calc(var(--spacing) * 5); display: grid; gap: calc(var(--spacing) * 3); }
   .kb-door-account { margin-top: calc(var(--spacing) * 3); font-size: var(--text-sm); }
-  .kb-notes { margin: 0 0 calc(var(--spacing) * 4); padding-left: 1.25rem; color: var(--muted-foreground); display: grid; gap: calc(var(--spacing) * 1); }
+  /* What else an account's deletion removes (one note per app): lines under the paragraph, not a bulleted list. */
+  .kb-notes { margin: 0 0 calc(var(--spacing) * 4); padding: 0; list-style: none; color: var(--muted-foreground); display: grid; gap: calc(var(--spacing) * 1); }
   .kb-account-page { max-width: 36rem; margin: 0 auto; }
   /* A labelled progress bar (ui.progress). */
   .kb-progress { display: grid; gap: calc(var(--spacing) * 1); }
@@ -862,11 +871,8 @@
   .kb-door .kb-signin form { gap: calc(var(--spacing) * 5); }
   @media (max-width: 40rem) { .kb-door-card.card { --kb-door-pad: calc(var(--spacing) * 6); } .kb-door .kb-door-title { font-size: 1.3rem; } }
 
-  /* The person's own page (/profile) on the door's background */
-  .kb-door .kb-profile-brand { align-self: center; display: inline-flex; align-items: center; gap: calc(var(--spacing) * 2); color: var(--muted-foreground); font-weight: 500; text-decoration: none; }
-  .kb-door .kb-profile-brand .kb-brand-mark { width: 1.75rem; height: 1.75rem; font-size: 0.85rem; border-radius: 0.5rem; }
-  .kb-door .kb-profile-brand:hover { color: var(--foreground); }
-  .kb-door .kb-profile h1.kb-profile-name { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.015em; }
+  /* The person's own page (/profile), in the page layout */
+  .kb-profile h1.kb-profile-name { font-size: 1.375rem; line-height: 1.2; letter-spacing: -0.015em; }
   .kb-profile-form { margin-top: calc(var(--spacing) * 6); padding-top: calc(var(--spacing) * 5); border-top: 1px solid var(--border); }
   .kb-profile-delete > summary { cursor: pointer; font-weight: 600; color: var(--destructive); list-style: none; display: flex; align-items: center; gap: calc(var(--spacing) * 2); }
   .kb-profile-delete > summary::-webkit-details-marker { display: none; }

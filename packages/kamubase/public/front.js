@@ -242,8 +242,9 @@
         button.disabled = false;
       } else if (kind === "name") {
         button.disabled = false;
-        const heading = document.querySelector(".kb-profile-name");
-        if (heading) heading.textContent = String(new FormData(form).get("name") || "").trim();
+        // The page's heading and the header's account menu show the new name.
+        const name = String(new FormData(form).get("name") || "").trim();
+        for (const el of document.querySelectorAll(".kb-profile-name, .kb-account-name")) el.textContent = name;
       } else {
         // A password is set once; changing it is another matter.
         for (const input of form.querySelectorAll("input")) input.disabled = true;

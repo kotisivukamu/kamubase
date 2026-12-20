@@ -339,6 +339,8 @@ export interface MenuOptions {
   /** Replaces the trigger's whole inner HTML (e.g. an avatar). */
   trigger?: Html;
   class?: string;
+  /** A fixed id for the menu (`<id>-trigger`, `<id>-menu`), for a menu that is on a page once; default a counter's. */
+  id?: string;
 }
 
 export interface PaginationOptions {
@@ -740,7 +742,7 @@ ${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.er
   };
 
   const menu = (o: MenuOptions): Html => {
-    const id = nextId("menu");
+    const id = o.id ?? nextId("menu");
     const trigger =
       o.trigger ??
       (o.iconOnly

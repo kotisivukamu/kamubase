@@ -179,11 +179,7 @@ export function mountDataPages(root: Hono, d: Deps): () => void {
     const error = c.req.query("error") === "confirm" ? ui.alert({ tone: "danger", text: t.deleteMismatch, role: "alert" }) : "";
     const notes = d.userDeleteHooks.map((h) => textOf(h.note, ui.lang)).filter(Boolean);
     const name = user.name || user.email;
-    const mark = site.logoUrl
-      ? html`<img class="kb-logo" src="${site.logoUrl}" alt="" height="28">`
-      : html`<span class="kb-brand-mark" aria-hidden="true">${[...site.name.trim()][0]?.toUpperCase() ?? "K"}</span>`;
-    const head = html`<a class="kb-brand kb-profile-brand" href="/">${mark}<span class="kb-brand-name">${site.name}</span></a>`;
-    const me = html`<section class="card kb-card-plain kb-door-card kb-profile">
+    const me = html`<section class="card kb-card-plain kb-profile">
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
 <div class="kb-profile-who"><h1 class="kb-profile-name">${name}</h1><p class="text-muted-foreground kb-profile-email">${user.email}</p></div></div>
 <form class="grid gap-4 kb-profile-form" data-kb="name" data-ok="${t.nameSaved}" data-failed="${t.failed}">
@@ -192,7 +188,7 @@ ${ui.input({ label: t.name, name: "name", value: user.name, autocomplete: "name"
 <p class="kb-status" role="status" aria-live="polite" hidden></p>
 </form>
 </section>`;
-    const remove = html`<details class="card kb-card-plain kb-door-card kb-profile-delete">
+    const remove = html`<details class="card kb-card-plain kb-profile-delete">
 <summary>${t.deleteTitle}</summary>
 <p class="text-muted-foreground">${t.deleteText}</p>
 ${notes.length ? html`<ul class="kb-notes">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
@@ -205,9 +201,9 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
     return d.renderPage(c, {
       title: `${t.account} · ${site.name}`,
       noindex: true,
-      layout: "door",
+      layout: "page",
       scripts: ["/_kamubase/front.js"],
-      main: html`${head}${error}${me}${remove}${back}`,
+      main: html`${error}${me}${remove}${back}`,
     });
   });
 

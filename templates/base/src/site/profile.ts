@@ -1,6 +1,5 @@
 import { type App, html } from "@kamubase/core";
 import type { SiteLang } from "@kamubase/core";
-import { brand } from "./shell.ts";
 
 // The account page (/profile): a signed-in visitor's name and address, and
 // deleting the account. Edit it freely. public/site/sign-in.js saves the
@@ -96,8 +95,7 @@ export function addProfilePage(app: App): void {
     const error = c.req.query("error") === "confirm" ? ui.alert({ tone: "danger", text: t.deleteMismatch, role: "alert" }) : "";
     const notes = app.accountDeleteNotes(app.lang(c));
     const name = user.name || user.email;
-    const head = brand(site, "kb-brand kb-profile-brand");
-    const me = html`<section class="card kb-card-plain kb-door-card kb-profile">
+    const me = html`<section class="card kb-card-plain kb-profile">
 <div class="kb-profile-head">${ui.avatar({ name, size: "lg" })}
 <div class="kb-profile-who"><h1 class="kb-profile-name">${name}</h1><p class="text-muted-foreground kb-profile-email">${user.email}</p></div></div>
 <form class="grid gap-4 kb-profile-form" data-kb="name" data-ok="${t.nameSaved}" data-failed="${t.failed}">
@@ -106,7 +104,7 @@ ${ui.input({ label: t.name, name: "name", value: user.name, autocomplete: "name"
 <p class="kb-status" role="status" aria-live="polite" hidden></p>
 </form>
 </section>`;
-    const remove = html`<details class="card kb-card-plain kb-door-card kb-profile-delete">
+    const remove = html`<details class="card kb-card-plain kb-profile-delete">
 <summary>${t.deleteTitle}</summary>
 <p class="text-muted-foreground">${t.deleteText}</p>
 ${notes.length ? html`<ul class="kb-notes">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
@@ -119,9 +117,9 @@ ${ui.button({ label: t.deleteButton, type: "submit", variant: "danger", icon: "t
     return app.renderPage(c, {
       title: `${t.account} · ${site.name}`,
       noindex: true,
-      layout: "door",
+      layout: "page",
       scripts: ["/site/sign-in.js"],
-      main: html`${head}${error}${me}${remove}${back}`,
+      main: html`${error}${me}${remove}${back}`,
     });
   });
 }

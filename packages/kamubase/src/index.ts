@@ -33,7 +33,7 @@ import { type Env, readEnv } from "./env.ts";
 import { frontDoorPage, frontDoorTexts, type Place } from "./frontdoor.ts";
 import { legalPage } from "./legal.ts";
 import { iconIco, iconPng, iconSvg } from "./icons.ts";
-import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, type PublicShell, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser } from "./layout.ts";
+import { type AppPageOptions, type NavItem, type PageOptions, pageHeaders, type PublicShell, renderAppShell, renderShell, setNoPrefetch, type ShellPageOptions, type ShellUser, type Viewer } from "./layout.ts";
 import { LIBRARY_NO_PREFETCH, pageResponse, partialRedirects, partialTargets, refuseSpeculative } from "./partial.ts";
 import { clientKey, createLimitStore, LIBRARY_LIMITS, type LimitResult, type LimitRule, networkKey, normalizeKey } from "./ratelimit.ts";
 import type { User } from "./pools.ts";
@@ -845,8 +845,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // control plane, the agents' sign-in and approval, the style guide. A
   // broken shell in the repo must not lock a superadmin out.
   const coreOwned = (path: string) => isCpPath(path) || path === "/mcp" || path.startsWith("/mcp/") || path.startsWith("/_kamubase/");
-  const renderPage = (c: Context, page: PageOptions): Response =>
-    pageResponse(c, renderShell(site, ui, page, langSwitch(c), coreOwned(c.req.path) ? undefined : options.publicShell), page.status ?? 200, pageHeaders(site, page.allow));
+  const renderPage = (c: Context, page: PageOptions): Response => {
+    const own = coreOwned(c.req.path);
+    const viewer: Viewer = (!own && viewers.get(c.req.raw)) || { user: null, admin: false, signIn: !own && userPool };
+    return pageResponse(c, renderShell(site, ui, page, langSwitch(c), own ? undefined : options.publicShell, viewer), page.status ?? 200, pageHeaders(site, page.allow));
+  };
   const tooMany = (c: Context, retryAfter: number): Response => {
     const seconds = Math.max(1, Math.ceil(retryAfter));
     const headers = { "retry-after": String(seconds), "cache-control": "no-store" };
@@ -989,6 +992,29 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       }
     }
   });
+  // The public shell's account area (PublicShellPage.user, .admin): who is
+  // signed in is looked up before the route runs, since renderPage draws
+  // synchronously. Only for what may be a page (GET or HEAD of a path with
+  // no file extension, not the operators' pages nor /auth/*), and only with
+  // a session cookie; the route's own first getUser reuses the lookup.
+  const viewers = new WeakMap<Request, Viewer>();
+  const pageLike = (path: string) => !coreOwned(path) && !path.startsWith("/auth/") && !/\.[A-Za-z0-9]+$/.test(path);
+  if (auth) {
+    const pool = auth;
+    root.use("*", async (c, next) => {
+      if ((c.req.method === "GET" || c.req.method === "HEAD") && (c.req.header("cookie") ?? "").includes("session_token") && pageLike(c.req.path)) {
+        const lookup = sessionLookups.get(c.req.raw) ?? pool.api.getSession({ headers: c.req.raw.headers });
+        sessionLookups.set(c.req.raw, lookup);
+        const found = await lookup.catch(() => null);
+        if (found && !isDisabled(found.user.id)) {
+          const { id, email, name, emailVerified } = found.user;
+          const user = { pool: "users", id, email, name, emailVerified } as User;
+          viewers.set(c.req.raw, { user, admin: (roleStore?.of(user).length ?? 0) > 0, signIn: true });
+        }
+      }
+      await next();
+    });
+  }
   // No request body over its route's limit is read (L1): 1 MiB unless the
   // app set another for the path. Local file uploads stream to disk with
   // their own cap (KAMUBASE_MAX_UPLOAD_BYTES).

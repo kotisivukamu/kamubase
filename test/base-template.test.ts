@@ -81,9 +81,9 @@ test("the repo's shell draws the public pages, never the control panel's or the 
 
 test("the front page (src/site/front.ts): what this is, a sign-in, the signed-in person's card, in fi, en and sv", async () => {
   const words = {
-    fi: { next: "Jatka", account: "Oma tili", signOut: "Kirjaudu ulos" },
-    en: { next: "Continue", account: "Your account", signOut: "Sign out" },
-    sv: { next: "Fortsätt", account: "Ditt konto", signOut: "Logga ut" },
+    fi: { next: "Jatka", account: "Oma tili", signOut: "Kirjaudu ulos", signIn: "Kirjaudu" },
+    en: { next: "Continue", account: "Your account", signOut: "Sign out", signIn: "Sign in" },
+    sv: { next: "Fortsätt", account: "Ditt konto", signOut: "Logga ut", signIn: "Logga in" },
   };
   for (const lang of ["fi", "en", "sv"] as const) {
     const { app, mail, call } = await setup(lang);
@@ -102,6 +102,15 @@ test("the front page (src/site/front.ts): what this is, a sign-in, the signed-in
     assert.match(signedIn, new RegExp(`href="/profile"[\\s\\S]*${words[lang].account}`));
     assert.match(signedIn, new RegExp(`data-kb="sign-out"[\\s\\S]*${words[lang].signOut}`));
     assert.doesNotMatch(signedIn, /href="\/admin"/, "no role, no admin link");
+    // The page layout's header (src/site/shell.ts): a sign-in link signed out, one account menu signed in.
+    const header = (page: string) => /<header class="kb-topbar">[\s\S]*?<\/header>/.exec(page)![0];
+    const outBar = header(await (await call("/privacy", { headers: HTML })).text());
+    assert.match(outBar, new RegExp(`href="/sign-in"[^>]*>(<[^>]+>)*${words[lang].signIn}<`));
+    assert.doesNotMatch(outBar, /kb-account-menu/);
+    const inBar = header(await (await call("/privacy", { cookie, headers: HTML })).text());
+    assert.match(inBar, /class="dropdown-menu kb-account-menu"[\s\S]*kb-account-name">anna<[\s\S]*<strong>anna@example\.fi<\/strong>/);
+    assert.match(inBar, new RegExp(`href="/profile"[\\s\\S]*${words[lang].account}[\\s\\S]*data-kb-lang="en"[\\s\\S]*data-kb="sign-out"[\\s\\S]*${words[lang].signOut}`));
+    assert.doesNotMatch(inBar, /href="\/admin"|class="kb-lang/, "no role: no admin; the languages are in the menu, no switch of their own");
     // The library's pages stay: the sign-in, the account page, the control panel's door.
     assert.equal((await call("/sign-in", { headers: HTML })).status, 200);
     assert.equal((await call("/profile", { cookie, headers: HTML })).status, 200);
