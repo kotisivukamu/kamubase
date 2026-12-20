@@ -833,7 +833,7 @@ test("lesson files: the teacher uploads within the limits, students with access 
   const adminPath = `/admin/courses/${ids.id}/lessons/${ids.paid}`;
   const admin = await (await page(ctx, adminPath, ope)).text();
   assert.match(admin, /Hinnoittelupohja ä\.docx/);
-  assert.match(admin, /data-lms-files="\d+" data-max-bytes="64" data-room="1"/);
+  assert.match(admin, /data-lms-files="\d+"[^>]* data-max-bytes="64" data-room="1"/);
   const pdfKey = key(pdf);
   const del = await form(ctx, `${adminPath}/files/${pdf}/delete`, {}, ope);
   assert.equal(del.headers.get("location"), `${adminPath}?done=fileRemoved`);

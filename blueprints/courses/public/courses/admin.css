@@ -1,32 +1,69 @@
 /* The teachers' pages in the admin shell: only what the design system has no part for. */
-:where(.kb) a.lms-row-link { display: block; color: var(--foreground); font-weight: 600; text-decoration: none; }
+/* The page's button sits level with the title, not with the line under it. */
+.kb-page-header { align-items: flex-start; }
+:where(.kb) a.lms-row-link { color: var(--foreground); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 :where(.kb) a.lms-row-link:hover { color: var(--kb-primary-text); text-decoration: underline; }
 .lms-slug { display: block; color: var(--muted-foreground); font-size: var(--text-xs); margin-top: 0.125rem; overflow-wrap: anywhere; }
 .lms-inline { display: inline-flex; margin: 0; }
-.lms-badges { display: inline-flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1); }
-.lms-badges .kb-icon { width: 0.875rem; height: 0.875rem; }
-.lms-add { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 3); align-items: flex-end; }
-.lms-add > .field { flex: 1 1 16rem; margin: 0; }
+
+/* A lesson in the list: its number, title and meta line (as on the students' pages). */
+.lms-lesson { display: flex; align-items: flex-start; gap: calc(var(--spacing) * 3); }
+.lms-lesson > div { min-width: 0; display: grid; gap: calc(var(--spacing) * 1); }
+.lms-pos { flex: none; display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 9999px; background: var(--muted); color: var(--muted-foreground); font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lms-meta { display: flex; flex-wrap: wrap; gap: calc(var(--spacing) * 1) calc(var(--spacing) * 4); color: var(--muted-foreground); font-size: var(--text-sm); }
+.lms-meta-item { display: inline-flex; align-items: center; gap: calc(var(--spacing) * 1.5); }
+.lms-meta-item .kb-icon { width: 0.875rem; height: 0.875rem; }
+
+/* A field with its button: the button level with the input, the label and the hint across both. */
+.lms-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3); }
+.lms-add > .field { display: contents; }
+.lms-add > .field > * { grid-column: 1 / -1; }
+.lms-add > .field > label { grid-row: 1; }
+.lms-add > .field > .input { grid-column: 1; grid-row: 2; }
+.lms-add > .btn { grid-column: 2; grid-row: 2; }
+/* On a phone the button goes under the input: the input keeps its width. */
+@media (max-width: 40rem) {
+  .lms-add { grid-template-columns: minmax(0, 1fr); }
+  .lms-add > .btn { grid-column: 1; grid-row: 3; justify-self: start; }
+}
+
 .lms-switches { display: grid; gap: calc(var(--spacing) * 4); }
 .lms-body { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; min-height: 18rem; }
 .lms-student { display: grid; gap: 0.125rem; overflow-wrap: anywhere; }
 .lms-student .text-muted-foreground { font-size: var(--text-sm); }
 .kb-table .kb-progress { min-width: 8rem; }
-.kb-tabs + .alert, .kb-tabs + .grid, .kb-tabs + .card, .kb-tabs + .kb-table-wrap { margin-top: calc(var(--spacing) * 4); }
-.card + .kb-table-wrap, .kb-table-wrap + .card, .alert + .card { margin-top: calc(var(--spacing) * 5); }
-.lms-form + .lms-danger { margin-top: calc(var(--spacing) * 8); }
-.lms-video-state { display: flex; align-items: center; gap: calc(var(--spacing) * 2); margin-bottom: calc(var(--spacing) * 4); }
-.lms-video-state .kb-icon { color: var(--success); }
-.lms-upload { display: grid; gap: calc(var(--spacing) * 3); }
+/* The lesson form is its own savebar (ui.js): a dot while there is something unsaved. */
+.lms-form[data-dirty] .kb-savebar-status::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--warning); }
+
+/* The lesson's video and files cards. */
+.lms-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--spacing) * 5); }
+.lms-stack > * { margin: 0; }
+.lms-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--spacing) * 2); }
+.lms-part + .lms-part { border-top: 1px solid var(--border); padding-top: calc(var(--spacing) * 5); }
+.lms-part-title { font-size: var(--text-sm); font-weight: 500; }
+.lms-part > .alert { margin-bottom: calc(var(--spacing) * 1); }
+.lms-video-state { display: flex; align-items: center; gap: calc(var(--spacing) * 2); }
+.lms-video-state .kb-icon { flex: none; color: var(--success); }
+.lms-embed iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius-md); background: #000; }
+
+/* An upload: the picker (a button for the hidden input, the chosen name), the start button, status and progress. */
+.lms-upload { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--spacing) * 3); }
+.lms-upload-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 3); }
+.lms-upload-row > .btn { margin-left: auto; }
+.lms-picker { position: relative; display: flex; align-items: center; gap: calc(var(--spacing) * 3); flex: 1 1 14rem; min-width: 0; }
+.lms-picker-input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.lms-picker > label.btn { flex: none; cursor: pointer; }
+.lms-picker-input:focus-visible + label { outline: 2px solid var(--ring); outline-offset: 2px; }
+.lms-picker-input:disabled + label { opacity: 0.5; pointer-events: none; }
+.lms-picker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); font-size: var(--text-sm); }
+.lms-picker-name[data-chosen] { color: var(--foreground); }
 .lms-upload .kb-progress { display: none; }
 .lms-upload[data-busy] .kb-progress { display: grid; }
 .lms-upload-status:empty { display: none; }
-.lms-upload > .btn { justify-self: start; }
-.lms-embed { margin-bottom: calc(var(--spacing) * 4); }
-.lms-embed iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: var(--radius-md); background: #000; }
-.lms-embed-form { margin: 0 0 calc(var(--spacing) * 5); }
-.lms-embed-form .alert { margin-bottom: calc(var(--spacing) * 3); }
-.lms-files { list-style: none; margin: 0 0 calc(var(--spacing) * 4); padding: 0; display: grid; gap: calc(var(--spacing) * 1); }
+.lms-upload-status[data-error] { color: var(--destructive); }
+
+.lms-files { list-style: none; padding: 0; display: grid; gap: calc(var(--spacing) * 1); }
 .lms-files li { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--spacing) * 2); overflow-wrap: anywhere; }
+.lms-files li > .kb-icon { flex: none; width: 1rem; height: 1rem; color: var(--muted-foreground); }
 .lms-files .text-muted-foreground { font-size: var(--text-sm); }
 .lms-files form { margin-left: auto; }

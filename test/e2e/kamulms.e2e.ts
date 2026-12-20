@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 import { createLms, type Lms } from "../blueprint-apps.ts";
@@ -353,7 +353,10 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   await tp.getByLabel("Teksti").fill("Taikinan teko.\nToinen rivi.");
   await tp.getByRole("button", { name: "Tallenna", exact: true }).click();
   await tp.getByText("Tallennettu.").waitFor();
-  await tp.getByLabel("Videotiedosto").setInputFiles(video);
+  // The picker: the upload starts only once a file is chosen, and the chosen name shows.
+  assert.equal(await tp.getByRole("button", { name: "Lataa video" }).isDisabled(), true);
+  await tp.getByLabel("Valitse tiedosto", { exact: true }).setInputFiles(video);
+  await tp.locator("#lms-video-file-name", { hasText: basename(video) }).waitFor();
   const putDone = tp.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/_files/videos/"));
   await tp.getByRole("button", { name: "Lataa video" }).click();
   assert.equal((await putDone).status(), 200);
@@ -604,11 +607,22 @@ test("kamulms pages in a real browser", { timeout: 180_000 }, async () => {
   // The teacher's pages on a phone: no sideways scroll.
   const phoneTeacher = await newContext({ viewport: { width: 390, height: 844 }, storageState: await teacherCtx.storageState() });
   const pt = await phoneTeacher.newPage();
-  for (const path of [new URL(courseUrl).pathname, `${new URL(courseUrl).pathname}/lessons`, `${new URL(courseUrl).pathname}/students`, "/admin/courses"]) {
+  await pt.goto(lessonsUrl);
+  const lessonPaths = await pt.locator("tbody .lms-row-link").evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
+  assert.equal(lessonPaths.length, 3);
+  for (const path of [new URL(courseUrl).pathname, `${new URL(courseUrl).pathname}/lessons`, ...lessonPaths, `${new URL(courseUrl).pathname}/students`, "/admin/courses"]) {
     await pt.goto(path);
     await pt.locator("h1").waitFor();
     const over = await pt.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(over <= 0, `horizontal overflow ${over}px on ${path}`);
+    // Nor anything sticking out of a card (a card's own width hides that from the page's scroll width).
+    const spill = await pt.evaluate(() =>
+      [...document.querySelectorAll(".card")].flatMap((card) => {
+        const edge = card.getBoundingClientRect().right;
+        return [...card.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > edge + 0.5).map((e) => e.className || e.tagName);
+      }),
+    );
+    assert.deepEqual(spill, [], `out of a card on ${path}`);
   }
   await phoneTeacher.close();
 

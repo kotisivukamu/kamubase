@@ -64,7 +64,6 @@ export interface TeacherTexts {
 
   lessonsDescription: string;
   lesson: string;
-  features: string;
   freePreview: string;
   video: string;
   moveUp: string;
@@ -90,7 +89,6 @@ export interface TeacherTexts {
   videoUpload: string;
   videoReplace: string;
   videoUploading: string;
-  videoUploaded: string;
   videoFailed: string;
   videoRemove: string;
   videoRemoveConfirm: string;
@@ -103,8 +101,11 @@ export interface TeacherTexts {
   filesText(max: string, count: number): string;
   filesNone: string;
   filesPick: string;
+  /** The file picker: its button, and what it says before and after a choice. */
+  pickFile: string;
+  noFileChosen: string;
+  filesChosen(count: number): string;
   filesUpload: string;
-  filesUploaded: string;
   filesFailed: string;
   filesTooBig(max: string): string;
   filesTooMany(count: number): string;
@@ -131,7 +132,7 @@ export interface TeacherTexts {
   studentsEmpty: Pair;
   openCourseNote: string;
 
-  done: Record<"created" | "saved" | "deleted" | "lessonAdded" | "lessonDeleted" | "moved" | "invited" | "alreadyInvited" | "addedNoMail" | "revoked" | "restored" | "videoRemoved" | "embedSaved" | "fileRemoved", string>;
+  done: Record<"created" | "saved" | "deleted" | "lessonAdded" | "lessonDeleted" | "moved" | "invited" | "alreadyInvited" | "addedNoMail" | "revoked" | "restored" | "videoUploaded" | "videoRemoved" | "embedSaved" | "filesUploaded" | "fileRemoved", string>;
   errors: { slugTaken: string; slugInvalid: string; title: string; sku: string; buyUrl: string; buyUrlSku: string; email: string; embed: string; failed: string };
 
   steps: Record<"course" | "lessons" | "publish" | "students", Pair>;
@@ -217,7 +218,6 @@ const FI: TeacherTexts = {
 
   lessonsDescription: "Oppitunnit näytetään tässä järjestyksessä.",
   lesson: "Oppitunti",
-  features: "Ominaisuudet",
   freePreview: "Ilmainen esikatselu",
   video: "Video",
   moveUp: "Siirrä ylös",
@@ -243,7 +243,6 @@ const FI: TeacherTexts = {
   videoUpload: "Lataa video",
   videoReplace: "Korvaa video",
   videoUploading: "Ladataan…",
-  videoUploaded: "Video ladattu.",
   videoFailed: "Videon lataus ei onnistunut. Yritä uudelleen.",
   videoRemove: "Poista video",
   videoRemoveConfirm: "Poistetaanko oppitunnin video?",
@@ -256,8 +255,10 @@ const FI: TeacherTexts = {
   filesText: (max, n) => `Tiedostot, jotka opiskelija voi ladata oppitunnilta, esimerkiksi pohjat ja tehtävät. Enintään ${n} tiedostoa, kukin enintään ${max}.`,
   filesNone: "Oppitunnilla ei ole tiedostoja.",
   filesPick: "Valitse tiedostot",
+  pickFile: "Valitse tiedosto",
+  noFileChosen: "Ei valittua tiedostoa",
+  filesChosen: (n) => `${n} tiedostoa valittu`,
   filesUpload: "Lisää tiedostot",
-  filesUploaded: "Tiedostot lisätty.",
   filesFailed: "Tiedoston lataus ei onnistunut. Yritä uudelleen.",
   filesTooBig: (max) => `Tiedosto on liian suuri. Enimmäiskoko on ${max}.`,
   filesTooMany: (n) => `Oppitunnilla voi olla enintään ${n} tiedostoa.`,
@@ -296,8 +297,10 @@ const FI: TeacherTexts = {
     addedNoMail: "Pääsy lisätty. Kutsuviestiä ei lähetetty, koska osoitteeseen on jo lähetetty kutsu tälle kurssille tai sille on lähetetty viimeisen vuorokauden aikana jo kolme kutsua.",
     revoked: "Pääsy peruttu.",
     restored: "Pääsy palautettu.",
+    videoUploaded: "Video ladattu.",
     videoRemoved: "Video poistettu.",
     embedSaved: "Videolinkki tallennettu.",
+    filesUploaded: "Tiedostot lisätty.",
     fileRemoved: "Tiedosto poistettu.",
   },
   errors: {
@@ -418,7 +421,6 @@ const EN: TeacherTexts = {
 
   lessonsDescription: "Lessons show in this order.",
   lesson: "Lesson",
-  features: "Features",
   freePreview: "Free preview",
   video: "Video",
   moveUp: "Move up",
@@ -444,7 +446,6 @@ const EN: TeacherTexts = {
   videoUpload: "Upload video",
   videoReplace: "Replace video",
   videoUploading: "Uploading…",
-  videoUploaded: "Video uploaded.",
   videoFailed: "The upload did not work. Try again.",
   videoRemove: "Remove video",
   videoRemoveConfirm: "Remove the lesson's video?",
@@ -457,8 +458,10 @@ const EN: TeacherTexts = {
   filesText: (max, n) => `Files students can download from the lesson, such as templates and exercises. At most ${n} files, each at most ${max}.`,
   filesNone: "The lesson has no files.",
   filesPick: "Choose files",
+  pickFile: "Choose file",
+  noFileChosen: "No file chosen",
+  filesChosen: (n) => `${n} files chosen`,
   filesUpload: "Add files",
-  filesUploaded: "Files added.",
   filesFailed: "The upload did not work. Try again.",
   filesTooBig: (max) => `The file is too large. The largest allowed is ${max}.`,
   filesTooMany: (n) => `A lesson can have at most ${n} files.`,
@@ -497,8 +500,10 @@ const EN: TeacherTexts = {
     addedNoMail: "Access added. No invite mail was sent: this address already got one for this course, or it got three invites in the last 24 hours.",
     revoked: "Access revoked.",
     restored: "Access restored.",
+    videoUploaded: "Video uploaded.",
     videoRemoved: "Video removed.",
     embedSaved: "Video link saved.",
+    filesUploaded: "Files added.",
     fileRemoved: "File deleted.",
   },
   errors: {
