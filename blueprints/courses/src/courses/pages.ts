@@ -1,16 +1,19 @@
-import { type App, type Context, type Dictionary, escapeHtml, iconLinks, loadAssets, type SiteLang, siteImageOrigins, themeCss } from "@kamubase/core";
+import { type App, type Context, type Dictionary, escapeHtml, html, loadAssets, type SiteLang } from "@kamubase/core";
 import type { Lang } from "./text.ts";
 import { type Embed, EMBED_ORIGINS, embedSrc } from "./embed.ts";
 
-// The student pages: one HTML shell, static ES modules from
-// public/, the library's design system (/_kamubase/ui.css: tokens and the
-// shared components the views use), the site's theme.css and GET /api/site. Routing happens in the
-// browser, so every page path answers with the same shell. The site's name,
-// logo and accent are the library's site settings (KAMUBASE_SITE_*), the
-// same ones every app's front door uses. The shell's <html lang> is the
-// request's language (app.lang), and the client's texts follow it.
+// The student pages: one page from app.renderPage (so the header, footer
+// and background are the repo's public shell, src/site/shell.ts, the same
+// as on the front page and the account page) with an empty #app that the
+// static ES modules in public/ fill, on the library's design system
+// (/_kamubase/ui.css). The account area is in that header, drawn by the
+// server; the client renders the views only. Routing happens in the
+// browser, so every page path answers with the same page. The site's
+// name, logo and accent are the library's site settings (KAMUBASE_SITE_*).
+// The page's <html lang> is the request's language (app.lang), and the
+// client's texts follow it.
 
-// Paths that belong to the API or the library. They never get the shell, so a
+// Paths that belong to the API or the library. They never get the page, so a
 // wrong API path still answers with a JSON error.
 const NOT_PAGES = /^\/(api|auth|auth-password|profile|admin|_|_kamubase|_files|hooks|assets)(\/|$)/;
 
@@ -19,71 +22,31 @@ export async function addPages(app: App): Promise<void> {
 
   // Videos play from, and uploads go to, presigned bucket URLs. That host is
   // derived the same way the storage builds its URLs.
-  let storageOrigin = "";
+  const storage: string[] = [];
   if (config.s3) {
     const endpoint = new URL(config.s3.endpoint);
-    storageOrigin = ` ${endpoint.protocol}//${config.s3.bucket}.${endpoint.host}`;
+    storage.push(`${endpoint.protocol}//${config.s3.bucket}.${endpoint.host}`);
   }
-  const logoOrigin = siteImageOrigins(site);
-  const csp = [
-    "default-src 'self'",
-    "script-src 'self'",
-    "style-src 'self'",
-    `img-src 'self'${logoOrigin}`,
-    `media-src 'self'${storageOrigin}`,
-    `connect-src 'self'${storageOrigin}`,
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join("; ");
-  const security = {
-    "content-security-policy": csp,
-    "x-content-type-options": "nosniff",
-    "referrer-policy": "same-origin",
-  };
-
-  // /site.css is the customer's override (empty unless their repo serves
-  // one), last so it wins, as on the library's own pages. theme-mode.js
-  // sets html.dark from the system's scheme before the page is drawn.
-  const shell = (lang: SiteLang) => `<!doctype html>
-<html lang="${lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(site.name)}</title>
-${iconLinks(site)}
-<meta name="color-scheme" content="light dark">
-<link rel="stylesheet" href="/_kamubase/ui.css">
-<link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="/assets/app.css">
-<link rel="stylesheet" href="/site.css">
-<script src="/_kamubase/theme-mode.js"></script>
-<script src="/_kamubase/basecoat.js" defer></script>
-<script type="module" src="/assets/app.js"></script>
-</head>
-<body class="kb">
-<div id="app"></div>
-</body>
-</html>
-`;
-  const theme = themeCss(site);
-
+  const security = { "x-content-type-options": "nosniff", "referrer-policy": "same-origin" };
   const assets = await loadAssets(new URL("../../public/courses", import.meta.url));
 
+  // data-no-prefetch: the views' links are this page again, routed in the browser.
   const page = (c: Context, status: 200 | 404 = 200) =>
-    c.html(shell(app.lang(c)), status, { ...security, "cache-control": "no-cache" });
+    app.renderPage(c, {
+      status,
+      main: html`<div id="app" class="lms-app" data-no-prefetch></div>`,
+      styles: ["/assets/app.css"],
+      modules: ["/assets/app.js"],
+      allow: { media: storage, connect: storage },
+    });
 
-  // `lang` is this request's; `langs` every language the instance speaks (the header's switch).
+  // `lang` is this request's; `langs` every language the instance speaks.
   routes.get("/api/site", (c) => c.json({ name: site.name, lang: app.lang(c), langs: site.langs, logo_url: site.logoUrl }));
-  routes.get("/theme.css", (c) =>
-    c.body(theme, 200, { ...security, "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" }),
-  );
   routes.get("/assets/:file", (c) => assets.response(c.req.param("file"), security, c.req.raw) ?? c.json({ error: "Not found" }, 404));
   // Default pages: a customer repo's own route for one of these paths wins.
   for (const path of ["/", "/sign-in", "/courses/*"]) pages.get(path, (c) => page(c));
 
-  // Anything else: the shell for a browser asking for a page (the client
+  // Anything else: the page for a browser asking for one (the client
   // shows "not found"), a JSON error for everything else.
   routes.notFound((c) => {
     const path = new URL(c.req.url).pathname;

@@ -135,7 +135,7 @@ test("courses and the newsletter on one app: both default front pages, the first
     app.close();
     return html;
   };
-  assert.match(await front([courses(), newsletter()]), /<div id="app"><\/div>/, "the courses' shell");
+  assert.match(await front([courses(), newsletter()]), /<div id="app"[ >]/, "the courses' shell");
   assert.match(await front([newsletter(), courses()]), /news-subscribe/, "the newsletter's front door");
   assert.equal(await front([courses(), newsletter()], (app) => void app.routes.get("/", (c) => c.html("<p>oma</p>"))), "<p>oma</p>");
 });

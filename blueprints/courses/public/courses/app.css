@@ -1,9 +1,11 @@
 /*
  * Course pages. The tokens and the shared components (Basecoat's .btn,
  * .input, .alert, .badge, .card, ...) come from @kamubase/core's
- * /_kamubase/ui.css, loaded before this; the accent from /theme.css
- * (KAMUBASE_SITE_ACCENT); /site.css, loaded last, is the customer's
- * override. This file only lays out the course app's own views.
+ * /_kamubase/ui.css, loaded before this; the accent from
+ * /_kamubase/theme.css (KAMUBASE_SITE_ACCENT); /site.css, loaded last, is
+ * the customer's override. The header and the column around #app are the
+ * app's public shell (src/site/shell.ts). This file only lays out the
+ * course app's own views.
  */
 :root { --bar: var(--primary); }
 
@@ -17,58 +19,13 @@ h2 { font-size: var(--text-lg); }
 h3 { font-size: var(--text-base); }
 p { margin: 0 0 1em; }
 
-.skip {
-  position: absolute;
-  left: calc(var(--spacing) * 2);
-  top: -4rem;
-  z-index: 100;
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-  border-radius: var(--radius-md);
-  background: var(--popover);
-  box-shadow: var(--shadow-lg);
-}
-.skip:focus { top: calc(var(--spacing) * 2); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-/* ---------- Header: the same top bar as the library's pages ---------- */
-
-.site-header {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--card) 88%, transparent);
-  -webkit-backdrop-filter: saturate(1.6) blur(10px);
-  backdrop-filter: saturate(1.6) blur(10px);
-}
-.header-inner {
-  max-width: 64rem;
-  min-height: var(--kb-topbar);
-  margin: 0 auto;
-  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 5);
-}
-.brand { margin-right: auto; }
-.nav { display: flex; gap: calc(var(--spacing) * 1); }
-.nav .nav-link {
-  padding: 0.3rem 0.7rem;
-  border-radius: var(--radius-sm);
-  color: var(--muted-foreground);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-decoration: none;
-}
-.nav .nav-link:hover { background: var(--muted); color: var(--foreground); }
-.nav .nav-link[aria-current="page"] { background: color-mix(in oklab, var(--primary) 10%, var(--card)); color: var(--foreground); }
-.account { display: flex; align-items: center; gap: calc(var(--spacing) * 3); min-width: 0; }
-.who { color: var(--muted-foreground); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
 
 /* ---------- Layout ---------- */
 
-.main { max-width: 64rem; margin: 0 auto; padding: calc(var(--spacing) * 8) calc(var(--spacing) * 4) calc(var(--spacing) * 12); }
+/* The courses read wider than the library's one column: the header's inner
+   width and the main column share --kb-width, so they stay lined up. */
+body.kb-page { --kb-width: 64rem; }
 .reading, .narrow { max-width: 46rem; }
 .stack > * + * { margin-top: calc(var(--spacing) * 4); }
 
@@ -247,15 +204,10 @@ a.row-title:hover { text-decoration: underline; }
 @media (max-width: 40rem) {
   body { font-size: 1rem; }
   h1 { font-size: var(--text-xl); }
-  .main { padding-top: calc(var(--spacing) * 6); }
-  .who { max-width: 9rem; }
-  .header-inner { gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3); }
   .panel { padding: calc(var(--spacing) * 4); }
   .pager { grid-template-columns: 1fr; }
   .pager-next { text-align: left; align-items: flex-start; }
 }
-/* The teachers' way in, under every page. */
-.site-footer { max-width: 64rem; margin: 0 auto; padding: 0 calc(var(--spacing) * 4) calc(var(--spacing) * 10); display: flex; justify-content: center; border-top: 1px solid var(--border); padding-top: calc(var(--spacing) * 5); }
 
 /* ---------- A lesson's files ---------- */
 .files { margin: calc(var(--spacing) * 6) 0; }

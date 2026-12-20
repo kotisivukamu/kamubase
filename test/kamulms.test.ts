@@ -1061,7 +1061,7 @@ test("a customer's extra migrations folder runs after the LMS's", async () => {
 
 // ---------- Pages ----------
 
-test("pages: the shell, assets, theme and /api/site, with a strict CSP", async () => {
+test("pages: the student page in the app's public shell, assets and /api/site, with the strict CSP", async () => {
   const ctx = await setup({ env: { KAMUBASE_SITE_NAME: "Leipurin <kurssit>", KAMUBASE_SITE_ACCENT: "#F0c020" } });
   const { call, app } = ctx;
   const html = { accept: "text/html,application/xhtml+xml" };
@@ -1069,13 +1069,14 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
     const { res } = await call(path, "GET", undefined, "", html);
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get("content-type")!, /^text\/html/);
-    assert.equal(res.headers.get("cache-control"), "no-cache");
+    assert.equal(res.headers.get("cache-control"), "no-store");
     const csp = res.headers.get("content-security-policy")!;
     assert.match(csp, /default-src 'self'/);
-    assert.match(csp, /script-src 'self';/);
+    assert.match(csp, /script-src 'self' 'inline-speculation-rules';/);
     assert.match(csp, /style-src 'self';/);
     assert.match(csp, /frame-ancestors 'none'/);
-    assert.match(csp, /media-src 'self';/);
+    // No bucket: media falls back to default-src 'self'.
+    assert.doesNotMatch(csp, /media-src/);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.equal(res.headers.get("referrer-policy"), "same-origin");
   }
@@ -1083,11 +1084,16 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
   assert.match(shell, /<title>Leipurin &lt;kurssit&gt;<\/title>/);
   assert.match(shell, /<html lang="fi">/);
   assert.doesNotMatch(shell, /<script>|style=/);
+  // The repo's shell (templates/base/src/site/shell.ts): its header, the views' #app in its column, the app as a module.
+  assert.match(shell, /<header class="kb-topbar">[\s\S]*Leipurin &lt;kurssit&gt;[\s\S]*href="\/sign-in"[\s\S]*Kirjaudu[\s\S]*<\/header>\n<main class="kb-page-main" id="main">\n<div id="app" class="lms-app" data-no-prefetch><\/div>\n<\/main>/);
+  assert.match(shell, /<script type="module" src="\/assets\/app\.js"><\/script>/);
+  assert.doesNotMatch(shell, /href="\/admin"/, "no staff link on the public pages");
 
-  // Unknown page paths get the shell (with 404); API paths keep JSON errors.
+  // Unknown page paths get the page (with 404); API paths keep JSON errors.
   const unknown = await call("/ei-ole", "GET", undefined, "", html);
   assert.equal(unknown.res.status, 404);
   assert.match(unknown.res.headers.get("content-type")!, /^text\/html/);
+  assert.match(await unknown.res.text(), /<div id="app"/);
   for (const path of ["/api/nope", "/api/courses/x/y", "/assets/nope.js", "/hooks/nope"]) {
     const { res, data } = await call(path, "GET", undefined, "", html);
     assert.equal(res.status, 404, path);
@@ -1100,7 +1106,7 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
   assert.match(js.res.headers.get("content-type")!, /^text\/javascript/);
   assert.equal(js.res.headers.get("cache-control"), "public, max-age=300");
   assert.equal(js.res.headers.get("x-content-type-options"), "nosniff");
-  const theme = await call("/theme.css");
+  const theme = await call("/_kamubase/theme.css");
   assert.match(theme.res.headers.get("content-type")!, /^text\/css/);
   const css = await theme.res.text();
   assert.match(css, /--primary: #F0c020;/);
@@ -1108,6 +1114,23 @@ test("pages: the shell, assets, theme and /api/site, with a strict CSP", async (
 
   assert.deepEqual((await call("/api/site")).data, { name: "Leipurin <kurssit>", lang: "fi", langs: ["fi", "en"], logo_url: null });
   app.close();
+});
+
+test("pages: the header's account menu, with Hallinta for a teacher only", async () => {
+  const ctx = await setup();
+  const html = { accept: "text/html" };
+  const header = async (path: string, cookie: string) => /<header class="kb-topbar">[\s\S]*?<\/header>/.exec(await (await ctx.call(path, "GET", undefined, cookie, html)).res.text())![0];
+  const student = await ctx.signIn("oppilas@example.fi");
+  const ope = await ctx.teacher();
+  for (const path of ["/", "/courses/leivonta", "/profile"]) {
+    const mine = await header(path, student);
+    assert.match(mine, /kb-account-name">oppilas</, path);
+    assert.match(mine, /href="\/profile"[\s\S]*Oma tili[\s\S]*data-kb-lang="en"[\s\S]*data-kb="sign-out"/, path);
+    assert.doesNotMatch(mine, /href="\/admin"|Kirjaudu<\/span><\/a>/, path);
+    const theirs = await header(path, ope);
+    assert.match(theirs, /href="\/profile"[\s\S]*Oma tili[\s\S]*href="\/admin"[\s\S]*Hallinta/, path);
+  }
+  ctx.app.close();
 });
 
 test("pages: branding is validated, and the logo and bucket origins are allowed by the CSP", async () => {
@@ -1133,9 +1156,11 @@ test("pages: branding is validated, and the logo and bucket origins are allowed 
   assert.match(csp, /img-src 'self' https:\/\/cdn\.example\.fi;/);
   assert.match(csp, /media-src 'self' https:\/\/videot\.fly\.storage\.tigris\.dev;/);
   assert.match(csp, /connect-src 'self' https:\/\/videot\.fly\.storage\.tigris\.dev;/);
-  assert.match(await res.text(), /<html lang="en">/);
+  const page = await res.text();
+  assert.match(page, /<html lang="en">/);
+  assert.match(page, /<img class="kb-logo" src="https:\/\/cdn\.example\.fi\/logo\.svg"/);
   assert.deepEqual((await ctx.call("/api/site")).data, { name: "Kurssit", lang: "en", langs: ["fi", "en"], logo_url: "https://cdn.example.fi/logo.svg" });
-  assert.match(await (await ctx.call("/theme.css")).res.text(), /--primary: #1f3a5f;\n  --primary-foreground: #ffffff;/);
+  assert.match(await (await ctx.call("/_kamubase/theme.css")).res.text(), /--primary: #1f3a5f;\n  --primary-foreground: #ffffff;/);
   ctx.app.close();
 });
 

@@ -18,7 +18,7 @@ only) and the site name and intro defaults. Its parts:
 | `src/courses/index.ts` | The blueprint (`courses()`), `coursesSignIn`, the defaults. |
 | `src/courses/app.ts` | `installCourses(app)`: the API, the gates, the order sync and its scheduled job. |
 | `src/courses/commerce.ts` | Orders from kamucommerce to enrolments. |
-| `src/courses/pages.ts` | The students' pages, `/theme.css` and `/api/site`, with the CSP. |
+| `src/courses/pages.ts` | The students' pages (in the app's public shell) and `/api/site`, with the CSP. |
 | `src/courses/admin.ts`, `admintext.ts` | The teachers' pages under `/admin/courses` and their words. |
 | `src/courses/certificate.ts`, `embed.ts`, `text.ts`, `tools.ts` | The certificate, YouTube and Vimeo links, the mails, the agents' tools. |
 | `migrations/courses/` | Its tables. |
@@ -39,8 +39,9 @@ at the start with an error naming it.
   the browser's, else the default. The students' shell sets `<html lang>` to
   it, `GET /api/site` returns it as `lang` (and every language as `langs`),
   and the client (`public/courses/i18n.js`) reads it from `<html lang>`. The
-  students' header has the library's switch (a plain form posting to
-  `/_kamubase/lang`) when there is more than one language. The teachers'
+  students' header is the app's public header (`src/site/shell.ts`): the
+  language switch next to the sign-in link, or the languages in the
+  account menu, when there is more than one. The teachers'
   pages, the certificate and the video player page follow the same
   language; the admin shell has the switch in its user menu.
 - **Mail**: the sign-in link goes in the language of the page it was asked
@@ -473,9 +474,12 @@ static ES modules; routing happens in the browser.
 | `/courses/:slug/certificate` | Server page: once every lesson is done, a certificate to print (name, course, date of the last lesson, a short id made from the course and the account); the student sets the name on it. Nothing is stored; a verification page for the id is deferred. |
 
 The router leaves `/admin`, `/auth`, `/profile`, `/_kamubase` and the
-certificate to the server. The header links the student's account page
-(`/profile`: delete the account; progress goes, enrolments stay with
-the address), and the footer the teachers' sign-in.
+certificate to the server. The header is the app's own public header
+(`src/site/shell.ts`, the same as on the front page and the account
+page), drawn by the server around the views: a sign-in link, or the
+account menu with the student's account page (`/profile`: delete the
+account; progress goes, enrolments stay with the address), "Hallinta"
+(`/admin`) for a teacher, the languages and the sign-out.
 
 Teachers' pages (server-rendered in the admin shell; forms post
 plainly and answer 303 with `?done=`):
@@ -492,16 +496,19 @@ plainly and answer 303 with `?done=`):
 Serving rules:
 
 - `/`, `/sign-in` and `/courses/*` answer with the
-  shell (`cache-control: no-cache`). They are default pages (`app.pages`): a
+  same page (`app.renderPage`, `cache-control: no-store`): the app's public
+  shell around an empty `#app` that `public/courses/app.js` fills. They are default pages (`app.pages`): a
   customer repo's own route for one of these paths wins, e.g. its own landing
   page at `/` while the courses stay at `/courses/*`. Any other unknown path gets the shell
   with status 404 when a browser asks for HTML, else `{ "error": "Not found" }`;
   paths under `/api`, `/auth`, `/auth-password`, `/profile`, `/admin`, `/_`, `/_kamubase`,
   `/_files`, `/hooks` and `/assets` never get the shell.
-- `/assets/*` (files in `public/`) and `/theme.css`: `cache-control: public, max-age=300`.
-- The shell loads `/site.css` last: empty unless the customer repo serves its
-  own (`public/site.css`), so a site restyles the pages there.
-- The shell and assets carry `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' [logo origin]; media-src 'self' [bucket]; connect-src 'self' [bucket]; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+- `/assets/*` (files in `public/`): `cache-control: public, max-age=300`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`.
+- The page loads the library's `ui.css` and `theme.css` (the accent),
+  `/assets/app.css`, and `/site.css` last: the customer repo's own build, so
+  a site restyles the pages there.
+- The page carries the library's page CSP (`default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' [logo origin]; [with a bucket: media-src 'self' [bucket];] connect-src 'self' [bucket]; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`),
   `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. With
   a bucket, `[bucket]` is `https://<BUCKET_NAME>.<host of AWS_ENDPOINT_URL_S3>`,
   where videos play from and uploads go to. No inline scripts or styles anywhere.
@@ -526,7 +533,7 @@ repo `AGENTS.md`), read from env:
 | `KAMUBASE_SITE_NAME` | Site name in the header and `<title>`. Default `Kurssit`, at most 80 characters. |
 | `KAMUBASE_SITE_LANGS` | The languages, default `fi,en`. The courses have no Swedish: `sv` stops the boot. See [Languages](#languages). |
 | `KAMUBASE_SITE_LANG` | The default language, `fi` (default) or `en`: for a visitor nothing else decides for, and mail to an address with no saved language. |
-| `KAMUBASE_SITE_ACCENT` | Accent colour, exactly `#rrggbb`. Default `#1f3a5f`. Text on it is white or near black, whichever reads better. Served as CSS variables in `/theme.css`. |
+| `KAMUBASE_SITE_ACCENT` | Accent colour, exactly `#rrggbb`. Default `#1f3a5f`. Text on it is white or near black, whichever reads better. Served as CSS variables in the library's `/_kamubase/theme.css`. |
 | `KAMUBASE_SITE_LOGO_URL` | Optional logo, an `https:` URL; its origin is added to `img-src`. |
 
 A bad value stops the boot.
@@ -663,7 +670,7 @@ enrolled by hand.
   `teacher` role: gate teacher-only routes with
   `await app.requireRole(c, "teacher")`, which counts on this instance's own
   pages only. The courses' paths are taken: `/api/*` as listed above,
-  `/assets/*`, `/theme.css`, `/hooks/kamucommerce`, and the library's
+  `/assets/*`, `/hooks/kamucommerce`, and the library's
   (`/auth/*`, `/auth-password/*`, `/profile*`, `/admin/*`, `/_/*`,
   `/_kamubase/*`, `/_files/*`, `/healthz`, `/courses/<slug>/certificate`
   and `/lessons/<id>/player`, the embedded video's player page). The page paths (`/`, `/sign-in`,
@@ -672,8 +679,8 @@ enrolled by hand.
   (`KAMUBASE_OWNER_EMAILS`) is the instance's superadmin: they sign in to the
   control panel at `/_/` by emailed link and give the role by address in
   Users and roles (their own address too, to teach themselves). The teacher
-  signs in at `/sign-in` like a student (the footer's teachers' link leads
-  there) and works at `/admin/courses` (courses with an optional shop
+  signs in at `/sign-in` like a student (the header's sign-in link) and
+  reaches the admin area from the account menu ("Hallinta"); they work at `/admin/courses` (courses with an optional shop
   link, lessons with an uploaded video or a YouTube/Vimeo link and files
   to download, students: invite by email, progress, revoke), with first steps on the
   admin home `/admin`. Data export, the audit trail, usage and backups are

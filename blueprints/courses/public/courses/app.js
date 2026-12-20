@@ -1,23 +1,17 @@
-// The course pages for students: header, a small client-side router and the
-// views. Teachers work in the admin shell (/admin/courses), server pages.
+// The course pages for students: a small client-side router and the views,
+// rendered into #app. The page around it (header with the account menu,
+// footer) is the app's public shell, drawn by the server
+// (src/courses/pages.ts, src/site/shell.ts). Teachers work in the admin
+// shell (/admin/courses), server pages.
 import { api, ApiError, badge, busy, button, el, errorText, field, infoBox, link, notice } from "./dom.js";
-import { lang, langNames, t } from "./i18n.js";
+import { lang, t } from "./i18n.js";
 import { render as renderMarkdown } from "./markdown.js";
 
 const state = { site: { name: document.title, logo_url: null }, me: { user: null, teacher: false } };
 // A message that survives one navigation.
 let flash = null;
 
-const root = document.getElementById("app");
-const header = el("header", "site-header");
-const main = el("main", "main");
-main.id = "main";
-main.tabIndex = -1;
-const skip = link("#main", t.skipToContent, "skip");
-// The people who run the courses find their door on every page.
-const footer = el("footer", "site-footer");
-footer.append(link("/admin", t.staffSignIn, "ghost sm"));
-root.append(skip, header, main, footer);
+const main = document.getElementById("app");
 
 // ---------- Navigation ----------
 
@@ -34,124 +28,23 @@ export function setFlash(text, kind = "ok") {
   flash = { text, kind };
 }
 
+// In the capture phase, so a view's link is taken before the library's
+// ui.js treats it as a page load (its loading bar).
 document.addEventListener("click", (event) => {
-  const a = event.target.closest?.("a");
+  const a = event.target.closest?.("a[href]");
   if (!a || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   if (a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
   if (a.getAttribute("href").startsWith("#")) return;
-  // The admin pages and the library's pages are server pages, not views of this router.
-  if (/^\/(admin|auth|profile|_kamubase)(\/|$)|^\/courses\/[^/]+\/certificate$/.test(a.pathname)) return;
+  // Only this router's own paths; the admin pages, the account page, the
+  // certificate and everything else are server pages.
+  if (!routes.some(([re]) => re.test(a.pathname))) return;
   event.preventDefault();
   navigate(a.pathname + a.search + a.hash);
-});
+}, true);
 window.addEventListener("popstate", () => route());
-
-// ---------- Header ----------
-
-function renderHeader() {
-  const inner = el("div", "header-inner");
-  const brand = link("/", null, "brand kb-brand");
-  if (state.site.logo_url) {
-    const img = el("img", "logo kb-logo");
-    img.src = state.site.logo_url;
-    img.alt = "";
-    brand.append(img);
-  } else {
-    // The same mark as the library's pages: the name's initial on the accent.
-    const mark = el("span", "kb-brand-mark", [...state.site.name.trim()][0]?.toUpperCase() ?? "K");
-    mark.setAttribute("aria-hidden", "true");
-    brand.append(mark);
-  }
-  brand.append(el("span", "kb-brand-name", state.site.name));
-  const nav = el("nav", "nav");
-  nav.setAttribute("aria-label", t.courses);
-  const courses = link("/", t.courses, "nav-link");
-  if (location.pathname !== "/sign-in") courses.setAttribute("aria-current", "page");
-  nav.append(courses);
-  // Teachers hold the teacher role: their pages are the admin shell's.
-  if (state.me.teacher) nav.append(link("/admin/courses", t.teacher, "nav-link"));
-  const account = el("div", "account");
-  if (state.me.user) {
-    const who = el("span", "who", state.me.user.email);
-    who.title = `${t.signedInAs} ${state.me.user.email}`;
-    const out = button(t.signOut, async () => {
-      out.disabled = true;
-      try {
-        await api("/auth/sign-out", "POST", {});
-      } catch {}
-      await loadMe();
-      route();
-    }, "secondary sm");
-    account.append(who, link("/profile", t.account, "ghost sm"), out);
-  } else if (location.pathname !== "/sign-in") {
-    account.append(link(signInHref(), t.signIn, "secondary sm"));
-  }
-  inner.append(brand, nav, account);
-  const langs = state.site.langs ?? [];
-  if (langs.length > 1) inner.append(langSwitch(langs));
-  header.replaceChildren(inner);
-}
-
-/**
- * The library's language switch (the same markup as its pages): a dropdown
- * (Basecoat's, basecoat.js picks it up when it is added) inside a plain form
- * posting to /_kamubase/lang, which sets the choice and brings the visitor
- * back to this page in the new language.
- */
-const LANGUAGES_ICON = ["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"];
-function langSwitch(langs) {
-  const id = "kb-lang";
-  const form = el("form", "kb-lang dropdown-menu");
-  form.method = "post";
-  form.action = "/_kamubase/lang";
-  const next = el("input");
-  next.type = "hidden";
-  next.name = "next";
-  next.value = currentPath();
-  const trigger = el("button", "kb-lang-trigger");
-  trigger.type = "button";
-  trigger.id = `${id}-trigger`;
-  trigger.setAttribute("aria-haspopup", "menu");
-  trigger.setAttribute("aria-controls", `${id}-menu`);
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-label", `${t.language}: ${langNames[lang] ?? lang}`);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, v);
-  for (const d of LANGUAGES_ICON) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    svg.append(path);
-  }
-  const name = el("span", "kb-lang-name", langNames[lang] ?? lang);
-  name.setAttribute("aria-hidden", "true");
-  trigger.append(svg, name);
-  const popover = el("div");
-  popover.setAttribute("data-popover", "");
-  popover.setAttribute("aria-hidden", "true");
-  popover.dataset.align = "end";
-  const menu = el("div");
-  menu.setAttribute("role", "menu");
-  menu.id = `${id}-menu`;
-  menu.setAttribute("aria-labelledby", trigger.id);
-  for (const l of langs) {
-    const option = el("button", undefined, langNames[l] ?? l);
-    option.type = "submit";
-    option.name = "lang";
-    option.value = l;
-    option.lang = l;
-    option.tabIndex = -1;
-    option.setAttribute("role", "menuitemradio");
-    option.setAttribute("aria-checked", l === lang ? "true" : "false");
-    menu.append(option);
-  }
-  popover.append(menu);
-  form.append(next, trigger, popover);
-  return form;
-}
 
 async function loadMe() {
   state.me = await api("/api/me");
-  renderHeader();
 }
 
 // ---------- Views ----------
@@ -569,7 +462,6 @@ const routes = [
 let seq = 0;
 export async function route() {
   const mine = ++seq;
-  renderHeader();
   const shown = flash;
   flash = null;
   const loading = el("p", "muted", t.loading);
@@ -596,7 +488,6 @@ async function boot() {
     const [site] = await Promise.all([api("/api/site"), loadMe()]);
     state.site = site;
   } catch (err) {
-    renderHeader();
     main.replaceChildren(failure(err));
     return;
   }

@@ -198,7 +198,7 @@ test("a customer's route for / and /site.css wins over the defaults, on both app
   const lcall = client(lms);
   assert.equal(await (await lcall("/", { headers: HTML })).text(), "<h1>Kurssit alkavat</h1>");
   // The LMS's other pages stay.
-  assert.match(await (await lcall("/courses/leivonta", { headers: HTML })).text(), /<div id="app"><\/div>/);
+  assert.match(await (await lcall("/courses/leivonta", { headers: HTML })).text(), /<div id="app"[ >]/);
   lms.close();
 });
 

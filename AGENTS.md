@@ -843,8 +843,8 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   newsletter's own `/` has its subscribe form, an editors' sign-in card and
   the quiet button). Teachers and other role-holders sign in like
   everyone; the account menu of the public header leads them to `/admin`.
-- **Icons**: every page shell (`renderPage`, `renderAppPage`, and through
-  `iconLinks(site)` the LMS's student shell) links `/icon.svg` (the site's
+- **Icons**: every page shell (`renderPage`, `renderAppPage`, and
+  `iconLinks(site)` for a document an app writes itself) links `/icon.svg` (the site's
   initial on its accent, following dark mode), `/favicon.ico` (a 32px PNG in
   an ICO), `/apple-touch-icon.png` (180px) and a `theme-color` per scheme.
   The library makes them from the site settings (`src/icons.ts`, no font
@@ -855,10 +855,11 @@ post to `/_/` with the superadmin's cookie and the instance's Origin.
   below), `/_kamubase/theme.css` (the accent), the page's own CSS, and last
   `/site.css`, which is empty until a customer repo serves its own
   (`public/site.css` of a repo, built from `src/ui/site.css`). The LMS's
-  pages load the same `ui.css`.
+  student pages are a `renderPage` page too (the repo's shell around the
+  client's `#app`).
 - **Override order**: `app.routes` (the app's, then the customer repo's
   routes) first, then `app.pages` (an app's default pages, e.g. the LMS's
-  shell at `/`), then the library's `/` and `/site.css`. The defaults are
+  course pages at `/`), then the library's `/` and `/site.css`. The defaults are
   mounted at the first request (or `listen()`), so a route for the same path
   added after the app was made wins (`/`, `/sign-in`, `/site.css`,
   `/favicon.ico`, `/icon.svg`, `/apple-touch-icon.png`). The library's own

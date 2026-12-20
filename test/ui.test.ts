@@ -273,8 +273,8 @@ test("the course app loads the shared design system before its own CSS", async (
   const lms = await createLms({ config: config(base), env: {}, sendEmail: async () => {} });
   const page = await (await client(lms, base)("/courses/x")).text();
   const links = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
-  assert.deepEqual(links, ["/_kamubase/ui.css", "/theme.css", "/assets/app.css", "/site.css"]);
-  assert.match(page, /<body class="kb">/);
+  assert.deepEqual(links, ["/_kamubase/ui.css", "/_kamubase/theme.css", "/assets/app.css", "/site.css"]);
+  assert.match(page, /<body class="kb kb-page"/);
   assert.equal((await client(lms, base)("/_kamubase/ui.css")).status, 200);
   lms.close();
 });

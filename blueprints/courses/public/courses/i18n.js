@@ -5,16 +5,9 @@
 
 const fi = {
   courses: "Kurssit",
-  language: "Kieli",
-  skipToContent: "Siirry sisältöön",
   allCourses: "Kaikki kurssit",
-  teacher: "Kurssien hallinta",
-  account: "Oma tili",
-  staffSignIn: "Opettajien kirjautuminen",
   certificate: "Todistus",
   signIn: "Kirjaudu",
-  signOut: "Kirjaudu ulos",
-  signedInAs: "Kirjautuneena",
   loading: "Ladataan...",
   retry: "Yritä uudelleen",
   notFound: "Sivua ei löytynyt.",
@@ -100,16 +93,9 @@ const fi = {
 
 const en = {
   courses: "Courses",
-  language: "Language",
-  skipToContent: "Skip to content",
   allCourses: "All courses",
-  teacher: "Manage courses",
-  account: "Your account",
-  staffSignIn: "Teachers' sign-in",
   certificate: "Certificate",
   signIn: "Sign in",
-  signOut: "Sign out",
-  signedInAs: "Signed in as",
   loading: "Loading...",
   retry: "Try again",
   notFound: "Page not found.",
@@ -196,7 +182,5 @@ const en = {
 export const lang = document.documentElement.lang === "en" ? "en" : "fi";
 export const t = lang === "en" ? en : fi;
 export const strings = { fi, en };
-/** Each language's name in itself, for the language switch. */
-export const langNames = { fi: "Suomi", en: "English", sv: "Svenska" };
 
 export const formatDate = (iso) => new Date(iso).toLocaleDateString(lang === "en" ? "en-GB" : "fi-FI");
