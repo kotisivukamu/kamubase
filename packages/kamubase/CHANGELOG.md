@@ -1,5 +1,17 @@
 # @kamubase/core
 
+## 0.7.0
+
+### New
+
+- `/mcp` takes the hosting platform's signed tokens for a superadmin (Kotisivukamu Studio's agent) when `KAMUBASE_PLATFORM_JWKS_URL` and `KAMUBASE_PLATFORM_ISSUER` are set, within a per-app access setting at `/_/platform-agent` (full by default, per area none/read/write, or off) with a notice in the control panel.
+- The public pages' header has an account area: a sign-in link, or one menu with the account page, the admin area for role-holders, the languages and the sign-out. The app's `publicShell` gets the signed-in `user` and `admin` to draw its own, the account page uses the header layout, and `renderPage` takes ES modules (`modules`).
+
+### Fixes
+
+- New LMS apps get reworked course pages: one shared column, lesson markers, a lesson list beside the lesson, and tidier teacher pages with real file pickers. Each core release also carries a type bundle (`kamubase-types-<platform>.tar.gz`) for a hosting platform's save-time typecheck.
+- The public pages' header keeps one width on every page (`--kb-width-site`, 64rem) instead of following the page's column, so it no longer jumps between the account page and an app's wider pages.
+
 ## 0.6.1
 
 ### Fixes
