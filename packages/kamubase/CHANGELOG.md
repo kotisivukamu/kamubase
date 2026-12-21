@@ -1,5 +1,17 @@
 # @kamubase/core
 
+## 0.8.0
+
+### New
+
+- The browser runtime keeps a second cookie jar for an editor's agent: a request with `jar: "agent"` signs in and out without touching the visitor's own preview session (`cookies("agent")`, `clearCookies("agent")`, `boot({ agentCookies })`). The default stays the visitor's jar.
+
+### Fixes
+
+- An alert's buttons sit on one row again instead of one per row.
+- In the browser runtime, the platform's agent tokens work: the key set is fetched with the browser's fetch called correctly (it failed with "Illegal invocation"), and `KAMUBASE_PLATFORM_JWKS_URL` may be the preview's own http origin (such as `http://d-<id>.localhost:5190`), which its service worker answers. On an instance the key set stays https (http only to localhost).
+- The control panel no longer warns on the overview and the account page about the platform agent's access: no platform agent uses it yet. The setting stays at `/_/platform-agent`, linked from Settings.
+
 ## 0.7.0
 
 ### New
