@@ -137,6 +137,29 @@ async function boot(o: BootOptions): Promise<{ ms: { sqlite: number; total: numb
   return { ms: { sqlite: Math.round(sqliteMs), total: Math.round(performance.now() - t0) } };
 }
 
+// Firefox gives a Request made from bytes no body stream (body is undefined,
+// though text() and json() read it), and Better Auth takes a request without
+// one for a request without a body: every sign-in in the preview failed with
+// 400 "expected object, received undefined". The getter on the prototype, so
+// a request the app or core makes from another (new Request(req, ...)) has it
+// too: a stream of a clone's bytes, null without a body as elsewhere.
+if (new Request("http://x/", { method: "POST", body: "x" }).body === undefined) {
+  Object.defineProperty(Request.prototype, "body", {
+    configurable: true,
+    get(this: Request): ReadableStream<Uint8Array> | null {
+      if (this.method === "GET" || this.method === "HEAD" || this.bodyUsed) return null;
+      const copy = this.clone();
+      return new ReadableStream({
+        async start(ctl) {
+          const bytes = new Uint8Array(await copy.arrayBuffer());
+          if (bytes.byteLength) ctl.enqueue(bytes);
+          ctl.close();
+        },
+      });
+    },
+  });
+}
+
 async function answer(r: WireRequest): Promise<WireResponse> {
   if (!handler) throw new Error("The app has not started: its entry never called app.listen()");
   const jar = jarOf(r.jar);

@@ -127,8 +127,8 @@ function watch(page: Page): void {
 }
 
 /** Opens the shell (a new worker) and waits for the app's front page in its frame. */
-async function boot(page: Page, persist: string): Promise<{ frame: Frame; ms: unknown }> {
-  await page.goto(`${origin}/__kamu/shell.html?persist=${persist}`);
+async function boot(page: Page, persist: string, query = ""): Promise<{ frame: Frame; ms: unknown }> {
+  await page.goto(`${origin}/__kamu/shell.html?persist=${persist}${query}`);
   const booted = (await page.waitForFunction(() => (window as unknown as { __boot?: unknown }).__boot, null, { timeout: 60_000 }).then((h) => h.jsonValue())) as {
     type: string;
     error?: string;
@@ -267,4 +267,16 @@ test("a generated comments repo runs in Chromium on the browser runtime", async 
 
   await context.close();
   assert.deepEqual(problems, []);
+});
+
+test("a browser whose Request has no body stream (Firefox) still signs in", async () => {
+  const page = await browser.newPage();
+  watch(page);
+  const { frame } = await boot(page, "no-body", "&no-request-body");
+  const email = "kettu@example.test";
+  const up = await fetchIn(frame, "/auth/sign-up/email", { json: { email, password: PASSWORD, name: "Kettu" } });
+  assert.equal(up.status, 200, up.text);
+  assert.equal((await fetchIn(frame, "/auth/sign-in/email", { json: { email, password: PASSWORD } })).status, 200);
+  assert.equal((await fetchIn(frame, "/_/auth/sign-in/magic-link", { json: { email: OWNER, callbackURL: "/_/" } })).status, 200);
+  await page.close();
 });

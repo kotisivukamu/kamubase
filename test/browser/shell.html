@@ -27,7 +27,8 @@ window.kamuSign = async (claims) => {
   const input = `${part({ alg: "EdDSA", typ: "kamubase-platform+jwt", kid: KID })}.${part({ iss: "https://studio.example.test", aud: location.origin, iat: now, exp: now + 300, ...claims })}`;
   return `${input}.${b64u(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(input)))}`;
 };
-const worker = new Worker("/__kamu/worker.js", { type: "module" });
+// ?no-request-body: the worker acts like Firefox, whose Request has no body stream.
+const worker = new Worker(`/__kamu/worker.js${params.has("no-request-body") ? "?no-request-body" : ""}`, { type: "module" });
 navigator.serviceWorker.addEventListener("message", (e) => {
   if (e.data?.type === "request") worker.postMessage(e.data, [...e.ports, ...(e.data.body ? [e.data.body] : [])]);
   if (e.data?.type === "jwks") e.ports[0].postMessage({ keys: [{ ...pub, kid: KID, alg: "EdDSA", use: "sig" }] });

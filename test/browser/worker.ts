@@ -4,6 +4,9 @@
 type Runtime = typeof import("../../packages/kamubase/browser/runtime.ts");
 let rt: Runtime | undefined;
 
+// Firefox: a Request made from bytes has no body stream (body is undefined), though text() and json() read it.
+if (new URL(self.location.href).searchParams.has("no-request-body")) Object.defineProperty(Request.prototype, "body", { configurable: true, get: () => undefined });
+
 self.onmessage = async (e: MessageEvent) => {
   const d = e.data;
   if (d.type === "boot") {
