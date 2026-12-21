@@ -256,31 +256,24 @@ test("JWKS rotation: a token with a new kid fetches the key set again; an unknow
   assert.equal(fetches.length, 3);
 });
 
-test("the notice: a warning on the overview and the account page at full access, a quiet line when limited, nothing when off", async () => {
-  const { call, superadmin, setAccess, token } = await setup();
+test("no notice on the overview or the account page; Settings and the agents list name the platform's agent", async () => {
+  const { call, superadmin, token } = await setup();
   const cookie = await superadmin();
+  // The notice went with Studio's live-app tools: no agent uses the access
+  // yet, so the overview and the account page do not warn about it.
   const overview = await (await call("/_/", { cookie })).text();
-  assert.match(overview, /full access to this app|täysi pääsy tämän sovelluksen/);
-  assert.match(overview, /data-variant="warning"/);
-  assert.match(overview, /href="\/_\/platform-agent"/);
+  assert.doesNotMatch(overview, /data-kb-platform-agent-line|full access to this app|täysi pääsy tämän sovelluksen/);
   const account = await (await call("/_/account", { cookie })).text();
-  assert.match(account, /täysi pääsy|full access to this app/);
+  assert.doesNotMatch(account, /full access to this app|täysi pääsy tämän sovelluksen/);
   // The connected agents list names the platform's agent, with when it was last used.
   await rpc(call, await token(), "tools/list");
   const listed = await (await call("/_/account", { cookie })).text();
-  // Settings links the page too, with the access now.
-  const settings = await (await call("/_/settings", { cookie })).text();
-  assert.match(settings, /data-kb-platform-agent-settings[\s\S]*href="\/_\/platform-agent"/);
   assert.match(listed, /data-kb-platform-agent/);
   assert.match(listed, /Kotisivukamu Studio/);
   assert.match(listed, /<time datetime=/);
-  await setAccess({ mode: "on", area_data: "read", area_notes: "none", area_users: "none", area_files: "none", area_monitoring: "none", area_settings: "none" });
-  const limited = await (await call("/_/", { cookie })).text();
-  assert.doesNotMatch(limited, /täysi pääsy tämän sovelluksen|full access to this app/);
-  assert.match(limited, /data-kb-platform-agent-line/);
-  await setAccess({ mode: "off" });
-  const off = await (await call("/_/", { cookie })).text();
-  assert.doesNotMatch(off, /data-kb-platform-agent-line|täysi pääsy tämän sovelluksen/);
+  // Settings links the page.
+  const settings = await (await call("/_/settings", { cookie })).text();
+  assert.match(settings, /data-kb-platform-agent-settings[\s\S]*href="\/_\/platform-agent"/);
 });
 
 test("feature off without the env: no notice, no settings page, a JWT is just an invalid token, nothing fetched", async () => {

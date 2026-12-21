@@ -538,7 +538,7 @@ ${panelFoot()}
       : "";
     return page(c, s, {
       title: t.nav.overview,
-      main: html`${flash(c)}${platformNotice()}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
+      main: html`${flash(c)}${stats}<div class="kb-settings">${setup}${errorCard}${recent}</div>`,
     });
   });
 
@@ -551,27 +551,6 @@ ${panelFoot()}
       hidden: { mode: "off" },
       body: ui.button({ label: pt.turnOff, type: "submit", size: "sm", variant, confirm: { text: pt.confirmOff, confirmLabel: pt.turnOff, danger: true } }),
     });
-  /**
-   * On the overview and the account page while the platform's key set is
-   * configured: full access is a warning with the way to limit it or turn
-   * it off; limited access a quiet line saying what it is; off, nothing.
-   */
-  const platformNotice = (): Content => {
-    const p = d.agents.platform;
-    if (!p) return "";
-    const v = p.view();
-    if (v.access === "off") return "";
-    if (v.access === "full") {
-      return ui.alert({
-        tone: "warning",
-        icon: "alert",
-        text: pt.noticeFull,
-        actions: html`${ui.button({ label: pt.limit, href: "/_/platform-agent", size: "sm", variant: "secondary" })}${offForm("ghost")}`,
-      });
-    }
-    return html`<p class="text-sm text-muted-foreground kb-platform-agent-line" data-kb-platform-agent-line>${pt.limitedLine(v.summary)} <a href="/_/platform-agent">${pt.limit}</a></p>`;
-  };
-
   const platformOf = () => {
     const p = d.agents.platform;
     if (!p) throw new HTTPException(404, { message: "Not found" });
@@ -749,7 +728,7 @@ ${panelFoot()}
       description: t.account.description,
       width: "narrow",
       current: "/_/account",
-      main: html`${flash(c)}${platformNotice()}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
+      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
     });
   });
 

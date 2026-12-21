@@ -372,8 +372,6 @@ const EN = {
   platformAgent: {
     title: "Kotisivukamu Studio's agent",
     intro: "The chat agent of Kotisivukamu Studio uses this app's tools in the name of the superadmin signed in to Kotisivukamu. There is no separate approval, because Kotisivukamu confirms who the person is. Choose what the agent may do in each area. The setting is the same for every superadmin.",
-    noticeFull: "Kotisivukamu Studio's agent has full access to this app's data, users and logs. The data is sent to an AI model for processing. We recommend limiting the access.",
-    limitedLine: (summary: string) => `Access of Kotisivukamu Studio's agent: ${summary}.`,
     offLine: "Kotisivukamu Studio's agent is turned off.",
     limit: "Limit tools",
     turnOff: "Turn off",
@@ -855,8 +853,6 @@ const FI: CpTexts = {
   platformAgent: {
     title: "Kotisivukamu Studion agentti",
     intro: "Kotisivukamu Studion chat-agentti käyttää tämän sovelluksen työkaluja sen pääkäyttäjän nimissä, joka on kirjautunut Kotisivukamuun. Erillistä hyväksyntää ei tarvita, koska Kotisivukamu vahvistaa henkilön. Valitse, mitä agentti saa tehdä kullakin alueella. Asetus koskee kaikkia pääkäyttäjiä.",
-    noticeFull: "Kotisivukamu Studion agentilla on täysi pääsy tämän sovelluksen tietoihin, käyttäjiin ja lokeihin. Tiedot lähetetään tekoälymallille käsiteltäviksi. Suosittelemme rajaamaan pääsyä.",
-    limitedLine: (summary) => `Kotisivukamu Studion agentin pääsy: ${summary}.`,
     offLine: "Kotisivukamu Studion agentti on poistettu käytöstä.",
     limit: "Rajaa työkaluja",
     turnOff: "Poista käytöstä",
@@ -996,8 +992,6 @@ const SV: CpTexts = {
   platformAgent: {
     title: "Kotisivukamu Studios agent",
     intro: "Chattagenten i Kotisivukamu Studio använder appens verktyg i namnet på den superadministratör som är inloggad i Kotisivukamu. Det behövs inget separat godkännande, eftersom Kotisivukamu bekräftar vem personen är. Välj vad agenten får göra inom varje område. Inställningen gäller alla superadministratörer.",
-    noticeFull: "Kotisivukamu Studios agent har full åtkomst till appens data, användare och loggar. Uppgifterna skickas till en AI-modell för behandling. Vi rekommenderar att du begränsar åtkomsten.",
-    limitedLine: (summary) => `Kotisivukamu Studios agents åtkomst: ${summary}.`,
     offLine: "Kotisivukamu Studios agent är avstängd.",
     limit: "Begränsa verktyg",
     turnOff: "Stäng av",
