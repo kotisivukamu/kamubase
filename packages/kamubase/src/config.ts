@@ -1,4 +1,5 @@
 import { type Env, readEnv } from "./env.ts";
+import { host } from "./host.ts";
 import type { LimitOverrides } from "./ratelimit.ts";
 
 export interface Config {
@@ -186,12 +187,18 @@ export function loadConfig(env: Env = readEnv()): Config {
     clientIpHeader: clientIpHeaderOf(env),
     mailAllowPrivate: env.KAMUBASE_MAIL_ALLOW_PRIVATE === "1",
     backup: loadBackup(env),
-    ...loadPlatform(env),
+    ...loadPlatform(env, env.KAMUBASE_URL ?? `http://localhost:${port}`),
   };
 }
 
-/** The platform's agent tokens: both settings or neither; the key set over https (http only to this machine, for development). */
-function loadPlatform(env: Env): Pick<Config, "platformJwksUrl" | "platformIssuer"> {
+/**
+ * The platform's agent tokens: both settings or neither; the key set over
+ * https (http only to this machine, for development). In the browser host
+ * (the editor's preview) also the preview's own origin over http, such as
+ * http://d-<id>.localhost:5190 in development: the preview's service worker
+ * answers it, so the request never leaves the browser.
+ */
+function loadPlatform(env: Env, baseUrl: string): Pick<Config, "platformJwksUrl" | "platformIssuer"> {
   const jwks = env.KAMUBASE_PLATFORM_JWKS_URL?.trim() ?? "";
   const issuer = env.KAMUBASE_PLATFORM_ISSUER?.trim() ?? "";
   if (!jwks && !issuer) return {};
@@ -203,9 +210,18 @@ function loadPlatform(env: Env): Pick<Config, "platformJwksUrl" | "platformIssue
     throw new Error("KAMUBASE_PLATFORM_JWKS_URL must be a URL");
   }
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("KAMUBASE_PLATFORM_JWKS_URL must be https:");
+  const ownOrigin = () => host().name === "browser" && url.origin === originOf(baseUrl);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && (local || ownOrigin()))) throw new Error("KAMUBASE_PLATFORM_JWKS_URL must be https:");
   return { platformJwksUrl: jwks, platformIssuer: issuer };
 }
+
+const originOf = (u: string): string | null => {
+  try {
+    return new URL(u).origin;
+  } catch {
+    return null;
+  }
+};
 
 /** On when the platform set a replica (the bucket), or a folder for one in development. */
 function loadBackup(env: Env): BackupConfig | undefined {

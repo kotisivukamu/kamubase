@@ -1354,7 +1354,9 @@ for the person. Off unless the platform sets both (plain env, read in
 the start; both are shown in Settings):
 
 - `KAMUBASE_PLATFORM_JWKS_URL`: the platform's public key set (`https:`;
-  `http:` only to localhost), fetched with core's fetch
+  `http:` only to localhost, and in the browser runtime also to the
+  preview's own origin, such as `http://d-<id>.localhost:5190`, whose
+  service worker answers it), fetched with core's fetch
   (`createApp({ fetch })`), kept an hour, fetched again at once for a `kid`
   it does not have (at most once a minute per unknown kid, 6 times a
   minute in all), so a rotation needs nothing here. Kotisivukamu's is

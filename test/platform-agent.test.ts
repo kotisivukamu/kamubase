@@ -297,6 +297,12 @@ test("env: both settings turn it on, one alone stops the start, the key set must
   await assert.rejects(createApp({ env: env({ KAMUBASE_PLATFORM_JWKS_URL: JWKS_URL }) }), /go together/);
   await assert.rejects(createApp({ env: env({ KAMUBASE_PLATFORM_ISSUER: ISSUER }) }), /go together/);
   await assert.rejects(createApp({ env: env({ KAMUBASE_PLATFORM_JWKS_URL: "http://api.kotisivukamu.fi/jwks.json", KAMUBASE_PLATFORM_ISSUER: ISSUER }) }), /must be https/);
+  // The preview's own http origin is allowed in the browser host only (test/browser/ covers that side): never on an instance.
+  const preview = "http://d-abc.localhost:5190";
+  await assert.rejects(
+    createApp({ env: { ...env({ KAMUBASE_PLATFORM_JWKS_URL: `${preview}/v2/platform-jwks.json`, KAMUBASE_PLATFORM_ISSUER: ISSUER }), KAMUBASE_URL: preview } }),
+    /must be https/,
+  );
   const app: App = await createApp({ env: env({ KAMUBASE_PLATFORM_JWKS_URL: JWKS_URL, KAMUBASE_PLATFORM_ISSUER: ISSUER }) });
   const meta = (await (await app.fetch(new Request(`${BASE}/.well-known/oauth-protected-resource/mcp`, { headers: { host: "app.example.fi" } }))).json()) as any;
   assert.deepEqual(meta.kamubase.platform_agent, { issuer: ISSUER });

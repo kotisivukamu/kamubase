@@ -77,6 +77,7 @@ export interface PlatformVerifier {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function createPlatformVerifier(o: PlatformVerifierOptions): PlatformVerifier {
+  const get = o.fetch;
   let keys = new Map<string, { alg: Alg | null; kty: string; jwk: JsonWebKey; imported: Map<Alg, Promise<CryptoKey>> }>();
   let fetchedAt = 0;
   let inflight: Promise<void> | null = null;
@@ -86,7 +87,8 @@ export function createPlatformVerifier(o: PlatformVerifierOptions): PlatformVeri
   const load = (): Promise<void> =>
     (inflight ??= (async () => {
       try {
-        const res = await o.fetch(o.jwksUrl, { headers: { accept: "application/jwk-set+json, application/json" }, signal: AbortSignal.timeout(5000) });
+        // Called unbound: a browser's fetch refuses any other `this` than the global ("Illegal invocation").
+        const res = await get(o.jwksUrl, { headers: { accept: "application/jwk-set+json, application/json" }, signal: AbortSignal.timeout(5000) });
         if (!res.ok) throw new Error(`the platform's key set answered ${res.status}`);
         const text = await res.text();
         if (text.length > JWKS_MAX_BYTES) throw new Error("the platform's key set is too large");
