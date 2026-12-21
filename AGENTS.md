@@ -2503,10 +2503,14 @@ Web Crypto, streams, URL) and runs unchanged on both.
   `import.meta.url` is built as its path there) and `manifest.json`
   (version, sizes, SHA-256). `--tar <file>` packs it. `runtime.js` exports
   the whole library plus `browserRuntime`: `boot({ env, files, persist?,
-  sqliteUrl?, frameAncestors?, onMail?, cookies? })`, `handle(wireRequest)` (one
-  request at a time), `mail()`, `clearCookies()`, `cookies()` (the jar's
+  sqliteUrl?, frameAncestors?, onMail?, cookies?, agentCookies? })`, `handle(wireRequest)` (one
+  request at a time), `mail()`, `clearCookies(jar?)`, `cookies(jar?)` (the jar's
   pairs, which the next worker's `boot({ cookies })` takes over, so a
-  restart after a code change keeps the visitor signed in), `stop()`. A worker
+  restart after a code change keeps the visitor signed in), `stop()`. Two
+  cookie jars: `user` (the default, every request from the preview's pages)
+  and `agent` (a wire request with `jar: "agent"`: the editor's agent calling
+  a route or `/mcp`, so signing in as a seed user there never replaces the
+  visitor's session; `agentCookies` carries it across a restart). A worker
   imports `runtime.js`, boots it, then imports the repo's bundle (its own
   TypeScript bundled with `@kamubase/core` pointing at `runtime.js` and
   each file's `import.meta.url` as `file:///<path in the repo>`), whose
@@ -2531,8 +2535,12 @@ Web Crypto, streams, URL) and runs unchanged on both.
   in, posts and reads a comment, signs a superadmin in by the outbox's
   link, runs the SQL box (and is refused a hidden table), downloads a
   snapshot and a CSV export, and after a reload (a new worker on the same
-  OPFS) finds the account and the comment. Any console or page error
-  fails it.
+  OPFS) finds the account and the comment. It runs on
+  `http://preview.localhost:<port>` (like Studio's preview in development),
+  signs another user in and out in the agent's jar while the visitor stays
+  signed in, and calls `/mcp` with a platform token the shell signs, the key
+  set served by the service worker to the app's worker. Any console or page
+  error fails it.
 
 ## Packages and customer repos
 

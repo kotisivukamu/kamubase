@@ -60,7 +60,18 @@ export interface BootOptions {
    * signed in across it (with the same KAMUBASE_AUTH_SECRET and database).
    */
   cookies?: [string, string][];
+  /** The agent's cookie jar of an earlier worker (`browserRuntime.cookies("agent")`), the same way. */
+  agentCookies?: [string, string][];
 }
+
+/**
+ * Whose cookies a request carries and keeps. `user` (the default): the
+ * person looking at the preview, the jar every request from its pages
+ * shares. `agent`: a jar of its own for an agent calling the app from the
+ * editor (a route, or /mcp), so that signing in as a seed user there never
+ * replaces the person's own session, nor signs them out.
+ */
+export type CookieJarName = "user" | "agent";
 
 /** A request as it crosses postMessage. */
 export interface WireRequest {
@@ -70,6 +81,8 @@ export interface WireRequest {
   body: ArrayBuffer | null;
   /** The Origin to give the app (a browser adds it on the network only): the preview's own for a write from its pages. */
   origin?: string | null;
+  /** The cookie jar the request uses (see `CookieJarName`). Default `user`. */
+  jar?: CookieJarName;
 }
 
 export interface WireResponse {
@@ -81,7 +94,11 @@ export interface WireResponse {
 let handler: Handler | null = null;
 const stops: (() => Promise<void>)[] = [];
 const outbox: EmailMessage[] = [];
-const jar = new CookieJar();
+const jars: Record<CookieJarName, CookieJar> = { user: new CookieJar(), agent: new CookieJar() };
+const jarOf = (name: CookieJarName | undefined): CookieJar => {
+  if (name !== undefined && name !== "user" && name !== "agent") throw new Error(`kamubase: no cookie jar named ${String(name)} (user or agent)`);
+  return jars[name ?? "user"];
+};
 let frameAncestors: string | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 let booted = false;
@@ -99,7 +116,8 @@ async function boot(o: BootOptions): Promise<{ ms: { sqlite: number; total: numb
   const sqliteMs = performance.now() - t0;
   installServerFetchTypes();
   frameAncestors = o.frameAncestors;
-  if (o.cookies) jar.load(o.cookies);
+  if (o.cookies) jars.user.load(o.cookies);
+  if (o.agentCookies) jars.agent.load(o.agentCookies);
   const encoder = new TextEncoder();
   const files = new Map<string, Uint8Array>();
   for (const [path, data] of Object.entries(o.files)) files.set(path, typeof data === "string" ? encoder.encode(data) : data);
@@ -121,6 +139,7 @@ async function boot(o: BootOptions): Promise<{ ms: { sqlite: number; total: numb
 
 async function answer(r: WireRequest): Promise<WireResponse> {
   if (!handler) throw new Error("The app has not started: its entry never called app.listen()");
+  const jar = jarOf(r.jar);
   const url = new URL(r.url);
   const headers = new Headers(r.headers);
   headers.set("host", url.host);
@@ -153,10 +172,10 @@ export const browserRuntime = {
   handle,
   /** Every message the app has sent since boot. */
   mail: (): readonly EmailMessage[] => [...outbox],
-  /** Forgets the cookies (a signed-out visitor). */
-  clearCookies: () => jar.clear(),
-  /** The cookie jar as name/value pairs, for `boot({ cookies })` of the next worker. */
-  cookies: (): [string, string][] => jar.entries(),
+  /** Forgets the cookies of a jar (default the user's: a signed-out visitor). */
+  clearCookies: (name: CookieJarName = "user") => jarOf(name).clear(),
+  /** A cookie jar as name/value pairs (default the user's), for `boot({ cookies })` (or `agentCookies`) of the next worker. */
+  cookies: (name: CookieJarName = "user"): [string, string][] => jarOf(name).entries(),
   /** What a stop signal does on a server: scheduled jobs wind down, then the app closes (its database too). */
   async stop(): Promise<void> {
     for (const stop of stops.splice(0)) await stop();

@@ -7,14 +7,30 @@
 <script type="module">
 // The shell of a preview origin (a minimal stand-in for Studio's): owns the
 // app's worker for as long as the page is open and frames the app at "/",
-// so the app's own navigations never unload its server.
+// so the app's own navigations never unload its server. It also stands in
+// for the editor's agent: an Ed25519 key made here signs platform tokens,
+// the service worker serves its public half to the app, and kamuCall sends
+// a request straight to the worker (no page, a jar of its own).
 const status = document.getElementById("status");
 const params = new URLSearchParams(location.search);
 await navigator.serviceWorker.register("/__kamu/sw.js", { scope: "/", type: "module" });
 await navigator.serviceWorker.ready;
+// The worker is the service worker's client only if this page is: on a first visit, wait for clients.claim().
+if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true }));
+const KID = "preview";
+const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+const { key_ops: _o, ext: _e, ...pub } = await crypto.subtle.exportKey("jwk", pair.publicKey);
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const part = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+window.kamuSign = async (claims) => {
+  const now = Math.floor(Date.now() / 1000);
+  const input = `${part({ alg: "EdDSA", typ: "kamubase-platform+jwt", kid: KID })}.${part({ iss: "https://studio.example.test", aud: location.origin, iat: now, exp: now + 300, ...claims })}`;
+  return `${input}.${b64u(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(input)))}`;
+};
 const worker = new Worker("/__kamu/worker.js", { type: "module" });
 navigator.serviceWorker.addEventListener("message", (e) => {
   if (e.data?.type === "request") worker.postMessage(e.data, [...e.ports, ...(e.data.body ? [e.data.body] : [])]);
+  if (e.data?.type === "jwks") e.ports[0].postMessage({ keys: [{ ...pub, kid: KID, alg: "EdDSA", use: "sig" }] });
 });
 const ask = (type) => new Promise((resolve) => {
   const { port1, port2 } = new MessageChannel();
@@ -22,13 +38,23 @@ const ask = (type) => new Promise((resolve) => {
   worker.postMessage({ type }, [port2]);
 });
 window.kamuMail = () => ask("mail");
+window.kamuCookies = () => ask("cookies");
+/** A request as the editor's agent sends it: to the worker, in a jar of its own unless `jar` says otherwise; a write with this origin's Origin unless `origin` says otherwise. */
+window.kamuCall = (path, { json, method = json === undefined ? "GET" : "POST", headers = {}, jar = "agent", origin = json === undefined ? null : location.origin } = {}) => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = (e) => resolve({ status: e.data.status, text: new TextDecoder().decode(e.data.body) });
+  const body = json === undefined ? null : new TextEncoder().encode(JSON.stringify(json)).buffer;
+  const h = { ...headers, ...(body ? { "content-type": "application/json" } : {}) };
+  worker.postMessage({ type: "request", url: new URL(path, location.origin).href, method, headers: Object.entries(h), body, origin, jar }, [port2]);
+});
 const [library, repo] = await Promise.all(["/__kamu/library-files.json", "/__kamu/repo.json"].map((u) => fetch(u).then((r) => r.json())));
 const booted = await new Promise((resolve) => {
   worker.onmessage = (e) => (e.data.type === "booted" || e.data.type === "boot-failed") && resolve(e.data);
   worker.postMessage({
     type: "boot",
     files: { ...library, ...repo.files },
-    env: { KAMUBASE_URL: location.origin, KAMUBASE_DATA_DIR: "/data", KAMUBASE_AUTH_SECRET: "preview-only-secret-0123456789abcdef", KAMUBASE_OWNER_EMAILS: "owner@example.test" },
+    env: { KAMUBASE_URL: location.origin, KAMUBASE_DATA_DIR: "/data", KAMUBASE_AUTH_SECRET: "preview-only-secret-0123456789abcdef", KAMUBASE_OWNER_EMAILS: "owner@example.test",
+      KAMUBASE_PLATFORM_JWKS_URL: `${location.origin}/__kamu/platform-jwks.json`, KAMUBASE_PLATFORM_ISSUER: "https://studio.example.test" },
     runtimeUrl: new URL("/__kamu/runtime.js", location.href).href,
     bundleUrl: new URL("/__kamu/app.js", location.href).href,
     persist: params.get("persist"),

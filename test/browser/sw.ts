@@ -1,7 +1,9 @@
 // The preview origin's service worker (a minimal stand-in for Studio's):
 // every request on the origin except the harness's own files (/__kamu/*)
 // goes to the app, through the shell page (which owns the worker that runs
-// it) over a MessageChannel.
+// it) over a MessageChannel. The platform's key set (/__kamu/platform-jwks.json)
+// is the shell's too: the app's worker fetches it, and its fetch comes here
+// as the worker is a client of this service worker (as in Studio's preview).
 declare const self: ServiceWorkerGlobalScope;
 const OWN = "/__kamu/";
 
@@ -15,9 +17,20 @@ async function shell(): Promise<Client | undefined> {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith(OWN)) return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === `${OWN}platform-jwks.json`) return event.respondWith(jwks());
+  if (url.pathname.startsWith(OWN)) return;
   event.respondWith(toApp(event));
 });
+
+async function jwks(): Promise<Response> {
+  const page = await shell();
+  if (!page) return new Response("The preview is not running (no shell page).", { status: 503 });
+  const { port1, port2 } = new MessageChannel();
+  const keys = new Promise<unknown>((resolve) => (port1.onmessage = (e) => resolve(e.data)));
+  page.postMessage({ type: "jwks" }, [port2]);
+  return new Response(JSON.stringify(await keys), { headers: { "content-type": "application/jwk-set+json" } });
+}
 
 async function toApp(event: FetchEvent): Promise<Response> {
   const req = event.request;

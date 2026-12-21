@@ -7,7 +7,11 @@
 // emailed link (the runtime's outbox), runs the SQL box (a second
 // connection), downloads a snapshot and a CSV export (the backups page
 // says continuous backup is not in the preview), and finds the
-// comment again after a reload (a new worker on the same OPFS). Any console
+// comment again after a reload (a new worker on the same OPFS). The editor's
+// agent calls the app in a cookie jar of its own (signing in as another user
+// leaves the visitor's session alone) and calls /mcp as the owner with a
+// platform token whose key set the service worker serves to the app's
+// worker over plain http on the preview's own origin. Any console
 // error or page error fails it.
 //
 //   pnpm test:browser          (builds the workspace and the runtime first)
@@ -104,7 +108,9 @@ before(async () => {
     res.writeHead(200, { ...headers, "content-type": TYPES[extname(path)] ?? "application/octet-stream" }).end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://localhost:${(server.address() as { port: number }).port}`;
+  // A subdomain of localhost, as Studio's preview in development (http://d-<id>.localhost:5190): a secure
+  // context to the browser, but not "this machine" to core's https rule for the platform's key set.
+  origin = `http://preview.localhost:${(server.address() as { port: number }).port}`;
   browser = await chromium.launch();
 });
 
@@ -187,6 +193,37 @@ test("a generated comments repo runs in Chromium on the browser runtime", async 
   const list = await fetchIn(frame, "/api/comments?page=/hello");
   assert.equal(list.status, 200);
   assert.match(list.text, /Ensimmäinen kommentti selaimesta/);
+
+  // 2b. The editor's agent in its own jar: signing up and in as someone else, then out, leaves the visitor signed in.
+  type Call = { status: number; text: string };
+  const call = (path: string, o: Record<string, unknown> = {}) => page.evaluate(([p, i]) => (window as unknown as { kamuCall(p: string, i: unknown): Promise<Call> }).kamuCall(p, i), [path, o] as const);
+  const jars = () => page.evaluate(() => (window as unknown as { kamuCookies(): Promise<{ user: [string, string][]; agent: [string, string][] }> }).kamuCookies());
+  const userJar = (await jars()).user;
+  assert.ok(userJar.length > 0, "the visitor has a session cookie");
+  const seed = `seed${Date.now()}@example.test`;
+  assert.equal((await call("/auth/sign-up/email", { json: { email: seed, password: PASSWORD, name: "Siemen" } })).status, 200);
+  assert.equal((await call("/auth/sign-in/email", { json: { email: seed, password: PASSWORD } })).status, 200);
+  assert.match((await call("/auth/get-session")).text, new RegExp(seed));
+  assert.match((await fetchIn(frame, "/auth/get-session")).text, new RegExp(email));
+  assert.deepEqual((await jars()).user, userJar);
+  assert.ok((await jars()).agent.length > 0, "the agent has a session of its own");
+  assert.equal((await call("/auth/sign-out", { json: {} })).status, 200);
+  assert.doesNotMatch((await call("/auth/get-session")).text, new RegExp(seed));
+  assert.match((await fetchIn(frame, "/auth/get-session")).text, new RegExp(email));
+
+  // 2c. The platform's agent at /mcp: a token the shell signs, its key set from the service worker (same origin, http).
+  const mcp = async (token: string) => {
+    const headers = { authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" };
+    return call("/mcp", { headers, json: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, origin: null });
+  };
+  const sign = (claims: Record<string, unknown>) => page.evaluate((c) => (window as unknown as { kamuSign(c: unknown): Promise<string> }).kamuSign(c), claims);
+  const tools = await mcp(await sign({ sub: OWNER }));
+  assert.equal(tools.status, 200, `${tools.text} ${JSON.stringify(problems)}`);
+  assert.ok((JSON.parse(tools.text) as { result: { tools: unknown[] } }).result.tools.length > 0);
+  const stranger = await mcp(await sign({ sub: email }));
+  assert.equal(stranger.status, 403, stranger.text);
+  const forged = await mcp(`${(await sign({ sub: OWNER })).slice(0, -4)}AAAA`);
+  assert.equal(forged.status, 401, forged.text);
 
   // 3. A superadmin's emailed link (the outbox: no mail leaves the browser), then the control plane.
   assert.equal((await fetchIn(frame, "/_/auth/sign-in/magic-link", { json: { email: OWNER, callbackURL: "/_/" } })).status, 200);

@@ -20,6 +20,7 @@ self.onmessage = async (e: MessageEvent) => {
   }
   const port: MessagePort = e.ports[0]!;
   if (d.type === "mail") return port.postMessage(rt?.browserRuntime.mail() ?? []);
+  if (d.type === "cookies") return port.postMessage({ user: rt?.browserRuntime.cookies() ?? [], agent: rt?.browserRuntime.cookies("agent") ?? [] });
   if (d.type === "request") {
     try {
       const r = await rt!.browserRuntime.handle(d);
