@@ -125,7 +125,9 @@
 
   /* ---------- Alerts (Basecoat's .alert, plus status tones and a banner) ---------- */
   .alert { @apply [overflow-wrap:anywhere]; }
-  .alert > .kb-alert-actions { @apply col-start-2 mt-2 flex flex-wrap gap-2; }
+  /* As specific as Basecoat's `.alert > :is(section, div):not([data-title])`
+     (display: grid) plus one, or the buttons stack one per row. */
+  .alert > div.kb-alert-actions:not([data-title]) { @apply col-start-2 mt-2 flex flex-wrap items-center gap-2; }
   .alert[data-variant='success'] { @apply border-success/30 bg-success/5 [&>svg]:text-success; }
   .alert[data-variant='warning'] { @apply border-warning/30 bg-warning/5 [&>svg]:text-warning; }
   .alert[data-variant='accent'] { @apply border-primary/25 bg-primary/5; }
