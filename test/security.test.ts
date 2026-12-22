@@ -154,24 +154,25 @@ test("L13 control plane errors: SQLite's own message is shown, text from the add
 const askLink = (call: ReturnType<typeof browser>, email: string, headers: Record<string, string> = {}, pool = "/auth") =>
   call(`${pool}/sign-in/magic-link`, { json: { email, callbackURL: pool === "/auth" ? "/" : "/_/" }, headers });
 
-test("R1 sign-in links: 3 per address per 15 minutes, kept across a restart; over the limit the answer is the same as a sent link", async () => {
+test("R1 sign-in links: 3 per address per 15 minutes, kept across a restart; over the limit a 429 with Retry-After; a refused request does not count", async () => {
   const cfg = config();
   const mail: EmailMessage[] = [];
   const first = await createApp({ config: cfg, env: {}, sendEmail: async (m) => void mail.push(m) });
   let call = browser(first, BASE);
-  const answers: string[] = [];
+  // A request refused before any mail (here a malformed callbackURL, 400) leaves the address its links.
+  for (let i = 0; i < 3; i++) assert.equal((await call("/auth/sign-in/magic-link", { json: { email: "lukija@example.fi", callbackURL: 5 } })).status, 400);
   // Case does not buy a fresh count.
-  for (const email of ["Lukija@example.fi", "lukija@example.fi", "LUKIJA@example.fi"]) {
-    const res = await askLink(call, email);
-    answers.push(`${res.status} ${await res.text()}`);
-  }
+  for (const email of ["Lukija@example.fi", "lukija@example.fi", "LUKIJA@example.fi"]) assert.equal((await askLink(call, email)).status, 200);
   assert.equal(mail.filter((m) => m.to.toLowerCase() === "lukija@example.fi").length, 3);
   first.close();
   // The machine stopped and started again: the count is still there.
   const again = await createApp({ config: cfg, env: {}, sendEmail: async (m) => void mail.push(m) });
   call = browser(again, BASE);
   const over = await askLink(call, "lukija@example.fi");
-  assert.equal(`${over.status} ${await over.text()}`, answers[0], "the same answer as a sent link");
+  assert.equal(over.status, 429);
+  const retryAfter = Number(over.headers.get("retry-after"));
+  assert.ok(retryAfter > 0 && retryAfter <= 15 * 60, `Retry-After ${retryAfter}`);
+  assert.equal(((await over.json()) as { code: string }).code, "RATE_LIMITED");
   assert.equal(mail.filter((m) => m.to.toLowerCase() === "lukija@example.fi").length, 3, "no fourth mail");
   // Another address is not affected; the table keeps no address.
   await askLink(call, "toinen@example.fi");
@@ -210,20 +211,24 @@ test("R3 password sign-in: wrong passwords for one address are limited (also fro
   app.close();
 });
 
-test("R4 control panel sign-in: links and passwords per client, wrong passwords per address, links per address silently", async () => {
+test("R4 control panel sign-in: links and passwords per client, wrong passwords per address, links per address", async () => {
   const { app, mail, call } = await setup({ clientIpHeader: "fly-client-ip" });
   const ip = (n: number) => ({ "fly-client-ip": `203.0.113.${n}` });
   for (let i = 0; i < 5; i++) await call("/_/auth/sign-in/email", { json: { email: OWNER, password: "wrong password" }, headers: ip(1) });
   assert.equal((await call("/_/auth/sign-in/email", { json: { email: OWNER, password: "wrong password" }, headers: ip(1) })).status, 429);
   // From another client the address is still locked: 5 wrong passwords per 15 minutes.
   assert.equal((await call("/_/auth/sign-in/email", { json: { email: OWNER, password: "wrong password" }, headers: ip(2) })).status, 429);
-  // Links: 5 per address per 15 minutes, then the same answer and no mail.
+  // Links: 5 per address per 15 minutes, then a 429 and no mail.
   const sent = () => mail.filter((m) => m.to === OWNER).length;
   for (let i = 0; i < 5; i++) assert.equal((await askLink(call, OWNER, ip(10 + i), "/_/auth")).status, 200);
   assert.equal(sent(), 5);
   const over = await askLink(call, OWNER, ip(20), "/_/auth");
-  assert.equal(over.status, 200);
+  assert.equal(over.status, 429);
+  assert.ok(Number(over.headers.get("retry-after")) > 0);
   assert.equal(sent(), 5);
+  // An address that is no member's counts alike: the 429 tells nothing about who is one.
+  for (let i = 0; i < 5; i++) assert.equal((await askLink(call, "vieras@example.fi", ip(40 + i), "/_/auth")).status, 200);
+  assert.equal((await askLink(call, "vieras@example.fi", ip(50), "/_/auth")).status, 429);
   // Asking from one client: 5 a minute.
   for (let i = 0; i < 5; i++) await askLink(call, `x${i}@example.fi`, ip(30), "/_/auth");
   assert.equal((await askLink(call, "y@example.fi", ip(30), "/_/auth")).status, 429);

@@ -7,6 +7,8 @@
     const token = document.querySelector('meta[name="kb-csrf"]')?.getAttribute("content");
     return token ? { "KB-CSRF": token } : {};
   };
+  // "Liian monta yritystä." and, when the answer says, when to try again.
+  const tooMany = (form, err) => (err.wait ? `${form.dataset.tooMany.split(". ")[0]}. ${err.wait}` : form.dataset.tooMany);
   const post = async (path, body) => {
     const res = await fetch(path, {
       method: "POST",
@@ -14,7 +16,11 @@
       headers: { "content-type": "application/json", ...csrfHeader() },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw Object.assign(new Error("failed"), { status: res.status });
+    if (!res.ok) {
+      // A 429 says when to try again ("Yritä uudelleen 12 minuutin kuluttua."), in the page's language.
+      const wait = res.status === 429 ? ((await res.json().catch(() => null))?.message ?? null) : null;
+      throw Object.assign(new Error("failed"), { status: res.status, wait });
+    }
     return res;
   };
 
@@ -170,7 +176,7 @@
         remember(sentTo);
         show(codeForm, codeForm.dataset.resent, "ok");
       } catch (err) {
-        show(codeForm, err.status === 429 ? codeForm.dataset.tooMany : codeForm.dataset.failed, "error");
+        show(codeForm, err.status === 429 ? tooMany(codeForm, err) : codeForm.dataset.failed, "error");
       }
       setTimeout(() => (resend.disabled = false), 15000);
     });
@@ -204,7 +210,7 @@
       } catch (err) {
         // A refused code, or a refused password where the form says how (the control panel's door).
         const wrong = (kind === "code" && (err.status === 400 || err.status === 401 || err.status === 403)) || (kind === "password" && err.status === 401 && Boolean(form.dataset.wrong));
-        show(form, err.status === 429 ? form.dataset.tooMany : wrong ? form.dataset.wrong : form.dataset.failed, "error");
+        show(form, err.status === 429 ? tooMany(form, err) : wrong ? form.dataset.wrong : form.dataset.failed, "error");
         const otpInput = wrong ? form.querySelector('input[name="otp"]') : null;
         if (otpInput) {
           otpInput.setAttribute("aria-invalid", "true");

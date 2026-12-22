@@ -45,13 +45,14 @@ export interface LimitRule {
 
 /**
  * The library's own limits, in one place (AGENTS.md has the same table).
- * Refused: a 429 with Retry-After, except the two `link` limits by
- * recipient, which answer exactly as a sent link does (an address's limit
- * must not tell whether it has an account), and `logged client error`,
- * which only stops writing more 4xx rows of that client to the request log.
+ * Refused: a 429 with Retry-After, except `logged client error`, which only
+ * stops writing more 4xx rows of that client to the request log. The two
+ * `link` limits by recipient count only links asked for successfully, and
+ * every address alike (with an account or not), so their 429 tells nothing
+ * about which addresses have accounts.
  */
 export const LIBRARY_LIMITS = {
-  /** R1: sign-in links to one address (the users' pool), silently. */
+  /** R1: sign-in links to one address (the users' pool); a 429 says when the next one can be asked for. */
   link: { name: "sign-in link", by: "recipient", max: 3, per: 15 * 60, window: "sliding" },
   /** R1: asking for sign-in links, per client. */
   linkRequest: { name: "sign-in link request", by: "client", max: 10, per: 15 * 60 },
@@ -67,7 +68,7 @@ export const LIBRARY_LIMITS = {
   signUp: { name: "sign-up", by: "client", max: 10, per: 60 * 60 },
   /** Every other POST to /auth/* and /_/auth/* (sign-out, password changes), per client. */
   authRequest: { name: "auth request", by: "client", max: 60, per: 60 },
-  /** R4: control panel links to one address, silently (also /_/reauth). */
+  /** R4: control panel links to one address (also /_/reauth); a 429 says when the next one can be asked for. */
   cpLink: { name: "control panel link", by: "recipient", max: 5, per: 15 * 60, window: "sliding" },
   /** R4: asking for control panel links, per client. */
   cpLinkRequest: { name: "control panel link request", by: "client", max: 5, per: 60 },

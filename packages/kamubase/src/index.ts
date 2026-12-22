@@ -867,7 +867,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
       return res;
     }
-    return c.json({ error: "Too many requests", code: "RATE_LIMITED", retryAfter: seconds }, 429, headers);
+    // message: the same text in the request's language, which the sign-in pages show.
+    return c.json({ error: "Too many requests", code: "RATE_LIMITED", retryAfter: seconds, message: text }, 429, headers);
   };
   root.onError((err, c) => {
     if (err instanceof HTTPException && err.cause === RATE_LIMITED) return tooMany(c, (err as HTTPException & { retryAfter: number }).retryAfter);
@@ -1104,9 +1105,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (ip) headers.set(CLIENT_IP_HEADER, ip);
     return new Request(c.req.raw, { headers, duplex: "half" } as RequestInit);
   };
-  // Rate limits in front of both pools (LIBRARY_LIMITS). A link to an
-  // address over its limit is answered exactly as a sent one, so the limit
-  // tells nothing about which addresses have accounts.
+  // Rate limits in front of both pools (LIBRARY_LIMITS).
   const emailIn = async (c: Context): Promise<string> => {
     const body = (await c.req.raw.clone().json().catch(() => null)) as { email?: unknown } | null;
     return typeof body?.email === "string" ? normalizeKey(body.email) : "";
@@ -1129,8 +1128,19 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (sub === "/sign-in/magic-link") {
       (cp ? limits.cpLinkRequest : limits.linkRequest).enforce(c);
       const to = await emailIn(c);
-      if (to && !(cp ? limits.cpLink : limits.link).check(c, to).ok) return c.json({ status: true });
-      return next();
+      const link = cp ? limits.cpLink : limits.link;
+      if (to) {
+        const r = link.peek(c, to);
+        if (!r.ok) throw rateLimited(r.retryAfter);
+      }
+      await next();
+      // Only a request that went through counts: one refused before any
+      // mail (a malformed body's 400) leaves the address its links. An
+      // address without an account (or not invited, or no member of the
+      // control panel) is answered 200 as well and counts alike, so the
+      // limit tells nothing about which addresses have accounts.
+      if (to && c.res.status === 200) link.hit(c, to);
+      return;
     }
     if (!cp && sub === "/sign-in/email-otp") {
       limits.codeRequest.enforce(c);

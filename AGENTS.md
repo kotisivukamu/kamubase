@@ -1790,7 +1790,7 @@ The library's limits (`LIBRARY_LIMITS`, the one place in code):
 
 | Name | Counts by | Limit | Window | Kept | Guards | Over the limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `sign-in link` | recipient | 3 / 15 min | sliding | SQLite | `POST /auth/sign-in/magic-link` (every magic-link plugin, the app's own too) | same answer as a sent link, no mail |
+| `sign-in link` | recipient | 3 / 15 min | sliding | SQLite | `POST /auth/sign-in/magic-link` (every magic-link plugin, the app's own too) | 429 with Retry-After; only links asked for successfully count |
 | `sign-in link request` | client | 10 / 15 min | fixed | memory | the same | 429 |
 | `sign-in code` | recipient | 10 / 15 min | sliding | SQLite | `POST /auth/sign-in/email-otp` (each try) | 429 |
 | `sign-in code request` | client | 20 / 15 min | fixed | memory | the same | 429 |
@@ -1798,7 +1798,7 @@ The library's limits (`LIBRARY_LIMITS`, the one place in code):
 | `failed password` | account (address) | 10 / 15 min | sliding | SQLite | wrong passwords there (401s), from any client | 429, even for the right password |
 | `sign-up` | client | 10 / hour | fixed | memory | `POST /auth/sign-up/*` | 429 |
 | `auth request` | client | 60 / min | fixed | memory | every other POST under `/auth/*` and `/_/auth/*` | 429 |
-| `control panel link` | recipient | 5 / 15 min | sliding | SQLite | `POST /_/auth/sign-in/magic-link`, `POST /_/reauth` | same answer as a sent link (429 on /_/reauth) |
+| `control panel link` | recipient | 5 / 15 min | sliding | SQLite | `POST /_/auth/sign-in/magic-link`, `POST /_/reauth` | 429 with Retry-After; only links asked for successfully count |
 | `control panel link request` | client | 5 / min | fixed | memory | `POST /_/auth/sign-in/magic-link` | 429 |
 | `control panel sign-in code` | recipient | 10 / 15 min | sliding | SQLite | `POST /_/auth/sign-in/email-otp` (each try) | 429, alike for any address |
 | `control panel sign-in code request` | client | 10 / 5 min | fixed | memory | the same | 429 |
