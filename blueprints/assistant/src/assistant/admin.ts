@@ -49,7 +49,7 @@ export function addAdminPages(app: App, service: Service, deps: { requireManager
       failed > 0 ? ui.alert({ tone: "warning", text: t.pagesFailed(failed) }) : "",
     ];
     const status = ui.dl([
-      [t.model, mode === "provider" ? (live.config.model || app.env.ASSISTANT_LLM_MODEL || "") || "OpenAI" : mode === "preview" ? "preview" : "-"],
+      [t.model, mode === "provider" ? (live.config.model || app.secrets.find("ASSISTANT_LLM_MODEL") || app.env.ASSISTANT_LLM_MODEL || "") || "OpenAI" : mode === "preview" ? "preview" : "-"],
       [t.status, live.published_at ? t.version(live.id, dateTime(lang).format(new Date(live.published_at))) : `#${live.id}`],
       ["", draft ? t.draft(draft.id) : t.noDraft],
       ["", t.content(store.documents(live.id).length, pages.length)],

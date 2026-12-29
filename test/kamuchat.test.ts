@@ -68,11 +68,14 @@ async function setup(options: { llm?: (body: LlmBody, n: number) => Reply; pages
   const mail: Mail[] = [];
   const requests: LlmBody[] = [];
   const fetched: string[] = [];
+  /** Where each model call went. */
+  const llmUrls: string[] = [];
   const fetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.endsWith("/chat/completions")) {
       const body = JSON.parse(String(init!.body)) as LlmBody;
       requests.push(body);
+      llmUrls.push(url);
       assert.equal((init!.headers as Record<string, string>).authorization, "Bearer sk-test-key");
       const reply = options.llm!(body, requests.length);
       return reply.status ? new Response("upstream says no, key sk-test-key", { status: reply.status }) : sse(reply);
@@ -109,7 +112,7 @@ async function setup(options: { llm?: (body: LlmBody, n: number) => Reply; pages
     for (const e of events) shown = e.t === "text" ? shown + e.d : e.t === "replace" ? e.d : shown;
     return { res, status: res.status, body: text, events, of, shown, conversation: of("start")[0]?.conversation as string, done: of("done")[0] as { id: number; outcome: string } | undefined };
   };
-  return { app, call, mail, requests, fetched, store, live, chat };
+  return { app, call, mail, requests, llmUrls, fetched, store, live, chat };
 }
 
 const PRICES = "# Hinnat\n\n## Hiustenleikkaus\nNaisten hiustenleikkaus maksaa 45 €. Miesten hiustenleikkaus maksaa 32 €.\n\n## Värjäys\nVärjäys alkaen 80 €.";
@@ -664,4 +667,15 @@ test("a model call that does not finish is counted from what was sent and writte
   };
   await assert.rejects(runTurn({ config: DEFAULT_CONFIG, history: [], question: "Paljonko leikkaus maksaa?", lang: "fi", model, search: () => [], fixed: { wrongLanguage: "", unavailable: "" }, emit: () => {}, signal: stop.signal, today: "2026-01-01", usage }));
   assert.ok(usage.input > 200 && usage.output > 10, `counted ${usage.input} in, ${usage.output} out`);
+});
+
+test("the model's address and name can come as secrets, which win over the plain variables", async () => {
+  const { chat, requests, live, llmUrls } = await setup({
+    llm: searching(() => ({ text: "Naisten hiustenleikkaus maksaa 45 €." })),
+    env: { KB_SECRET_ASSISTANT_LLM_KEY: "sk-test-key", ASSISTANT_LLM_URL: "https://llm.test/v1", ASSISTANT_LLM_MODEL: "test-model", KB_SECRET_ASSISTANT_LLM_URL: "https://gateway.test/v1", KB_SECRET_ASSISTANT_LLM_MODEL: "secret-model" },
+  });
+  live.document("hinnat", "Hinnat", PRICES);
+  assert.equal((await chat("hinta?")).done!.outcome, "answered");
+  assert.equal(requests[0]!.model, "secret-model");
+  assert.ok(llmUrls.length > 0 && llmUrls.every((u) => u.startsWith("https://gateway.test/v1/")), llmUrls.join(" "));
 });

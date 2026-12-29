@@ -100,7 +100,10 @@ export function createService(app: App, options: AssistantOptions) {
   const modelFor = (config: AssistantConfig): { model: Model | null; mode: "provider" | "preview" | "none" } => {
     const key = app.secrets.find(LLM_KEY_SECRET);
     if (key) {
-      return { mode: "provider", model: openaiModel({ url: app.env.ASSISTANT_LLM_URL || DEFAULT_LLM_URL, key, model: config.model || app.env.ASSISTANT_LLM_MODEL || DEFAULT_LLM_MODEL, fetch: fetcher }) };
+      // The address and the model's name may also come as secrets of the same names: a hosting platform
+      // sets secrets, not plain variables, and where the key is sent is the key holder's to say.
+      const setting = (name: string) => app.secrets.find(name) || app.env[name];
+      return { mode: "provider", model: openaiModel({ url: setting("ASSISTANT_LLM_URL") || DEFAULT_LLM_URL, key, model: config.model || setting("ASSISTANT_LLM_MODEL") || DEFAULT_LLM_MODEL, fetch: fetcher }) };
     }
     if (app.env.KAMUBASE_DEV_SEED) return { mode: "preview", model: previewModel((lang) => assistantTexts(lang).fixed.noAnswer) };
     return { mode: "none", model: null };

@@ -50,7 +50,7 @@ export function addAssistantTools(app: App, service: Service): void {
       return {
         live: summary(live),
         draft: draft ? { ...summary(draft), last_test_run: service.lastRun(draft.id) ?? null, publish_blocked: service.publishBlocked(draft) } : null,
-        model: { mode: service.modelFor(live.config).mode, name: live.config.model || app.env.ASSISTANT_LLM_MODEL || null, key_secret: "ASSISTANT_LLM_KEY" },
+        model: { mode: service.modelFor(live.config).mode, name: live.config.model || app.secrets.find("ASSISTANT_LLM_MODEL") || app.env.ASSISTANT_LLM_MODEL || null, key_secret: "ASSISTANT_LLM_KEY" },
         pages: { total: pages.length, failed: pages.filter((p) => p.status === "failed").map((p) => ({ url: p.url, error: p.error, last_ok: p.ok_at })) },
         tests: service.tests().length,
         // The app's own tools for signed-in visitors (code in the repo, src/assistant/visitor.ts): a read answers from the visitor's own records, a change waits for their confirmation.
