@@ -211,7 +211,7 @@ test("a visitor asks by keyboard: the answer streams with its source, a button a
   await page.locator(".ka-contact input[type=email]").fill("maija.mallikas@example.fi");
   await page.locator(".ka-contact").getByRole("button", { name: "Lähetä viesti" }).click();
   // Back in the conversation, with the draft replaced by the confirmation.
-  await page.getByText("Viesti on lähetetty henkilökunnalle.").waitFor();
+  await page.getByText("Viesti on lähetetty henkilökunnalle.").first().waitFor();
   assert.equal(await page.locator(".ka-draft").count(), 0);
   assert.ok(await focused(input), "the question field has the focus after the message is sent");
   assert.deepEqual([mail[0]!.to, mail[0]!.replyTo], ["info@example.fi", "maija.mallikas@example.fi"]);
@@ -335,11 +335,13 @@ test("the instance's own page explains the assistant and opens the chat; there a
   await page.getByRole("button", { name: "Aloita keskustelu" }).click();
   const input = page.getByRole("textbox", { name: "Kysymys" });
   await input.waitFor();
+  // Answers are looked for in the conversation: the hidden status region repeats a finished answer for screen readers.
+  const said = page.getByRole("log", { name: "Keskustelu" });
 
   // Asked without an account: a button to sign in, not the bookings.
   await input.fill("Mitkä ovat varaukseni?");
   await input.press("Enter");
-  await page.getByText("Kirjaudu sisään alla olevalla lomakkeella.").waitFor();
+  await said.getByText("Kirjaudu sisään alla olevalla lomakkeella.").waitFor();
   // Signing in is a view of its own: the question field is gone while it is open.
   await page.getByRole("button", { name: "Kirjaudu sisään" }).click();
   const form = page.locator(".ka-signin-form");
@@ -356,7 +358,7 @@ test("the instance's own page explains the assistant and opens the chat; there a
   await form.getByLabel("Koodi sähköpostista").fill(code);
 
   // Signed in: the same question is asked again and now answered from her own records.
-  await page.getByText("Sinulla on varaus: Naisten hiustenleikkaus (booked).").waitFor();
+  await said.getByText("Sinulla on varaus: Naisten hiustenleikkaus (booked).").waitFor();
   await page.getByText(`Kirjautunut: ${KEEPER}`).waitFor();
   assert.equal(await form.count(), 0, "the form is gone");
 
@@ -369,7 +371,7 @@ test("the instance's own page explains the assistant and opens the chat; there a
   assert.equal(status(), "booked");
   await page.screenshot({ path: join(shots, "signed-in-confirm.png") });
   await card.getByRole("button", { name: "Vahvista" }).click();
-  await page.getByText(/^Varaus on peruttu: Naisten hiustenleikkaus/).waitFor();
+  await said.getByText(/^Varaus on peruttu: Naisten hiustenleikkaus/).waitFor();
   assert.equal(status(), "cancelled");
   assert.equal(await card.getByRole("button").count(), 0, "the button is spent");
   await page.screenshot({ path: join(shots, "signed-in-done.png") });
