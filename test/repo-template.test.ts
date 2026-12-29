@@ -29,7 +29,7 @@ for (const app of Object.keys(APPS) as App[]) {
       assert.doesNotMatch(content, /workspace:/, path);
       assert.doesNotMatch(content, /%%[A-Z_]+%%/, path);
       assert.doesNotMatch(content, /_authToken|KAMU_NPM_TOKEN/, `${path}: no registry token`);
-      assert.doesNotMatch(content, /@kamubase\/(comments|courses|newsletter)\b/, `${path}: no blueprint as a package`);
+      assert.doesNotMatch(content, /@kamubase\/(comments|courses|newsletter|assistant)\b/, `${path}: no blueprint as a package`);
     }
     assert.match(files[".npmrc"]!, new RegExp(`^@kamubase:registry=${DEFAULT_REGISTRY.replace(/[.]/g, "\\.")}$`, "m"));
     assert.match(files["pnpm-workspace.yaml"]!, /minimumReleaseAgeExclude:\n {2}- "@kamubase\/\*"/);
@@ -54,7 +54,7 @@ for (const app of Object.keys(APPS) as App[]) {
       assert.ok(names.includes(`src/${name}/README.md`), `${app}: src/${name}/README.md`);
       assert.ok(names.some((n) => n.startsWith(`migrations/${name}/`) && n.endsWith(".sql")), `${app}: migrations/${name}/`);
       assert.match(files["src/server.ts"]!, new RegExp(`from "\\./${name}/index\\.ts"`));
-      assert.match(files["src/server.ts"]!, new RegExp(`blueprints: \\[${name}\\(\\)\\]`));
+      assert.match(files["src/server.ts"]!, new RegExp(`blueprints: \\[${name}\\(`));
       assert.match(files["src/server.ts"]!, new RegExp(`appType: "${app}"`));
     }
     for (const n of names) {

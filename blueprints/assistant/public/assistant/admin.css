@@ -1,0 +1,38 @@
+/* The assistant's admin views: visitors' and the assistant's words keep their line breaks. */
+.ka-admin-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ka-admin-sources {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.ka-admin-sites {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ka-admin-sites li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* The content page: a document's or a page's whole text, folded. */
+.ka-admin-doc summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.ka-admin-doc .ka-admin-text {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+.ka-admin-heading {
+  margin: 1rem 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+}

@@ -48,6 +48,7 @@ export const BLUEPRINTS = {
   comments: { role: "moderator", what: "comment sections for the website (a widget the site embeds, moderators)" },
   courses: { role: "teacher", what: "courses (lessons with videos and files, students, certificates)" },
   newsletter: { role: "editor", what: "a newsletter (double opt-in, campaigns, unsubscribe)" },
+  assistant: { role: "assistant", what: "an AI assistant for the website (a chat widget the site embeds, answers from the business's own content, kept by the owner's agent)" },
 } as const;
 export type BlueprintName = keyof typeof BLUEPRINTS;
 
@@ -61,6 +62,7 @@ export const APPS = {
   talk: { blueprints: ["comments"] },
   lms: { blueprints: ["courses"] },
   news: { blueprints: ["newsletter"] },
+  chat: { blueprints: ["assistant"] },
   // The empty app: accounts, the control panel, the superadmins' /mcp; no roles until the repo declares one.
   base: { blueprints: [] },
 } as const satisfies Record<string, { blueprints: readonly BlueprintName[] }>;

@@ -27,7 +27,7 @@ test("@kamubase/core is publishable to the public registry", () => {
 
 test("the blueprints are private and depend on the workspace's core alone", () => {
   const names = readdirSync(new URL("../blueprints/", import.meta.url));
-  assert.deepEqual(names.sort(), ["comments", "courses", "newsletter"]);
+  assert.deepEqual(names.sort(), ["assistant", "comments", "courses", "newsletter"]);
   for (const name of names) {
     const pkg = JSON.parse(read(`blueprints/${name}/package.json`));
     assert.equal(pkg.private, true, name);

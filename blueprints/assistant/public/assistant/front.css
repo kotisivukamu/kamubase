@@ -1,0 +1,11 @@
+/* The instance's own front page: a few lines about the assistant; the chat itself is the widget in the corner. */
+.ka-front { max-width: 40rem; margin: 0 auto; display: grid; gap: 1.75rem; }
+.ka-front .kb-hero h1 { font-size: 1.75rem; }
+.ka-front-open { display: grid; justify-items: center; gap: 0.5rem; font-size: 0.875rem; color: var(--muted-foreground); }
+.ka-front .card { gap: 0.5rem; }
+.ka-front-how { margin: 0; padding-left: 1.25rem; list-style: disc; display: grid; gap: 0.5rem; }
+.ka-front-label { font-size: 0.875rem; font-weight: 500; color: var(--muted-foreground); text-align: center; }
+.ka-front-examples { margin-top: 0.5rem; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+.ka-front-examples button { white-space: normal; height: auto; min-height: 2.25rem; text-align: left; }
+.ka-front-privacy { text-align: center; font-size: 0.875rem; }
+.ka-front-privacy a { text-decoration: underline; color: var(--muted-foreground); }

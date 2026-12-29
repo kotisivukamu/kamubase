@@ -13,7 +13,7 @@ on it is one process with one SQLite database and gets, without writing them:
   (none, read or write), every change audited;
   end users never use it
 
-The repository holds the library, three blueprints and the empty app:
+The repository holds the library, four blueprints and the empty app:
 
 | Directory | What |
 | --- | --- |
@@ -21,6 +21,7 @@ The repository holds the library, three blueprints and the empty app:
 | `blueprints/comments` | Comment sections for a website |
 | `blueprints/courses` | Courses, with certificates and optional enrolment from shop orders |
 | `blueprints/newsletter` | A newsletter: double opt-in, campaigns, unsubscribe |
+| `blueprints/assistant` | An AI assistant for a website: a chat widget that answers from the business's own content |
 | `templates/base` | The empty app: the shape of every customer repo |
 
 A blueprint is a starting point, not a dependency: when an app is made

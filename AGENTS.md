@@ -14,9 +14,12 @@ platform" and "Publishing from a customer repo" are that contract.
   secrets read from env (see "Secrets"). It ships `dist` and `public` (the design system's `ui.css` and
   `ui.js`, the front door's script, the style guide's assets).
 - `blueprints/` holds the blueprints: `comments/` (comment sections for a
-  site), `courses/` (courses, with optional enrolment from shop orders) and
+  site), `courses/` (courses, with optional enrolment from shop orders),
   `newsletter/` (double opt-in, public unsubscribe page, campaigns in
-  `@kontakto/email-template-editor`). A blueprint is a starting point, not
+  `@kontakto/email-template-editor`) and `assistant/` (an AI assistant for
+  a website: a chat widget, answers from the business's own content in
+  versions an agent keeps, the language model by the business's own key).
+  A blueprint is a starting point, not
   a package: its code is copied into a customer repo when the repo is made
   and is that repo's own from then on (shadcn-style). Each is a module
   mounted on one `createApp` (several can share an app); see "Blueprints".
@@ -34,8 +37,10 @@ platform" and "Publishing from a customer repo" are that contract.
 - `test/` runs against the built library and the app sources: `pnpm test`
   (builds first), `pnpm test:e2e` for each app's pages in Chromium: the LMS
   (a teacher given the role in the control plane, the admin shell, students
-  to a certificate), the newsletter (an invited editor, the editor, send)
-  and the front door with every section of the control plane and a
+  to a certificate), the newsletter (an invited editor, the editor, send),
+  the assistant (its widget on a stand-in site of another origin under a
+  strict CSP, by keyboard; the role's pages and the preview;
+  `$KAMUCHAT_E2E_SHOTS`) and the front door with every section of the control plane and a
   moderator in the admin area and in the widget (screenshots at desktop and
   phone width, light and dark, to `$KAMULMS_E2E_SHOTS`, `$KAMUNEWS_E2E_SHOTS`
   and `$KAMUBASE_E2E_SHOTS`; every run fails on a console error, page error
@@ -1272,7 +1277,9 @@ There is no `role`: every tool is the superadmin's, within the access the
 approval gives its area. The handler's context
 is `{ superadmin: { email, name }, agent: { clientId, name }, c }`. Input
 fields are `string` (`minLength`, `maxLength`, `enum`, `pattern`),
-`integer` (`minimum`, `maximum`), `boolean` or `object`; anything
+`integer` (`minimum`, `maximum`), `boolean`, `array` (a list of texts
+or whole numbers: `items: { type: "string", maxLength }` or
+`{ type: "integer" }`, at most `maxItems`, default 100) or `object`; anything
 undeclared is refused before the handler runs. A thrown `HTTPException`
 (400, 403, 404, 409, 429 with `retryAfter`) becomes a tool error
 (`isError`, `{ error, message }`); anything else is logged and answered
@@ -1311,7 +1318,9 @@ adds to the server's instructions.
   courses (`course_*`, `lesson_*` with videos by link or two-step upload,
   `student_*` and the read-only `student_status` diagnosis,
   `blueprints/courses/src/courses/README.md`), newsletter (`subscriber_*`, `campaign_*`,
-  `sending_status`, `blueprints/newsletter/src/newsletter/README.md`). A tool group is named by
+  `sending_status`, `blueprints/newsletter/src/newsletter/README.md`), assistant (`assistant_*`:
+  the draft's content and settings, the saved tests, publish and rollback, reading and reviewing visitors' answers,
+  `blueprints/assistant/src/assistant/README.md`). A tool group is named by
   its prefix; an upload is a signed URL plus a second call that attaches
   the key, as `files_upload_url` (no file passes through `/mcp`).
 
@@ -2400,7 +2409,8 @@ outside `src/` because minified third-party code trips the platform rule),
 and `server.ts` (the repo's `src/server.ts`). Its `package.json` (private,
 `@kamubase/core` from the workspace) and `tsconfig.json` are for this
 workspace only. Its tests stay here (`test/kamutalk*.test.ts`,
-`test/kamulms*.test.ts`, `test/kamunews*.test.ts`, the e2e), against the
+`test/kamulms*.test.ts`, `test/kamunews*.test.ts`, `test/kamuchat*.test.ts`,
+the e2e), against the
 workspace's core, through `test/blueprint-apps.ts`.
 
 ## Build and images
@@ -2572,7 +2582,8 @@ its own small repo that depends on `@kamubase/core` alone.
   platform configures the machine).
 - **App ids and templates** (what a platform asks for, unchanged from
   before blueprints): `talk` (the comments blueprint, `talk.json`), `lms`
-  (courses, `lms.json`), `news` (newsletter, `news.json`) and `base` (the
+  (courses, `lms.json`), `news` (newsletter, `news.json`), `chat` (the
+  website assistant, `chat.json`, since 0.9.0) and `base` (the
   empty app, `base.json`). The same id is `appType` in the repo's
   `server.ts`, so `/.well-known/kamubase` and `/mcp` report it as before.
   The newsletter's template is several MB larger than the others: it

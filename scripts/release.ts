@@ -5,7 +5,7 @@
 //       one line per published package: <dir> <name> <version> <apps>, where
 //       <apps> are the repo templates released with it, comma-separated
 //       (`-` for none). Only @kamubase/core is published, and every
-//       template (talk, lms, news, base) goes with its release.
+//       template (talk, lms, news, chat, base) goes with its release.
 //   node scripts/release.ts dist-tag <version> [<npm latest>]
 //       the npm dist-tag to publish <version> under: `latest`, or for a
 //       patch of an older line (a maintenance branch) `release-<major>.<minor>`

@@ -739,3 +739,18 @@ test("an approval that opens nothing is refused: the page again with what to do,
   assert.match(deny.headers.get("location")!, /error=access_denied/);
   app.close();
 });
+
+test("a tool's list input: texts or whole numbers, bounded, checked before the handler", async () => {
+  const { checkToolInput } = await import("../packages/kamubase/dist/index.js");
+  const input = { properties: { facts: { type: "array", items: { type: "string", maxLength: 5 }, maxItems: 2 }, ids: { type: "array", items: { type: "integer" } } } } as const;
+  assert.deepEqual(checkToolInput(input, { facts: ["45 €"], ids: [1, 2] }), { facts: ["45 €"], ids: [1, 2] });
+  assert.deepEqual(checkToolInput(input, { facts: [] }), { facts: [] });
+  const refused = (raw: unknown, message: RegExp) => assert.throws(() => checkToolInput(input, raw), (e: Error) => message.test(e.message));
+  refused({ facts: "45 €" }, /facts must be a list of at most 2/);
+  refused({ facts: ["a", "b", "c"] }, /facts must be a list of at most 2/);
+  refused({ facts: ["a", 1] }, /facts must be a list of texts/);
+  refused({ facts: ["too long"] }, /each text must be at most 5 characters/);
+  refused({ ids: [1, "2"] }, /ids must be a list of whole numbers/);
+  refused({ ids: [1.5] }, /ids must be a list of whole numbers/);
+  refused({ ids: Array.from({ length: 101 }, (_, i) => i) }, /ids must be a list of at most 100/);
+});

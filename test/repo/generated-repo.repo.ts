@@ -278,6 +278,7 @@ for (const app of Object.keys(APPS) as App[]) {
       console.log(`# ${app}: /site.css ${siteCss.length} B, /_kamubase/ui.css ${coreCss.length} B (${gz.headers.get("content-encoding")})`);
       // The blueprint's files came along and are served (the comments' widget).
       if (app === "talk") assert.equal((await fetch(`http://localhost:${port}/embed.js`)).status, 200);
+      if (app === "chat") assert.equal((await fetch(`http://localhost:${port}/assistant.js`)).status, 200);
     } finally {
       child.kill();
       rmSync(rootfs, { recursive: true, force: true });

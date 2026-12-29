@@ -70,6 +70,8 @@ export type ToolField =
   | { type: "string"; description?: string; minLength?: number; maxLength?: number; enum?: readonly string[]; pattern?: string }
   | { type: "integer"; description?: string; minimum?: number; maximum?: number }
   | { type: "boolean"; description?: string }
+  /** A list of texts or whole numbers (at most `maxItems`, default 100). */
+  | { type: "array"; description?: string; items: { type: "string"; maxLength?: number } | { type: "integer" }; maxItems?: number }
   /** A JSON object (a row's values by column); its members are the handler's to check. */
   | { type: "object"; description?: string };
 
@@ -153,6 +155,14 @@ export function checkToolInput(input: ToolInput | undefined, raw: unknown): Reco
       if (typeof v !== "number" || !Number.isSafeInteger(v)) throw new HTTPException(400, { message: `${key} must be a whole number` });
       if (field.minimum !== undefined && v < field.minimum) throw new HTTPException(400, { message: `${key} must be at least ${field.minimum}` });
       if (field.maximum !== undefined && v > field.maximum) throw new HTTPException(400, { message: `${key} must be at most ${field.maximum}` });
+    } else if (field.type === "array") {
+      const max = field.maxItems ?? 100;
+      if (!Array.isArray(v) || v.length > max) throw new HTTPException(400, { message: `${key} must be a list of at most ${max}` });
+      const { items } = field;
+      for (const item of v) {
+        if (items.type === "integer" ? typeof item !== "number" || !Number.isSafeInteger(item) : typeof item !== "string") throw new HTTPException(400, { message: `${key} must be a list of ${items.type === "integer" ? "whole numbers" : "texts"}` });
+        if (items.type === "string" && items.maxLength !== undefined && (item as string).length > items.maxLength) throw new HTTPException(400, { message: `${key}: each text must be at most ${items.maxLength} characters` });
+      }
     } else if (field.type === "object") {
       if (typeof v !== "object" || Array.isArray(v)) throw new HTTPException(400, { message: `${key} must be an object` });
     } else if (typeof v !== "boolean") throw new HTTPException(400, { message: `${key} must be true or false` });

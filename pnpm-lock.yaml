@@ -24,6 +24,19 @@ importers:
         specifier: 1.65.1
         version: 1.65.1
 
+  blueprints/assistant:
+    dependencies:
+      '@kamubase/core':
+        specifier: workspace:*
+        version: link:../../packages/kamubase
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
   blueprints/comments:
     dependencies:
       '@kamubase/core':

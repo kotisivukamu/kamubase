@@ -14,7 +14,8 @@
 #    release yet, the release `@kamubase/core@<version>` (which creates that
 #    tag at the commit) with the section as its notes and every customer
 #    repo template attached: talk.json (the comments blueprint), lms.json
-#    (courses), news.json (newsletter) and base.json (the empty app), each
+#    (courses), news.json (newsletter), chat.json (the website assistant)
+#    and base.json (the empty app), each
 #    depending on that core version, and kamubase-browser.tar.gz, the
 #    library's browser runtime of that version (packages/kamubase/browser/,
 #    what Studio's preview runs an app on), and the type bundles

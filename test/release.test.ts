@@ -17,7 +17,7 @@ test("a version below npm's latest (an older line) never goes out as latest", ()
 test("only @kamubase/core is published, and its release carries every repo template", () => {
   assert.deepEqual(
     publishedPackages().map((p) => [p.name, p.apps]),
-    [["@kamubase/core", ["talk", "lms", "news", "base"]]],
+    [["@kamubase/core", ["talk", "lms", "news", "chat", "base"]]],
   );
   for (const p of publishedPackages()) assert.match(p.version, /^\d+\.\d+\.\d+$/);
 });

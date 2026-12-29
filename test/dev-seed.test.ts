@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { type App, createApp } from "../packages/kamubase/dist/index.js";
 import { type App as AppId, APPS, generateFiles } from "../scripts/repo-template/generate.ts";
-import { createLms, createNews, createTalk } from "./blueprint-apps.ts";
+import { createChat, createLms, createNews, createTalk } from "./blueprint-apps.ts";
 
 const BASE = "http://localhost:19999";
 const USERS = ["aino.esimerkki", "eero.testinen", "maija.mallikas", "ville.nayte", "helmi.koe"].map((n) => `${n}@example.fi`);
@@ -19,6 +19,7 @@ async function boot(app: AppId, dataDir: string, seed: string, url = BASE): Prom
   if (app === "talk") return createTalk({ config, env });
   if (app === "lms") return createLms({ config, env });
   if (app === "news") return createNews({ config, env });
+  if (app === "chat") return createChat({ config, env });
   return createApp({ appType: "base", config, env });
 }
 
@@ -39,7 +40,7 @@ for (const id of Object.keys(APPS) as AppId[]) {
     for (const email of USERS) assert.equal(count(app, `SELECT count(*) AS n FROM "user" WHERE email = ? AND emailVerified = 1`, email), 1, email);
     assert.equal(count(app, "SELECT count(*) AS n FROM _kamubase_superadmins WHERE email = ?", "owner@example.fi"), 1);
     assert.equal(count(app, "SELECT count(*) AS n FROM _kamubase_user_state"), USERS.length);
-    const role = { talk: "moderator", lms: "teacher", news: "editor", base: null }[id];
+    const role = { talk: "moderator", lms: "teacher", news: "editor", chat: "assistant", base: null }[id];
     if (role) assert.equal(count(app, `SELECT count(*) AS n FROM _kamubase_roles r JOIN "user" u ON u.id = r.user_id WHERE r.role = ? AND u.email = ?`, role, USERS[0]!), 1);
     if (id === "talk") {
       for (const status of ["pending", "visible", "hidden"]) assert.ok(count(app, "SELECT count(*) AS n FROM comments WHERE status = ?", status) > 0, status);
@@ -51,6 +52,16 @@ for (const id of Object.keys(APPS) as AppId[]) {
     if (id === "news") {
       for (const lang of ["fi", "en"]) assert.ok(count(app, "SELECT count(*) AS n FROM subscribers WHERE status = 'subscribed' AND lang = ?", lang) > 0, lang);
       for (const status of ["draft", "sent"]) assert.equal(count(app, "SELECT count(*) AS n FROM campaigns WHERE status = ?", status), 1, status);
+    }
+    if (id === "chat") {
+      // The seed's documents are plain rows; the index is built at the first search, and the preview model answers from it.
+      const chat = app as Awaited<ReturnType<typeof createChat>>;
+      const answer = await chat.ask("Mitä naisten hiustenleikkaus maksaa?");
+      assert.equal(answer.outcome, "answered");
+      assert.match(answer.text, /45 €/);
+      assert.equal((await chat.ask("Teettekö ripsienpidennyksiä?")).outcome, "unanswered");
+      assert.equal(count(app, "SELECT count(*) AS n FROM assistant_tests"), 4);
+      assert.equal(count(app, "SELECT count(*) AS n FROM assistant_unanswered WHERE resolved_at IS NULL"), 1);
     }
     app.close();
 
