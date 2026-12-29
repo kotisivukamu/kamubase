@@ -1,5 +1,0 @@
----
-"@kamubase/core": minor
----
-
-A new app, `chat` (the `assistant` blueprint, `chat.json`): an AI assistant for a business's website. The site embeds a chat widget with one script tag; answers come only from the business's own documents and the pages of its site read on request, in the language the business sets; a question the content cannot answer is said so, recorded for the owner and met with the contact details. A superadmin's agent keeps the content and settings in a draft, tests it against saved questions and publishes or rolls back (`assistant_*` tools). The app's own code can add tools: for anyone (a calculation), and for a signed-in visitor's own records, where a change is made only by the visitor's press of a confirm button. A visitor can leave the staff a message the assistant drafted. Spending has a daily budget per visitor and for the whole assistant, and a monthly one. The language model is any OpenAI-compatible API by the business's own key (`ASSISTANT_LLM_KEY`, `ASSISTANT_LLM_URL`, `ASSISTANT_LLM_MODEL`). A tool's input can now also be a list of texts or whole numbers (`type: "array"`).
