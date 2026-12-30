@@ -203,7 +203,7 @@ test("a mixed grant: comments write, users and roles read, the rest none; the ag
   assert.equal(who.result.access, "custom");
   assert.deepEqual(who.result.areas.map((a: any) => [a.area, a.level]), [["comments", "write"], ["data", "none"], ["users", "read"], ["files", "none"], ["monitoring", "none"], ["settings", "none"]]);
 
-  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  const page = await (await call("/_/agents", { cookie: agent.cookie })).text();
   assert.match(page, /Kommentit: toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä/);
   app.close();
 });

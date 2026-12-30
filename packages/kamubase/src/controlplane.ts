@@ -50,7 +50,8 @@ import type { BackupHealth } from "./backup.ts";
 //   /_/cron        scheduled jobs: schedule, next and last run, history, run now
 //   /_/backup      a consistent snapshot, the CSV exports
 //   /_/settings    site settings and where each is set, secret names, superadmins, migrations, test mail
-//   /_/account     the superadmin's own password, two-step sign-in, sessions and agents
+//   /_/account     the superadmin's own password, two-step sign-in and sessions
+//   /_/agents      every superadmin's connected agents (revoke), how to connect one, what an agent can do
 //   /_/platform-agent  Kotisivukamu Studio's agent: its access per area, or off (with the platform's key set configured)
 //   /_/two-factor  the sign-in step that asks for the code
 //   /_/api/describe  the instance as JSON for an agent
@@ -129,8 +130,8 @@ export interface CpDeps {
   requireSuperadmin(c: Context): Promise<SuperadminIdentity>;
   /** A session from this instance's own pages that is signed in but still owes its second factor, or null. */
   pendingSuperadmin(c: Context): Promise<SuperadminIdentity | null>;
-  /** The superadmin's connected agents (mcp.ts): the account page lists them, with revoke. */
-  agents: Pick<Agents, "accountCards" | "revoke" | "platform">;
+  /** The superadmins' connected agents (mcp.ts): the agents page lists them, with revoke. */
+  agents: Pick<Agents, "pageCards" | "revoke" | "platform">;
 }
 
 /** Who did it: a superadmin, in the control plane or through an agent (`via` "agent: <name>"). */
@@ -314,6 +315,7 @@ export function cpNav(t: CpTexts): NavItem[] {
     [t.nav.files, "/_/files", "file"],
     [t.nav.cron, "/_/cron", "clock"],
     [t.nav.backup, "/_/backup", "download"],
+    [t.nav.agents, "/_/agents", "link"],
     [t.nav.settings, "/_/settings", "settings"],
   ];
   return items.map(([label, href, icon]) => ({ label, href, icon }));
@@ -698,6 +700,11 @@ ${panelFoot()}
       form: { method: "post", action: "/_/account/sign-out-everywhere" },
       footer: { actions: ui.button({ label: t.account.signOutAll, type: "submit", variant: "danger-outline", size: "sm", icon: "logout", confirm: { text: t.account.confirmSignOutAll, confirmLabel: t.account.signOutAll, danger: true } }) },
     });
+    const agents = ui.card({
+      title: t.nav.agents,
+      description: t.account.agentsText,
+      footer: { actions: ui.button({ label: t.account.agentsOpen, href: "/_/agents", size: "sm", variant: "secondary", icon: "chevron-right" }) },
+    });
     const state = await pool.twoFactor.state(s.id);
     // Every change to two-step sign-in needs a fresh sign-in; with a password the plugin asks for it as well.
     const passwordField = (id: string) =>
@@ -728,16 +735,39 @@ ${panelFoot()}
       description: t.account.description,
       width: "narrow",
       current: "/_/account",
-      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${d.agents.accountCards(s)}${sessions}</div>`,
+      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${agents}${sessions}</div>`,
     });
   });
 
-  root.post("/_/account/agents/revoke", async (c) => {
+  // ---------- Agents ----------
+
+  root.get("/_/agents", async (c) => {
     const s = await d.requireSuperadmin(c);
-    const name = d.agents.revoke(s.id, (await form(c)).client_id ?? "");
-    if (name !== null) sa("superadmin", s.email, "agent.revoke", name);
-    return back(c, "/_/account", { done: "agentRevoked" });
+    return page(c, s, {
+      title: t.nav.agents,
+      description: t.agents.description,
+      width: "narrow",
+      main: html`${flash(c)}<div class="kb-settings">${d.agents.pageCards(s)}</div>`,
+    });
   });
+
+  /**
+   * Ends a connection: the superadmin's own, or another superadmin's (one
+   * can remove another superadmin altogether, so ending their agent is
+   * within it). Like ending one's own, it takes away and needs no fresh
+   * sign-in. Audited as the acting superadmin; another's names its owner.
+   */
+  const revokeAgent = async (c: Context, backTo: string) => {
+    const s = await d.requireSuperadmin(c);
+    const body = await form(c);
+    const owner = body.user_id || s.id;
+    const ended = d.agents.revoke(owner, body.client_id ?? "");
+    if (ended !== null) sa("superadmin", s.email, "agent.revoke", ended.agent, owner === s.id ? null : ended.superadmin);
+    return back(c, backTo, { done: "agentRevoked" });
+  };
+  root.post("/_/agents/revoke", (c) => revokeAgent(c, "/_/agents"));
+  // The account page's old address, for a page loaded before the agents moved.
+  root.post("/_/account/agents/revoke", (c) => revokeAgent(c, "/_/agents"));
 
   /** A plugin refusal as the account page's error key. */
   const tfError = (err: unknown): string => {

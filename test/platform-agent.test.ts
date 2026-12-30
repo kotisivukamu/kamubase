@@ -265,9 +265,9 @@ test("no notice on the overview or the account page; Settings and the agents lis
   assert.doesNotMatch(overview, /data-kb-platform-agent-line|full access to this app|täysi pääsy tämän sovelluksen/);
   const account = await (await call("/_/account", { cookie })).text();
   assert.doesNotMatch(account, /full access to this app|täysi pääsy tämän sovelluksen/);
-  // The connected agents list names the platform's agent, with when it was last used.
+  // The connected agents list (the agents page) names the platform's agent, with when it was last used.
   await rpc(call, await token(), "tools/list");
-  const listed = await (await call("/_/account", { cookie })).text();
+  const listed = await (await call("/_/agents", { cookie })).text();
   assert.match(listed, /data-kb-platform-agent/);
   assert.match(listed, /Kotisivukamu Studio/);
   assert.match(listed, /<time datetime=/);

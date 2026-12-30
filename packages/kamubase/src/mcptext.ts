@@ -1,8 +1,9 @@
 import type { SiteLang } from "./site.ts";
 
 // What the agent pages say: the approval page (/mcp/approve) and the
-// "Agents" cards on the superadmin's account page (/_/account). Agents are
-// for superadmins only; end users never see these.
+// control panel's agents page (/_/agents): the connected agents, how to
+// connect one, and what an agent can do. Agents are for superadmins only;
+// end users never see these.
 
 export interface AgentTexts {
   approveTitle: string;
@@ -26,7 +27,7 @@ export interface AgentTexts {
   areasTitle: string;
   /** A level's name on the approval page (radio labels). */
   levels: { none: string; read: string; write: string };
-  /** A level in the account page's summary: "Kommentit: toimii". */
+  /** A level in the agents page's summary: "Kommentit: toimii". */
   levelWords: { none: string; read: string; write: string };
   /** "muut" in "..., muut: ei pääsyä". */
   others: string;
@@ -43,9 +44,26 @@ export interface AgentTexts {
   cardTitle: string;
   cardText: string;
   connectTitle: string;
-  connectText: string;
-  connectOther: string;
+  /** Step 1 of the guide: the address, then a line per agent. */
+  connectStep1: string;
+  connectClaude: string;
+  connectChatGpt: string;
+  connectClaudeCode: string;
+  /** The code box's label for the MCP address. */
+  mcpAddress: string;
+  /** Step 2: the agent opens the sign-in; the superadmin chooses the access. */
+  connectStep2: string;
+  connectStep2Text: string;
+  connectDays(days: number): string;
+  toolsTitle: string;
+  toolsText: string;
+  /** A tool count after an area's title: "3 työkalua". */
+  toolCount(n: number): string;
+  /** Before an area's tools that only look, and those that change something. */
+  toolsRead: string;
+  toolsWrite: string;
   colApproved: string;
+  colApprovedBy: string;
   colUsed: string;
   colValid: string;
   /** Around the end date: `["", " asti"]` reads "6.3.2027 asti". */
@@ -54,13 +72,15 @@ export interface AgentTexts {
   fullAccess: string;
   viewOnly: string;
   limited: string;
-  /** The platform's agent (Kotisivukamu Studio) in the account page's list. */
+  /** The platform's agent (Kotisivukamu Studio) in the agents page's list. */
   platformOff: string;
   platformNote: string;
   platformManage: string;
   colAccess: string;
   revoke: string;
   revokeQuestion: string;
+  /** Another superadmin's connection: "... ei voi enää toimia pääkäyttäjän x puolesta." */
+  revokeQuestionOther(email: string): string;
   none: string;
 }
 
@@ -75,7 +95,7 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     loopback: "Agentti toimii tällä tietokoneella. Hyväksy vain, jos aloitit yhdistämisen itse juuri nyt.",
     accessTitle: "Agentti toimii sinun nimissäsi",
     accessText: (days) =>
-      `Agentti tekee sallituilla alueilla saman kuin sinä hallintapaneelissa. Jokainen muutos kirjataan lokiin sinun nimissäsi. Pääsy on voimassa enintään ${days} päivää, ja voit poistaa sen omalta sivultasi hallintapaneelissa. Uusi hyväksyntä korvaa aiemmat oikeudet.`,
+      `Agentti tekee sallituilla alueilla saman kuin sinä hallintapaneelissa. Jokainen muutos kirjataan lokiin sinun nimissäsi. Pääsy on voimassa enintään ${days} päivää, ja voit poistaa sen hallintapaneelin Agentit-sivulla. Uusi hyväksyntä korvaa aiemmat oikeudet.`,
     presetLegend: "Oikeudet",
     presetAll: "Kaikki oikeudet",
     presetAllHint: "Agentti voi katsoa ja muuttaa kaikkea alla olevaa.",
@@ -97,12 +117,24 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     badRequestTitle: "Pyyntö ei kelpaa",
     badRequestText: "Yhdistämispyyntö on vanhentunut tai virheellinen. Aloita yhdistäminen uudelleen agentista.",
     frontPage: "Etusivulle",
-    cardTitle: "Agentit",
-    cardText: "Agentit, joille olet antanut pääsyn tähän palveluun. Agentin muutokset kirjataan lokiin sinun nimissäsi.",
+    cardTitle: "Yhdistetyt agentit",
+    cardText: "Agentit, joille tämän palvelun pääkäyttäjät ovat antaneet pääsyn. Agentin muutokset kirjataan lokiin sen pääkäyttäjän nimissä, joka hyväksyi agentin.",
     connectTitle: "Yhdistä agentti",
-    connectText: "Lisää tämä osoite agenttiisi. Claude Codessa:",
-    connectOther: "Agentti avaa selaimeen hallintapaneelin kirjautumisen. Kirjaudu ja hyväksy.",
+    connectStep1: "Lisää tämä osoite agenttiisi.",
+    connectClaude: "Claude: lisää asetuksissa mukautettu liitin tällä osoitteella.",
+    connectChatGpt: "ChatGPT: ota asetuksissa käyttöön kehittäjätila, lisää liitin tällä osoitteella ja valitse kirjautumistavaksi OAuth.",
+    connectClaudeCode: "Claude Code: aja tämä komento päätteessä.",
+    mcpAddress: "MCP-osoite",
+    connectStep2: "Hyväksy agentti.",
+    connectStep2Text: "Agentti avaa selaimeen tämän hallintapaneelin kirjautumisen. Kirjaudu pääkäyttäjänä ja valitse, mitä agentti saa katsoa ja muuttaa.",
+    connectDays: (days) => `Yhteys on voimassa enintään ${days} päivää. Sen jälkeen agentti pyytää hyväksyntää uudelleen.`,
+    toolsTitle: "Mitä agentti voi tehdä",
+    toolsText: "Agentin työkalut alueittain. Hyväksyessäsi valitset jokaiselle alueelle, katsooko agentti vai saako se myös muuttaa.",
+    toolCount: (n) => (n === 1 ? "1 työkalu" : `${n} työkalua`),
+    toolsRead: "Katsoo",
+    toolsWrite: "Muuttaa",
     colApproved: "Hyväksytty",
+    colApprovedBy: "Hyväksyjä",
     colUsed: "Käytetty viimeksi",
     colValid: "Voimassa",
     until: ["", " asti"],
@@ -116,7 +148,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colAccess: "Oikeudet",
     revoke: "Poista pääsy",
     revokeQuestion: "Poistetaanko agentin pääsy? Agentti ei voi enää toimia puolestasi.",
-    none: "Et ole yhdistänyt agentteja.",
+    revokeQuestionOther: (email) => `Poistetaanko agentin pääsy? Agentti ei voi enää toimia pääkäyttäjän ${email} puolesta.`,
+    none: "Agentteja ei ole yhdistetty.",
   },
   en: {
     approveTitle: "Connect an agent",
@@ -128,7 +161,7 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     loopback: "The agent runs on this computer. Approve only if you started connecting it yourself just now.",
     accessTitle: "The agent acts in your name",
     accessText: (days) =>
-      `In the areas you allow, the agent does what you can do in the control panel. Every change is recorded in the audit log in your name. The access lasts at most ${days} days, and you can remove it on your own page in the control panel. A new approval replaces the earlier access.`,
+      `In the areas you allow, the agent does what you can do in the control panel. Every change is recorded in the audit log in your name. The access lasts at most ${days} days, and you can remove it on the control panel's Agents page. A new approval replaces the earlier access.`,
     presetLegend: "Access",
     presetAll: "Everything",
     presetAllHint: "The agent can view and change everything below.",
@@ -150,12 +183,24 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     badRequestTitle: "This request is not valid",
     badRequestText: "The request to connect has expired or is broken. Start connecting again from the agent.",
     frontPage: "Front page",
-    cardTitle: "Agents",
-    cardText: "Agents you gave access to this service. An agent's changes are recorded in the audit log in your name.",
+    cardTitle: "Connected agents",
+    cardText: "Agents the superadmins of this service gave access to it. An agent's changes are recorded in the audit log in the name of the superadmin who approved it.",
     connectTitle: "Connect an agent",
-    connectText: "Add this address to your agent. In Claude Code:",
-    connectOther: "The agent opens the control panel's sign-in in the browser. Sign in and approve.",
+    connectStep1: "Add this address to your agent.",
+    connectClaude: "Claude: in Settings, add a custom connector with this address.",
+    connectChatGpt: "ChatGPT: in Settings, turn on developer mode, add a connector with this address and choose OAuth as the sign-in method.",
+    connectClaudeCode: "Claude Code: run this command in a terminal.",
+    mcpAddress: "MCP address",
+    connectStep2: "Approve the agent.",
+    connectStep2Text: "The agent opens this control panel's sign-in in the browser. Sign in as a superadmin and choose what the agent may look at and change.",
+    connectDays: (days) => `A connection lasts at most ${days} days. After that the agent asks for approval again.`,
+    toolsTitle: "What an agent can do",
+    toolsText: "The agent's tools by area. When you approve an agent, you choose for each area whether it only looks or may also change things.",
+    toolCount: (n) => (n === 1 ? "1 tool" : `${n} tools`),
+    toolsRead: "Looks",
+    toolsWrite: "Changes",
     colApproved: "Approved",
+    colApprovedBy: "Approved by",
     colUsed: "Last used",
     colValid: "Valid",
     until: ["until ", ""],
@@ -169,7 +214,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colAccess: "Access",
     revoke: "Remove access",
     revokeQuestion: "Remove the agent's access? It can no longer act for you.",
-    none: "You have not connected any agents.",
+    revokeQuestionOther: (email) => `Remove the agent's access? It can no longer act for the superadmin ${email}.`,
+    none: "No agents are connected.",
   },
   sv: {
     approveTitle: "Anslut en agent",
@@ -181,7 +227,7 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     loopback: "Agenten körs på den här datorn. Godkänn bara om du själv började ansluta den just nu.",
     accessTitle: "Agenten agerar i ditt namn",
     accessText: (days) =>
-      `Inom de områden du tillåter gör agenten det du kan göra i kontrollpanelen. Varje ändring förs in i loggen i ditt namn. Åtkomsten gäller högst ${days} dagar, och du kan ta bort den på din egen sida i kontrollpanelen. Ett nytt godkännande ersätter den tidigare åtkomsten.`,
+      `Inom de områden du tillåter gör agenten det du kan göra i kontrollpanelen. Varje ändring förs in i loggen i ditt namn. Åtkomsten gäller högst ${days} dagar, och du kan ta bort den på kontrollpanelens sida Agenter. Ett nytt godkännande ersätter den tidigare åtkomsten.`,
     presetLegend: "Åtkomst",
     presetAll: "Allt",
     presetAllHint: "Agenten kan visa och ändra allt nedan.",
@@ -203,12 +249,24 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     badRequestTitle: "Begäran är inte giltig",
     badRequestText: "Begäran om anslutning har gått ut eller är felaktig. Börja ansluta på nytt från agenten.",
     frontPage: "Till startsidan",
-    cardTitle: "Agenter",
-    cardText: "Agenter som du gett åtkomst till tjänsten. Agentens ändringar förs in i loggen i ditt namn.",
+    cardTitle: "Anslutna agenter",
+    cardText: "Agenter som tjänstens superadministratörer gett åtkomst. Agentens ändringar förs in i loggen i namnet på den superadministratör som godkände den.",
     connectTitle: "Anslut en agent",
-    connectText: "Lägg till den här adressen i din agent. I Claude Code:",
-    connectOther: "Agenten öppnar kontrollpanelens inloggning i webbläsaren. Logga in och godkänn.",
+    connectStep1: "Lägg till den här adressen i din agent.",
+    connectClaude: "Claude: lägg till en anpassad anslutning med den här adressen i inställningarna.",
+    connectChatGpt: "ChatGPT: slå på utvecklarläget i inställningarna, lägg till en anslutning med den här adressen och välj OAuth som inloggningssätt.",
+    connectClaudeCode: "Claude Code: kör det här kommandot i en terminal.",
+    mcpAddress: "MCP-adress",
+    connectStep2: "Godkänn agenten.",
+    connectStep2Text: "Agenten öppnar den här kontrollpanelens inloggning i webbläsaren. Logga in som superadministratör och välj vad agenten får visa och ändra.",
+    connectDays: (days) => `En anslutning gäller högst ${days} dagar. Därefter ber agenten om godkännande på nytt.`,
+    toolsTitle: "Vad en agent kan göra",
+    toolsText: "Agentens verktyg per område. När du godkänner en agent väljer du för varje område om den bara visar eller också får ändra.",
+    toolCount: (n) => (n === 1 ? "1 verktyg" : `${n} verktyg`),
+    toolsRead: "Visar",
+    toolsWrite: "Ändrar",
     colApproved: "Godkänd",
+    colApprovedBy: "Godkänd av",
     colUsed: "Senast använd",
     colValid: "Giltig",
     until: ["till ", ""],
@@ -222,7 +280,8 @@ const TEXTS: Record<SiteLang, AgentTexts> = {
     colAccess: "Åtkomst",
     revoke: "Ta bort åtkomsten",
     revokeQuestion: "Ta bort agentens åtkomst? Den kan inte längre agera för dig.",
-    none: "Du har inte anslutit några agenter.",
+    revokeQuestionOther: (email) => `Ta bort agentens åtkomst? Den kan inte längre agera för superadministratören ${email}.`,
+    none: "Inga agenter är anslutna.",
   },
 };
 

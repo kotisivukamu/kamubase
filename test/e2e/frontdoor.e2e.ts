@@ -719,7 +719,7 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     const who = (await (await mcp("tools/call", { name: "whoami", arguments: {} })).json()) as { result: { structuredContent: { superadmin: { email: string } } } };
     assert.equal(who.result.structuredContent.superadmin.email, OWNER);
 
-    await page.goto("/_/account");
+    await page.goto("/_/agents");
     const row = page.locator(".kb-agent", { hasText: "Claude Code" });
     await row.getByText("Kaikki oikeudet").waitFor();
     await row.getByText(/asti$/).waitFor();
@@ -740,7 +740,10 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
     await block.getByRole("button", { name: "Kopioi" }).click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command);
-    await shoot(page, "agent-account");
+    // The tools by area fold open.
+    await page.locator("details[data-kb-agent-area='comments'] > summary").click();
+    await page.locator("details[data-kb-agent-area='comments']").getByText("Hyväksy kommentti", { exact: false }).waitFor();
+    await shoot(page, "cp-agents");
     await page.getByRole("button", { name: "Poista pääsy" }).first().click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Poista pääsy" }).click();
     await page.getByText("Agentin pääsy on poistettu.").waitFor();

@@ -195,6 +195,14 @@
   .kb-agents { @apply m-0 grid list-none gap-4 p-0; }
   .kb-agent { @apply grid gap-3 border-t pt-4 first:border-t-0 first:pt-0; }
   .kb-agent-head { @apply flex flex-wrap items-center gap-2; }
+  .kb-agent-owner { @apply [overflow-wrap:anywhere]; }
+  /* The agents page (/_/agents): the numbered connect guide and the tools by area. */
+  .kb-agent-connect .kb-step-body { @apply grid min-w-0 flex-1 gap-3; }
+  .kb-agent-clients { @apply m-0 grid list-disc gap-3 ps-5 text-sm text-muted-foreground; }
+  .kb-agent-clients > li > .kb-codeblock { @apply mt-2; }
+  .card .kb-agent-areas .kb-details { @apply m-0 border-t py-3 first:border-t-0 first:pt-0 last:pb-0; }
+  .card .kb-agent-areas .kb-details[open] > summary { @apply mb-2; }
+  .kb-agent-area-count { @apply text-sm font-normal text-muted-foreground; }
   /* A little wider than the other focus pages: a row of three levels and the tool names under it. */
   .kb-focus-main:has(.kb-grant) { @apply max-w-136; }
   .kb-grant { @apply grid gap-5; }

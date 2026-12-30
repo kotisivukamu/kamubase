@@ -43,7 +43,7 @@ page with its own):
   go under `/admin/` (`app.renderAppPage`).
 - **Control panel** (`/_/`, superadmins named by the platform): data, users
   and roles, read-only SQL, audit, usage, logs, files, scheduled jobs,
-  backups, settings.
+  backups, agents, settings.
 - **Agents** (`/mcp`): for superadmins only, never for end users. A
   superadmin connects their own agent (`claude mcp add --transport http
   <name> https://<host>/mcp`, then sign in to the control panel and
@@ -51,8 +51,10 @@ page with its own):
   for them within that: the app's tables
   (`db_schema`, `db_query`, `db_insert`, `db_update`, `db_delete`), users and
   roles, the audit log, and any tools the repo adds (`app.tool`). Every
-  change is audited as the superadmin, marked "agent: <name>". Connected
-  agents are listed on `/_/account`, where access is removed.
+  change is audited as the superadmin, marked "agent: <name>". The control
+  panel's Agents page (`/_/agents`) lists every superadmin's connected
+  agents, where access is removed, with how to connect one and what the
+  tools are.
 - **Scheduled jobs**: the blueprints', and any added with `app.cron` (see `AGENTS.md`).
 
 ## Settings

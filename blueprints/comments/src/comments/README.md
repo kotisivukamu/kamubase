@@ -207,6 +207,6 @@ comment with replies stays as a "deleted" placeholder) and
 `reply_to_comment`. A reply goes out under your own account on the site:
 sign in once on the front page with your superadmin address first (a reply
 waits for approval like anyone's first comment). Connected agents are
-listed on the control panel's account page (`/_/account`), where access is
+listed on the control panel's Agents page (`/_/agents`), where access is
 removed. A machine-readable list of
 the tools is public at `/.well-known/oauth-protected-resource/mcp`.

@@ -712,5 +712,5 @@ then `lesson_video_attach`; files the same way), `student_*` (list, add,
 revoke, restore) and `student_status`, which tells why someone cannot see a
 course (no account, address not proven, revoked, a refunded order, not
 enrolled, the course not published). Connected agents are listed on
-`/_/account`, where access is removed. A machine-readable list of the tools
+`/_/agents`, where access is removed. A machine-readable list of the tools
 is public at `/.well-known/oauth-protected-resource/mcp`.

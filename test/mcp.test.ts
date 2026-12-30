@@ -394,29 +394,104 @@ test("an instance without a user pool serves /mcp too, without the user tools", 
   app.close();
 });
 
-test("revoke: the superadmin's account page lists the agent; removing it ends the tokens and the refresh token at once", async () => {
+test("revoke: the agents page lists the agent; removing it ends the tokens and the refresh token at once", async () => {
   const { app, call, connect } = await setup();
   const agent = await connect();
   await callTool(call, agent.accessToken, "whoami");
-  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
-  assert.match(page, /Agentit/);
+  const page = await (await call("/_/agents", { cookie: agent.cookie })).text();
+  assert.match(page, /Yhdistetyt agentit/);
   assert.match(page, /Claude Code/);
+  assert.match(page, /Hyväksyjä<\/dt><dd><span class="kb-agent-owner">omistaja@example\.fi<\/span>/);
   assert.match(page, /Kaikki oikeudet/);
   // Valid for 90 days from the approval.
   const until = new Intl.DateTimeFormat("fi-FI", { day: "numeric", month: "short", year: "numeric" }).format(new Date(Date.now() + 90 * 86400_000));
   assert.match(page, new RegExp(`Voimassa</dt><dd><time[^>]*>${until}</time> asti`));
   assert.match(page, /claude mcp add --transport http app-example-fi https:\/\/app\.example\.fi\/mcp/);
+  // The page's form posts here and comes back to the page.
+  assert.match(page, /<form method="post" action="\/_\/agents\/revoke"/);
   // Another site cannot revoke for the superadmin, nor a post without the page's token.
-  assert.equal((await call("/_/account/agents/revoke", { cookie: agent.cookie, origin: "https://evil.example", form: { client_id: agent.clientId } })).status, 403);
+  assert.equal((await call("/_/agents/revoke", { cookie: agent.cookie, origin: "https://evil.example", form: { client_id: agent.clientId } })).status, 403);
+  assert.equal((await call("/_/agents/revoke", { cookie: agent.cookie, csrf: false, form: { client_id: agent.clientId } })).status, 403);
   assert.equal((await call("/_/account/agents/revoke", { cookie: agent.cookie, csrf: false, form: { client_id: agent.clientId } })).status, 403);
-  const res = await call("/_/account/agents/revoke", { cookie: agent.cookie, form: { client_id: agent.clientId } });
-  assert.equal(res.headers.get("location"), "/_/account?done=agentRevoked");
+  const res = await call("/_/agents/revoke", { cookie: agent.cookie, form: { client_id: agent.clientId } });
+  assert.equal(res.headers.get("location"), "/_/agents?done=agentRevoked");
   assert.equal((await rpc(call, agent.accessToken, "tools/list")).status, 401);
   assert.equal((await tokenRequest(call, { grant_type: "refresh_token", refresh_token: agent.refreshToken, client_id: agent.clientId })).status, 400);
-  assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE pool = 'superadmin' AND action = 'agent.revoke' AND actor = ? AND target = 'Claude Code'").get(OWNER));
-  const after = await (await call("/_/account?done=agentRevoked", { cookie: agent.cookie })).text();
+  assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE pool = 'superadmin' AND action = 'agent.revoke' AND actor = ? AND target = 'Claude Code' AND detail IS NULL").get(OWNER));
+  const after = await (await call("/_/agents?done=agentRevoked", { cookie: agent.cookie })).text();
   assert.match(after, /Agentin pääsy on poistettu/);
-  assert.match(after, /Et ole yhdistänyt agentteja/);
+  assert.match(after, /Agentteja ei ole yhdistetty/);
+  // The account page's old address still ends a connection, and comes back to the agents page.
+  const second = await connect({ cookie: agent.cookie, clientName: "Toinen" });
+  const old = await call("/_/account/agents/revoke", { cookie: agent.cookie, form: { client_id: second.clientId } });
+  assert.equal(old.headers.get("location"), "/_/agents?done=agentRevoked");
+  assert.equal((await rpc(call, second.accessToken, "tools/list")).status, 401);
+  app.close();
+});
+
+test("the agents page: every superadmin's connections with who approved them; one superadmin ends another's, audited with whose it was", async () => {
+  const SECOND = "toinen@example.fi";
+  const { app, mail, call, superadmin } = await setup();
+  const sa = await superadmin();
+  assert.equal((await call("/_/settings/superadmins/add", { cookie: sa, form: { email: SECOND } })).status, 303);
+  const theirs = await connectAgent(call, mail, BASE, SECOND, { clientName: "Heidän agenttinsa" });
+  const mine = await connectAgent(call, mail, BASE, OWNER, { cookie: sa });
+  const page = await (await call("/_/agents", { cookie: sa })).text();
+  assert.match(page, /Heidän agenttinsa/);
+  assert.match(page, /<span class="kb-agent-owner">toinen@example\.fi<\/span>/);
+  assert.match(page, /<span class="kb-agent-owner">omistaja@example\.fi<\/span>/);
+  // Each revoke names its connection's superadmin; another's asks in their name.
+  const theirUser = (app.db.prepare(`SELECT id FROM _kamubase_superadmin_user WHERE email = ?`).get(SECOND) as { id: string }).id;
+  assert.ok(page.includes(`name="user_id" value="${theirUser}"`));
+  assert.match(page, /Agentti ei voi enää toimia pääkäyttäjän toinen@example\.fi puolesta/);
+  // A user id that is no superadmin's, or a connection that is not theirs, ends nothing.
+  await call("/_/agents/revoke", { cookie: sa, form: { client_id: theirs.clientId, user_id: "nobody" } });
+  await call("/_/agents/revoke", { cookie: sa, form: { client_id: mine.clientId, user_id: theirUser } });
+  assert.equal((await rpc(call, theirs.accessToken, "ping")).status, 200);
+  assert.equal((await rpc(call, mine.accessToken, "ping")).status, 200);
+  assert.equal(app.db.prepare("SELECT count(*) AS n FROM _kamubase_audit WHERE action = 'agent.revoke'").get()!.n, 0);
+  // The owner ends the second superadmin's connection: theirs ends, the owner's goes on.
+  const res = await call("/_/agents/revoke", { cookie: sa, form: { client_id: theirs.clientId, user_id: theirUser } });
+  assert.equal(res.headers.get("location"), "/_/agents?done=agentRevoked");
+  assert.equal((await rpc(call, theirs.accessToken, "ping")).status, 401);
+  assert.equal((await tokenRequest(call, { grant_type: "refresh_token", refresh_token: theirs.refreshToken, client_id: theirs.clientId })).status, 400);
+  assert.equal((await rpc(call, mine.accessToken, "ping")).status, 200);
+  assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE pool = 'superadmin' AND action = 'agent.revoke' AND actor = ? AND target = 'Heidän agenttinsa' AND detail = ? AND via IS NULL").get(OWNER, SECOND));
+  const after = await (await call("/_/agents", { cookie: sa })).text();
+  assert.doesNotMatch(after, /Heidän agenttinsa/);
+  assert.match(after, /omistaja@example\.fi/);
+  app.close();
+});
+
+test("the agents page: the connect guide with the MCP address, the tools by area in the page's language; the account page only links it", async () => {
+  const { app, call, superadmin } = await setup();
+  const sa = await superadmin();
+  const page = await (await call("/_/agents", { cookie: sa })).text();
+  assert.match(page, /<h1 class="kb-page-title">Agentit<\/h1>/);
+  assert.match(page, /<a class="kb-nav-link" href="\/_\/agents" aria-current="page">/);
+  assert.match(page, /Agentteja ei ole yhdistetty/);
+  // Step 1: the address in a code box, a line per agent, the Claude Code command; step 2 and the 90 days.
+  assert.match(page, /<span>MCP-osoite<\/span>[\s\S]*?<code>https:\/\/app\.example\.fi\/mcp<\/code>/);
+  assert.match(page, /ChatGPT: ota asetuksissa käyttöön kehittäjätila/);
+  assert.match(page, /<code>claude mcp add --transport http app-example-fi https:\/\/app\.example\.fi\/mcp<\/code>/);
+  assert.match(page, /Kirjaudu pääkäyttäjänä ja valitse/);
+  assert.match(page, /enintään 90 päivää/);
+  // The tools: each area folded, its tools by title, marked looks or changes; the app's area first.
+  assert.match(page, /<details class="kb-details" data-kb-agent-area="notes">\s*<summary>Muistiinpanot<span class="kb-agent-area-count">1 työkalu<\/span><\/summary>[\s\S]*?Muuttaa:<\/span> Poista muistiinpano/);
+  assert.match(page, /data-kb-agent-area="data">[\s\S]*?Katsoo:<\/span> [^<]*SQL-kysely/);
+  assert.ok(page.indexOf('data-kb-agent-area="notes"') < page.indexOf('data-kb-agent-area="data"'));
+  assert.doesNotMatch(page, /Kuka olen/, "whoami is in no area");
+  // In English, the same page in English words.
+  const en = await (await call("/_/agents", { cookie: sa, headers: { "kb-lang": "en" } })).text();
+  assert.match(en, /<h1 class="kb-page-title">Agents<\/h1>/);
+  assert.match(en, /What an agent can do/);
+  assert.match(en, /Changes:<\/span> Delete a note/);
+  assert.match(en, /<span>MCP address<\/span>/);
+  // The account page: no agent list or command, a card that links the page.
+  const account = await (await call("/_/account", { cookie: sa })).text();
+  assert.doesNotMatch(account, /claude mcp add|class="kb-agents"|kb-agent-owner/);
+  assert.match(account, /Yhdistetyt agentit ja ohje agentin yhdistämiseen ovat omalla sivullaan/);
+  assert.match(account, /href="\/_\/agents"/);
   app.close();
 });
 
@@ -625,18 +700,18 @@ test("90 days: a connection lapses 90 days after the approval; it refreshes no m
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error, "invalid_grant");
   for (const t of ["_kamubase_superadmin_oauth_access_token", "_kamubase_superadmin_oauth_refresh_token", "_kamubase_superadmin_oauth_consent", "_kamubase_superadmin_agent_grants"]) assert.equal(count(app, t), 0, t);
-  assert.match(await (await call("/_/account", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
+  assert.match(await (await call("/_/agents", { cookie: agent.cookie })).text(), /Agentteja ei ole yhdistetty/);
   // The same agent signs in again: the approval page shows (connectAgent asserts it), and the 90 days start over.
   const again = await connect({ cookie: agent.cookie });
   assert.equal((await rpc(call, again.accessToken, "ping")).status, 200);
   app.close();
 });
 
-test("the account page ends a lapsed connection rather than list it", async () => {
+test("the agents page ends a lapsed connection rather than list it", async () => {
   const { app, call, connect } = await setup();
   const agent = await connect();
   app.db.prepare("UPDATE _kamubase_superadmin_agent_grants SET approved_at = ?").run(new Date(Date.now() - 100 * 86400_000).toISOString());
-  assert.match(await (await call("/_/account", { cookie: agent.cookie })).text(), /Et ole yhdistänyt agentteja/);
+  assert.match(await (await call("/_/agents", { cookie: agent.cookie })).text(), /Agentteja ei ole yhdistetty/);
   assert.equal(count(app, "_kamubase_superadmin_oauth_refresh_token"), 0);
   app.close();
 });
@@ -658,7 +733,7 @@ test("writes through agents: at most 30 a minute per superadmin (agent write), o
 const READ_TOOLS = ["whoami", "overview", "db_schema", "db_query", "users_find", "user_get", "role_invites", "logs_recent", "usage_daily", "files_list", "export_list", "export_rows", "settings_get", "backup_status", "audit_recent"];
 const grantRow = (app: App) => JSON.parse((app.db.prepare("SELECT areas FROM _kamubase_superadmin_agent_grants").get() as { areas: string }).areas);
 
-test("view only: the agent sees and calls only read tools; a write is refused as an unknown tool is; whoami, the instructions and the account page say so", async () => {
+test("view only: the agent sees and calls only read tools; a write is refused as an unknown tool is; whoami, the instructions and the agents page say so", async () => {
   const { app, call, connect } = await setup();
   // The "view only" quick choice as a browser without JavaScript posts it: the rows still at write, capped to read.
   const agent = await connect({ grant: "read" });
@@ -681,13 +756,13 @@ test("view only: the agent sees and calls only read tools; a write is refused as
   assert.deepEqual(who.result.tools.map((t: any) => t.name), READ_TOOLS);
   const init = await rpc(call, agent.accessToken, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } });
   assert.match(init.body.result.instructions, /access per area: Notes \(notes\): read; Data \(data\): read/);
-  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  const page = await (await call("/_/agents", { cookie: agent.cookie })).text();
   assert.match(page, /Vain katselu/);
   assert.doesNotMatch(page, /Kaikki oikeudet/);
   app.close();
 });
 
-test("a mixed grant: notes write, users read, the rest none; the list, calls, whoami and the account page follow it; approving again replaces it", async () => {
+test("a mixed grant: notes write, users read, the rest none; the list, calls, whoami and the agents page follow it; approving again replaces it", async () => {
   const { app, call, connect } = await setup();
   const agent = await connect({ grant: { notes: "write", users: "read" } });
   assert.deepEqual(grantRow(app), { notes: "write", data: "none", users: "read", files: "none", monitoring: "none", settings: "none" });
@@ -701,7 +776,7 @@ test("a mixed grant: notes write, users read, the rest none; the list, calls, wh
   const who = await callTool(call, agent.accessToken, "whoami");
   assert.equal(who.result.access, "custom");
   assert.deepEqual(Object.fromEntries(who.result.areas.map((a: any) => [a.area, a.level])), { notes: "write", data: "none", users: "read", files: "none", monitoring: "none", settings: "none" });
-  const page = await (await call("/_/account", { cookie: agent.cookie })).text();
+  const page = await (await call("/_/agents", { cookie: agent.cookie })).text();
   assert.match(page, /Rajatut oikeudet/);
   assert.match(page, /Muistiinpanot: toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä/);
   assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE action = 'agent.approve' AND detail LIKE 'Muistiinpanot: toimii%'").get(), "the approval's access is in the audit row");

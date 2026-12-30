@@ -570,7 +570,11 @@ address, and `/admin` stays the role-holders' area on the regular side.
   customer's own mail"), applied migrations, and a test mail to oneself.
 - **Your account** (`/_/account`): two-step sign-in (on with the QR code
   and a code, backup codes once; new backup codes; off), password, sign
-  out everywhere.
+  out everywhere, and a card that links the agents page.
+- **Agents** (`/_/agents`): every superadmin's connected agents (who
+  approved each; remove access, also another's), how to connect one
+  (the MCP address, Claude, ChatGPT, Claude Code), and the tools by area;
+  see "Agents (MCP)".
 - **Kotisivukamu Studio's agent** (`/_/platform-agent`, only with
   `KAMUBASE_PLATFORM_JWKS_URL` set): its access per area or off, and the
   notice on the overview; see "The platform's agent".
@@ -1107,15 +1111,28 @@ most 90 days with every change logged, and a short note of what agents
 can never do (below). Approve or deny posts to `/mcp/approve` (own origin
 only), audited `agent.approve` (detail: the access in words) / `agent.deny`;
 the page's CSP lets its form lead to the agent's redirect origin
-(`allow.form`). **The superadmin's account page (`/_/account`)** lists
-connected agents (a badge: "Kaikki oikeudet", "Vain katselu" or "Rajatut
-oikeudet", and for the last the levels in words: "Kommentit: toimii,
-Käyttäjät ja roolit: katsoo, muut: ei pääsyä"; approved, valid until, last
-used) with "Remove
-access" (`POST /_/account/agents/revoke`, audited `agent.revoke`: tokens,
-refresh tokens and the approval go at once), each a block that fits the
-card at any width, and the `claude mcp add` line (wrapped, never clipped;
-the copy button copies the whole line).
+(`allow.form`). **The control panel's Agents page (`/_/agents`)**, its own
+item in the navigation (the account page has only a card that links it),
+has three cards. "Yhdistetyt agentit": every superadmin's connections,
+not only the viewer's (a badge: "Kaikki oikeudet", "Vain katselu" or
+"Rajatut oikeudet", and for the last the levels in words: "Kommentit:
+toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä"; who approved it,
+approved, valid until, last used; the platform's agent first when
+configured), each with "Poista pääsy" (`POST /_/agents/revoke` with
+`client_id` and `user_id`, no fresh sign-in, as ending one's own never
+needed one; audited `agent.revoke` as the acting superadmin, target the
+agent's name, detail the owner's address when it was another
+superadmin's: a superadmin may remove another altogether, so ending their
+agent is within that; tokens, refresh tokens and the approval go at once;
+the old `POST /_/account/agents/revoke` still answers, back to
+`/_/agents`), each a block that fits the card at any width. "Yhdistä
+agentti": two numbered steps, the MCP address in a code box with a line
+each for Claude, ChatGPT and Claude Code (the `claude mcp add` line,
+wrapped, never clipped; the copy button copies the whole line), then
+signing in and choosing the access, and the 90 days (`AGENT_GRANT_DAYS`).
+"Mitä agentti voi tehdä": the areas that have a tool now (`areasShown`),
+each folded (`details.kb-details`) with its tools' titles in the page's
+language as "Katsoo" (read) and "Muuttaa" (write).
 
 **Access per area** (decided 2026-12). Every tool belongs to exactly one
 **area** (`ToolDefinition.area`); `whoami` to none (every connection has
@@ -1345,14 +1362,15 @@ Still version 2: the fields were added, nothing changed meaning.
 
 `/.well-known/kamubase` names the same (`mcp.url`, `mcp.metadata`).
 
-**Connect your agent** (for the superadmin, also on `/_/account`):
+**Connect your agent** (for the superadmin, also on `/_/agents`):
 
     claude mcp add --transport http <name> https://<host>/mcp
 
 then `/mcp` in Claude Code (or `claude mcp login <name>`): the browser opens
 the control panel's sign-in and the approval page. claude.ai: Settings,
-Connectors, Add custom connector, the same URL. Remove access on
-`/_/account`, or `claude mcp logout <name>` (which only forgets the token on
+Connectors, Add custom connector, the same URL. ChatGPT: Settings,
+developer mode, a connector with the same URL and OAuth. Remove access on
+`/_/agents`, or `claude mcp logout <name>` (which only forgets the token on
 that machine).
 
 ### The platform's agent (Kotisivukamu Studio)
@@ -1419,7 +1437,7 @@ with `via` = `agent: <agent claim>`, as an OAuth agent's.
 
 **In the control plane** (only while `KAMUBASE_PLATFORM_JWKS_URL` is set):
 `/_/platform-agent` (under Settings: a card on `/_/settings` with the
-access now links it, as do the notice and the account page) shows the access in words and when it was last used,
+access now links it, as does the agents page) shows the access in words and when it was last used,
 the approval page's rows per area (none, read, write) with Save, and Turn
 off (Turn on when off). Raising any area (or turning it on) needs a fresh
 sign-in, as giving a role does; limiting or turning off does not. Audited
@@ -1429,7 +1447,7 @@ access the overview (`/_/`) and the account page carry a warning notice
 täysi pääsy tämän sovelluksen tietoihin, käyttäjiin ja lokeihin. Tiedot
 lähetetään tekoälymallille käsiteltäviksi. Suosittelemme rajaamaan
 pääsyä.") with "Rajaa työkaluja" and "Poista käytöstä"; when limited, a
-quiet line with the access and the same link; off, nothing. The account
+quiet line with the access and the same link; off, nothing. The agents
 page's connected agents list has the platform's agent first (its badge,
 the access, last used, the link). The public description gets
 `kamubase.platform_agent: { issuer }`. Tests: `test/platform-agent.test.ts`.
@@ -1590,7 +1608,7 @@ Superadmin pool, under `/_/auth`:
 | `POST` | `/oauth2/end-session` | 404 | no OpenID |
 | `POST` | `/oauth2/end-session/confirm` | 404 | no OpenID |
 | `POST` | `/oauth2/introspect` | 404 | /mcp looks tokens up itself |
-| `GET` | `/oauth2/get-client` | 404 | client management: the account page (/_/account) lists the superadmin's agents |
+| `GET` | `/oauth2/get-client` | 404 | client management: the agents page (/_/agents) lists the superadmins' agents |
 | `GET` | `/oauth2/get-clients` | 404 | client management |
 | `GET` | `/oauth2/public-client` | 404 | client management |
 | `POST` | `/oauth2/public-client-prelogin` | 404 | client management |
@@ -1599,7 +1617,7 @@ Superadmin pool, under `/_/auth`:
 | `POST` | `/oauth2/delete-client` | 404 | client management |
 | `POST` | `/oauth2/client/rotate-secret` | 404 | public clients only |
 | `POST` | `/oauth2/client/rotate-keys` | 404 | public clients only |
-| `GET` | `/oauth2/get-consent` | 404 | consent management: the account page's Remove access (/_/account) |
+| `GET` | `/oauth2/get-consent` | 404 | consent management: the agents page's Remove access (/_/agents) |
 | `GET` | `/oauth2/get-consents` | 404 | consent management |
 | `POST` | `/oauth2/update-consent` | 404 | consent management |
 | `POST` | `/oauth2/delete-consent` | 404 | consent management |

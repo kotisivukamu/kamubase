@@ -391,4 +391,4 @@ the campaign's subscribers takes two calls: `campaign_send_prepare` shows the su
 the recipient count and a preview and gives a token for ten minutes;
 `campaign_send` with that token sends, once, and refuses if the campaign or
 the subscribers changed in between. Connected agents are listed on
-`/_/account`, where access is removed.
+`/_/agents`, where access is removed.

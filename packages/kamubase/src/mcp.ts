@@ -48,7 +48,7 @@ export const AGENT_LEVELS: readonly AgentLevel[] = ["none", "read", "write"];
 export interface ToolArea {
   /** `comments`: lowercase letters, digits and _; unique in the app (the library's areas included). */
   name: string;
-  /** Shown on the approval page and the account page: "Kommentit". */
+  /** Shown on the approval page and the agents page: "Kommentit". */
   title: Localized;
 }
 
@@ -290,10 +290,14 @@ export interface Agents {
   tool<I = Record<string, unknown>>(def: ToolDefinition<I>, available?: () => boolean): void;
   /** The tools agents see now, in their order. */
   tools(): readonly ToolDefinition[];
-  /** The cards of the superadmin's account page (/_/account): connected agents (with revoke) and how to connect one. */
-  accountCards(s: SuperadminIdentity): Content[];
-  /** Ends one of the superadmin's connections; answers the agent's name, or null if there was none. */
-  revoke(userId: string, clientId: string): string | null;
+  /**
+   * The cards of the control panel's agents page (/_/agents), for the
+   * signed-in superadmin `s`: every superadmin's connected agents (with
+   * revoke), how to connect one, and what an agent can do.
+   */
+  pageCards(s: SuperadminIdentity): Content[];
+  /** Ends a superadmin's connection; answers the agent's name and that superadmin's address, or null if there was none. */
+  revoke(userId: string, clientId: string): { agent: string; superadmin: string } | null;
   /** Drops registered agents nobody approved within a day. */
   pruneClients(): void;
   /** Whether a refresh token may still be used: false once its connection's approval is past AGENT_GRANT_DAYS (the connection is then ended). */
@@ -877,14 +881,16 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
     return c.redirect(result.url, 303);
   });
 
-  // ---------- The superadmin's account page ----------
+  // ---------- The control panel's agents page ----------
 
   const fmt = { format: (d: Date) => new Intl.DateTimeFormat(LANG_LOCALES[ui.lang], { day: "numeric", month: "short", year: "numeric" }).format(d) };
-  const consentsOf = db.prepare(
-    `SELECT oc.clientId, g.approved_at, c.name, g.last_used_at
+  /** Every superadmin's approved connections, the newest first, with the address of the superadmin who approved each. */
+  const connections = db.prepare(
+    `SELECT oc.userId, u.email, oc.clientId, g.approved_at, c.name, g.last_used_at
        FROM "${T.consent}" oc JOIN "${T.client}" c ON c.clientId = oc.clientId
        JOIN ${T.grants} g ON g.user_id = oc.userId AND g.client_id = oc.clientId
-      WHERE oc.userId = ? ORDER BY g.approved_at DESC`,
+       JOIN "${SUPERADMIN_TABLES.user}" u ON u.id = oc.userId
+      ORDER BY g.approved_at DESC`,
   );
 
   /** An approval's access in words: "Kaikki oikeudet", "Vain katselu", or "Kommentit: toimii, Käyttäjät ja roolit: katsoo, muut: ei pääsyä". */
@@ -975,7 +981,8 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
     },
     revoke: (userId, clientId) => {
       const name = (clientRow.get(clientId) as { name: string | null } | undefined)?.name ?? clientId;
-      return clientId && revoke(userId, clientId) ? name || clientId : null;
+      const owner = superadminRow.get(userId) as { email: string } | undefined;
+      return owner && clientId && revoke(userId, clientId) ? { agent: name || clientId, superadmin: owner.email } : null;
     },
     tools: shown,
     area(def) {
@@ -988,11 +995,11 @@ ${ui.alert({ tone: "warning", icon: "lock", title: t.accessTitle, text: t.access
     tool(def, available) {
       register(def as ToolDefinition, available, false);
     },
-    accountCards(s) {
-      const all = consentsOf.all(s.id) as { clientId: string; approved_at: string; name: string | null; last_used_at: string | null }[];
+    pageCards(s) {
+      const all = connections.all() as { userId: string; email: string; clientId: string; approved_at: string; name: string | null; last_used_at: string | null }[];
       // A connection past its 90 days is ended here too, so the page never lists one that no longer works.
       const rows = all.flatMap((r) => {
-        const grant = grantHolds(s.id, r.clientId);
+        const grant = grantHolds(r.userId, r.clientId);
         return grant ? [{ ...r, grant }] : [];
       });
       const areas = areasShown();
@@ -1016,30 +1023,56 @@ ${ui.dl([...(pv.access === "custom" ? [[t.colAccess, pv.summary] as const] : [])
           ? html`<ul class="kb-agents">${platformItem}${rows.map((r) => {
               const until = new Date(Date.parse(r.approved_at) + grantMs).toISOString();
               const preset = presetOf(r.grant, areas);
-              const badge = preset === "full" ? ui.badge(t.fullAccess, "warning") : preset === "view" ? ui.badge(t.viewOnly, "neutral") : ui.badge(t.limited, "accent");
+              const mine = r.userId === s.id;
               return html`<li class="kb-agent">
-<div class="kb-agent-head"><strong>${r.name || t.agent}</strong>${badge}</div>
+<div class="kb-agent-head"><strong>${r.name || t.agent}</strong>${badgeOf(preset)}</div>
 ${ui.dl([
   ...(preset === "custom" ? [[t.colAccess, accessSummary(r.grant, areas)] as const] : []),
+  [t.colApprovedBy, html`<span class="kb-agent-owner">${r.email}</span>`],
   [t.colApproved, date(r.approved_at)],
   [t.colValid, html`${t.until[0]}${date(until)}${t.until[1]}`],
   [t.colUsed, r.last_used_at ? date(r.last_used_at) : t.never],
 ])}
 ${ui.form({
-  action: "/_/account/agents/revoke",
-  hidden: { client_id: r.clientId },
-  body: ui.button({ label: t.revoke, type: "submit", size: "sm", variant: "danger-outline", icon: "trash", confirm: { text: t.revokeQuestion, confirmLabel: t.revoke, danger: true } }),
+  action: "/_/agents/revoke",
+  hidden: { client_id: r.clientId, user_id: r.userId },
+  body: ui.button({ label: t.revoke, type: "submit", size: "sm", variant: "danger-outline", icon: "trash", confirm: { text: mine ? t.revokeQuestion : t.revokeQuestionOther(r.email), confirmLabel: t.revoke, danger: true } }),
 })}
 </li>`;
             })}</ul>`
           : html`<p class="text-muted-foreground">${t.none}</p>`,
       });
+      const step = (label: Content, body: Content) =>
+        html`<li class="kb-step"><span class="kb-step-mark" aria-hidden="true"></span><div class="kb-step-body"><p class="kb-step-label">${label}</p>${body}</div></li>`;
       const connect = ui.card({
         title: t.connectTitle,
-        description: t.connectText,
-        body: html`${ui.code(`claude mcp add --transport http ${slug(site.name)} ${resource}`, { label: "Claude Code", wrap: true })}<p class="text-muted-foreground">${t.connectOther}</p>`,
+        body: html`<ol class="kb-steps kb-agent-connect">
+${step(
+  t.connectStep1,
+  html`${ui.code(resource, { label: t.mcpAddress, wrap: true })}
+<ul class="kb-agent-clients">
+<li>${t.connectClaude}</li>
+<li>${t.connectChatGpt}</li>
+<li>${t.connectClaudeCode}${ui.code(`claude mcp add --transport http ${slug(site.name)} ${resource}`, { label: "Claude Code", wrap: true })}</li>
+</ul>`,
+)}
+${step(t.connectStep2, html`<p class="text-sm text-muted-foreground">${t.connectStep2Text} ${t.connectDays(AGENT_GRANT_DAYS)}</p>`)}
+</ol>`,
       });
-      return [list, connect];
+      const titles = (defs: ToolDefinition[]) => defs.map((def) => textOf(def.title, ui.lang) || def.name).join(", ");
+      const tools = ui.card({
+        title: t.toolsTitle,
+        description: t.toolsText,
+        body: html`<div class="kb-agent-areas">${areas.map((a) => {
+          const reads = a.tools.filter((def) => def.scope === "read");
+          const writes = a.tools.filter((def) => def.scope === "write");
+          return html`<details class="kb-details" data-kb-agent-area="${a.name}">
+<summary>${textOf(a.title, ui.lang) || a.name}<span class="kb-agent-area-count">${t.toolCount(a.tools.length)}</span></summary>
+<div class="kb-grant-tools">${reads.length ? html`<p class="text-sm text-muted-foreground"><span class="kb-grant-level">${t.toolsRead}:</span> ${titles(reads)}</p>` : ""}${writes.length ? html`<p class="text-sm text-muted-foreground"><span class="kb-grant-level">${t.toolsWrite}:</span> ${titles(writes)}</p>` : ""}</div>
+</details>`;
+        })}</div>`,
+      });
+      return [list, connect, tools];
     },
   };
 

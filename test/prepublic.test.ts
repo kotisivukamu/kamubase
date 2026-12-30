@@ -265,7 +265,7 @@ test("P1 every POST form of every control plane page carries the token, and the 
   const userId = (app.db.prepare(`SELECT id FROM "user"`).get() as { id: string }).id;
   const token = await pageCsrf((p) => call(p, { cookie: sa }));
   let forms = 0;
-  for (const path of ["/_/", "/_/users", `/_/users/${userId}`, "/_/data", "/_/data/notes", "/_/data/notes/row/1", "/_/data/notes/new", "/_/sql", "/_/audit", "/_/usage", "/_/logs", "/_/files", "/_/cron", "/_/backup", "/_/settings", "/_/account"]) {
+  for (const path of ["/_/", "/_/users", `/_/users/${userId}`, "/_/data", "/_/data/notes", "/_/data/notes/row/1", "/_/data/notes/new", "/_/sql", "/_/audit", "/_/usage", "/_/logs", "/_/files", "/_/cron", "/_/backup", "/_/settings", "/_/account", "/_/agents"]) {
     const res = await call(path, { cookie: sa, headers: { accept: "text/html" } });
     assert.equal(res.status, 200, path);
     const page = await res.text();

@@ -29,7 +29,7 @@ async function setup(migrations?: string) {
 
 test("every section renders for a superadmin in the design system, with the strict CSP and nothing inline", async () => {
   const { app, call, sa } = await setup();
-  for (const path of ["/_/", "/_/data", "/_/data/comments", "/_/data/comments?view=structure", "/_/data/comments/new", "/_/users", "/_/sql", "/_/audit", "/_/usage", "/_/logs", "/_/files", "/_/backup", "/_/settings", "/_/account"]) {
+  for (const path of ["/_/", "/_/data", "/_/data/comments", "/_/data/comments?view=structure", "/_/data/comments/new", "/_/users", "/_/sql", "/_/audit", "/_/usage", "/_/logs", "/_/files", "/_/backup", "/_/settings", "/_/account", "/_/agents"]) {
     const res = await call(path, { cookie: sa, headers: { accept: "text/html" } });
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get("content-security-policy")!, /default-src 'self'; script-src 'self' 'inline-speculation-rules'; style-src 'self'/, path);

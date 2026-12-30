@@ -47,7 +47,7 @@ const EN = {
   reauthText: "This needs a sign-in under 15 minutes old. We email you a link to confirm.",
   reauthButton: "Send confirmation link",
   reauthSent: "The confirmation link is on its way to your address.",
-  nav: { overview: "Overview", data: "Data", users: "Users and roles", sql: "SQL", audit: "Audit", usage: "Usage", logs: "Logs", files: "Files", cron: "Schedules", backup: "Backups", settings: "Settings" },
+  nav: { overview: "Overview", data: "Data", users: "Users and roles", sql: "SQL", audit: "Audit", usage: "Usage", logs: "Logs", files: "Files", cron: "Schedules", backup: "Backups", agents: "Agents", settings: "Settings" },
   menu: { account: "Your superadmin account", appArea: "The app's admin", publicSite: "Public front page" },
   stat: {
     users: "Users",
@@ -73,6 +73,11 @@ const EN = {
     sessionsText: "A superadmin session ends 12 hours after sign-in. You can end all your sessions now, this one included.",
     signOutAll: "Sign out everywhere",
     confirmSignOutAll: "Sign out on every device?",
+    agentsText: "Connected agents, and how to connect one, are on their own page.",
+    agentsOpen: "Open Agents",
+  },
+  agents: {
+    description: "Agents such as Claude and ChatGPT that act in this service for its superadmins, and what they can do.",
   },
   twoFactor: {
     title: "Two-step sign-in",
@@ -528,7 +533,7 @@ const FI: CpTexts = {
   reauthText: "Tämä vaatii alle 15 minuutin ikäisen kirjautumisen. Lähetämme sinulle vahvistuslinkin.",
   reauthButton: "Lähetä vahvistuslinkki",
   reauthSent: "Vahvistuslinkki on lähetetty osoitteeseesi.",
-  nav: { overview: "Yleiskuva", data: "Tiedot", users: "Käyttäjät ja roolit", sql: "SQL", audit: "Tapahtumaloki", usage: "Käyttö", logs: "Lokit", files: "Tiedostot", cron: "Ajastukset", backup: "Varmuuskopiot", settings: "Asetukset" },
+  nav: { overview: "Yleiskuva", data: "Tiedot", users: "Käyttäjät ja roolit", sql: "SQL", audit: "Tapahtumaloki", usage: "Käyttö", logs: "Lokit", files: "Tiedostot", cron: "Ajastukset", backup: "Varmuuskopiot", agents: "Agentit", settings: "Asetukset" },
   menu: { account: "Pääkäyttäjätunnuksesi", appArea: "Sovelluksen ylläpito", publicSite: "Julkinen etusivu" },
   stat: {
     users: "Käyttäjät",
@@ -554,6 +559,11 @@ const FI: CpTexts = {
     sessionsText: "Pääkäyttäjän istunto päättyy 12 tunnin kuluttua kirjautumisesta. Voit päättää kaikki istuntosi heti, myös tämän.",
     signOutAll: "Kirjaudu ulos kaikkialta",
     confirmSignOutAll: "Kirjaudutaanko ulos kaikilta laitteilta?",
+    agentsText: "Yhdistetyt agentit ja ohje agentin yhdistämiseen ovat omalla sivullaan.",
+    agentsOpen: "Avaa Agentit",
+  },
+  agents: {
+    description: "Agentit, kuten Claude ja ChatGPT, jotka toimivat tässä palvelussa pääkäyttäjien puolesta, ja mitä ne voivat tehdä.",
   },
   twoFactor: {
     title: "Kaksivaiheinen kirjautuminen",
@@ -1046,8 +1056,16 @@ const SV: CpTexts = {
     passwordWrong: "Adressen eller lösenordet stämmer inte.",
   },
   save: "Spara",
-  nav: { overview: "Översikt", data: "Data", users: "Användare och roller", sql: "SQL", audit: "Händelselogg", usage: "Användning", logs: "Loggar", files: "Filer", cron: "Schemalagda jobb", backup: "Säkerhetskopior", settings: "Inställningar" },
+  nav: { overview: "Översikt", data: "Data", users: "Användare och roller", sql: "SQL", audit: "Händelselogg", usage: "Användning", logs: "Loggar", files: "Filer", cron: "Schemalagda jobb", backup: "Säkerhetskopior", agents: "Agenter", settings: "Inställningar" },
   menu: { account: "Ditt superadministratörskonto", appArea: "Appens administration", publicSite: "Offentlig startsida" },
+  account: {
+    ...EN.account,
+    agentsText: "Anslutna agenter, och hur du ansluter en, finns på en egen sida.",
+    agentsOpen: "Öppna Agenter",
+  },
+  agents: {
+    description: "Agenter som Claude och ChatGPT som agerar i tjänsten för dess superadministratörer, och vad de kan göra.",
+  },
   twoFactor: {
     ...EN.twoFactor,
     code: "Kod",
