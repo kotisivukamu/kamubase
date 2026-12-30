@@ -56,9 +56,15 @@ export interface AssistantTexts {
     model: string;
     modelNone: string;
     modelPreview: string;
+    modelPreviewName: string;
+    modelMissing: string;
+    live: string;
     version(id: number, at: string): string;
+    unpublished(id: number): string;
+    draftLabel: string;
     draft(id: number): string;
     noDraft: string;
+    contentLabel: string;
     content(documents: number, pages: number): string;
     pagesFailed(n: number): string;
     month: string;
@@ -71,6 +77,8 @@ export interface AssistantTexts {
     clicks: string;
     speed: string;
     speedValue(ms: number): string;
+    notYet: string;
+    openNow(n: number): string;
     cost: string;
     monthAnswers(n: number, max: number): string;
     limitReached: string;
@@ -88,7 +96,9 @@ export interface AssistantTexts {
     all: string;
   };
   conversations: {
+    title: string;
     description: string;
+    firstQuestion: string;
     started: string;
     page: string;
     messages: string;
@@ -148,6 +158,7 @@ export interface AssistantTexts {
     rules: string;
     rulesText: string;
     showText: string;
+    hideText: string;
   };
   answerNotes: { searches: string; nothing: string; good: string; bad: string; ok: string; poor: string };
 }
@@ -247,9 +258,15 @@ const FI: AssistantTexts = {
     model: "Kielimalli",
     modelNone: "Avainta ei ole asetettu. Kävijät näkevät yhteystiedot vastauksen sijaan.",
     modelPreview: "Esikatselutila: vastaukset ovat sisällön otteita ilman kielimallia.",
-    version: (id, at) => `Käytössä versio ${id}, julkaistu ${at}`,
-    draft: (id) => `Luonnos ${id} on kesken`,
+    modelPreviewName: "Esikatselu, ei kielimallia",
+    modelMissing: "Avain puuttuu",
+    live: "Käytössä oleva versio",
+    version: (id, at) => `Versio ${id}, julkaistu ${at}`,
+    unpublished: (id) => `Versio ${id}`,
+    draftLabel: "Luonnos",
+    draft: (id) => `Versio ${id} on kesken`,
     noDraft: "Ei luonnosta",
+    contentLabel: "Sisältö",
     content: (documents, pages) => `${documents} dokumenttia, ${pages} sivua sivustolta`,
     pagesFailed: (n) => (n === 1 ? "Yhden sivun haku epäonnistui. Avustaja käyttää sen aiempaa sisältöä." : `${n} sivun haku epäonnistui. Avustaja käyttää niiden aiempaa sisältöä.`),
     month: "Tämä kuukausi",
@@ -262,11 +279,13 @@ const FI: AssistantTexts = {
     clicks: "Painikkeiden klikkauksia",
     speed: "Vastauksen alku, mediaani",
     speedValue: (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`,
+    notYet: "Ei vielä",
+    openNow: (n) => `Avoinna nyt: ${n}`,
     cost: "Kustannus",
     monthAnswers: (n, max) => (max > 0 ? `${n} / ${max} vastausta` : `${n} vastausta`),
     limitReached: "Käyttöraja on täynnä. Kävijät näkevät yhteystiedot vastauksen sijaan.",
     agentTitle: "Ylläpito tekoälyagentilla",
-    agentText: "Sisältö, asetukset, testit ja julkaisu tehdään oman agentin kautta. Pääkäyttäjä yhdistää agentin hallintapaneelissa (Oma tili).",
+    agentText: "Sisältö, asetukset, testit ja julkaisu tehdään oman agentin kautta. Pääkäyttäjä yhdistää agentin hallintapaneelin Agentit-sivulla.",
   },
   unanswered: {
     description: "Kysymykset, joihin avustajan sisällöstä ei löytynyt vastausta. Lisää puuttuva tieto sisältöön ja merkitse kysymys käsitellyksi.",
@@ -279,7 +298,9 @@ const FI: AssistantTexts = {
     all: "Kaikki",
   },
   conversations: {
+    title: "Keskustelu",
     description: "Kävijöiden keskustelut avustajan kanssa. Keskustelut poistetaan säilytysajan jälkeen.",
+    firstQuestion: "Ensimmäinen kysymys",
     started: "Alkoi",
     page: "Sivu",
     messages: "Viestejä",
@@ -339,6 +360,7 @@ const FI: AssistantTexts = {
     rules: "Ohjeet kielimallille",
     rulesText: "Nämä ohjeet kielimalli saa jokaisen kysymyksen mukana. Ohjeet ovat englanniksi, koska malli noudattaa niitä siten tarkimmin.",
     showText: "Näytä teksti",
+    hideText: "Piilota teksti",
   },
   answerNotes: { searches: "Haut", nothing: "ei tuloksia", good: "Kävijä: auttoi", bad: "Kävijä: ei auttanut", ok: "Tarkistettu: kunnossa", poor: "Tarkistettu: heikko" },
 };
@@ -438,9 +460,15 @@ const EN: AssistantTexts = {
     model: "Language model",
     modelNone: "No key is set. Visitors see the contact details instead of an answer.",
     modelPreview: "Preview mode: answers are passages of the content, without a language model.",
-    version: (id, at) => `Version ${id} is live, published ${at}`,
-    draft: (id) => `Draft ${id} is in progress`,
+    modelPreviewName: "Preview, no language model",
+    modelMissing: "Key missing",
+    live: "Live version",
+    version: (id, at) => `Version ${id}, published ${at}`,
+    unpublished: (id) => `Version ${id}`,
+    draftLabel: "Draft",
+    draft: (id) => `Version ${id} is in progress`,
     noDraft: "No draft",
+    contentLabel: "Content",
     content: (documents, pages) => `${documents} documents, ${pages} pages of the site`,
     pagesFailed: (n) => (n === 1 ? "One page could not be read. The assistant uses its earlier content." : `${n} pages could not be read. The assistant uses their earlier content.`),
     month: "This month",
@@ -453,11 +481,13 @@ const EN: AssistantTexts = {
     clicks: "Button clicks",
     speed: "Start of the answer, median",
     speedValue: (ms) => `${(ms / 1000).toFixed(1)} s`,
+    notYet: "Not yet",
+    openNow: (n) => `Open now: ${n}`,
     cost: "Cost",
     monthAnswers: (n, max) => (max > 0 ? `${n} / ${max} answers` : `${n} answers`),
     limitReached: "A usage limit is reached. Visitors see the contact details instead of an answer.",
     agentTitle: "Kept by an AI agent",
-    agentText: "Content, settings, tests and publishing go through your own agent. A superadmin connects the agent in the control panel (Account).",
+    agentText: "Content, settings, tests and publishing go through your own agent. A superadmin connects the agent on the control panel's Agents page.",
   },
   unanswered: {
     description: "Questions the assistant's content had no answer to. Add what is missing to the content and mark the question handled.",
@@ -470,7 +500,9 @@ const EN: AssistantTexts = {
     all: "All",
   },
   conversations: {
+    title: "Conversation",
     description: "Visitors' conversations with the assistant. They are deleted after the retention period.",
+    firstQuestion: "First question",
     started: "Started",
     page: "Page",
     messages: "Messages",
@@ -530,6 +562,7 @@ const EN: AssistantTexts = {
     rules: "Instructions to the language model",
     rulesText: "The language model gets these instructions with every question.",
     showText: "Show the text",
+    hideText: "Hide the text",
   },
   answerNotes: { searches: "Searches", nothing: "no results", good: "Visitor: helped", bad: "Visitor: did not help", ok: "Reviewed: ok", poor: "Reviewed: poor" },
 };
@@ -629,9 +662,15 @@ const SV: AssistantTexts = {
     model: "Språkmodell",
     modelNone: "Ingen nyckel är inställd. Besökarna ser kontaktuppgifterna i stället för ett svar.",
     modelPreview: "Förhandsläge: svaren är utdrag ur innehållet, utan språkmodell.",
-    version: (id, at) => `Version ${id} används, publicerad ${at}`,
-    draft: (id) => `Utkast ${id} pågår`,
+    modelPreviewName: "Förhandsvisning, ingen språkmodell",
+    modelMissing: "Nyckel saknas",
+    live: "Version i bruk",
+    version: (id, at) => `Version ${id}, publicerad ${at}`,
+    unpublished: (id) => `Version ${id}`,
+    draftLabel: "Utkast",
+    draft: (id) => `Version ${id} pågår`,
     noDraft: "Inget utkast",
+    contentLabel: "Innehåll",
     content: (documents, pages) => `${documents} dokument, ${pages} sidor från webbplatsen`,
     pagesFailed: (n) => (n === 1 ? "En sida kunde inte läsas. Assistenten använder dess tidigare innehåll." : `${n} sidor kunde inte läsas. Assistenten använder deras tidigare innehåll.`),
     month: "Den här månaden",
@@ -644,11 +683,13 @@ const SV: AssistantTexts = {
     clicks: "Knappklick",
     speed: "Svarets början, median",
     speedValue: (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`,
+    notYet: "Inte än",
+    openNow: (n) => `Öppna nu: ${n}`,
     cost: "Kostnad",
     monthAnswers: (n, max) => (max > 0 ? `${n} / ${max} svar` : `${n} svar`),
     limitReached: "En användningsgräns är nådd. Besökarna ser kontaktuppgifterna i stället för ett svar.",
     agentTitle: "Sköts av en AI-agent",
-    agentText: "Innehåll, inställningar, tester och publicering går via din egen agent. En huvudanvändare ansluter agenten i kontrollpanelen (Konto).",
+    agentText: "Innehåll, inställningar, tester och publicering går via din egen agent. En huvudanvändare ansluter agenten på kontrollpanelens sida Agenter.",
   },
   unanswered: {
     description: "Frågor som assistentens innehåll inte hade svar på. Lägg till det som saknas i innehållet och markera frågan som hanterad.",
@@ -661,7 +702,9 @@ const SV: AssistantTexts = {
     all: "Alla",
   },
   conversations: {
+    title: "Samtal",
     description: "Besökarnas samtal med assistenten. De tas bort efter lagringstiden.",
+    firstQuestion: "Första frågan",
     started: "Började",
     page: "Sida",
     messages: "Meddelanden",
@@ -721,6 +764,7 @@ const SV: AssistantTexts = {
     rules: "Instruktioner till språkmodellen",
     rulesText: "Språkmodellen får de här instruktionerna med varje fråga. De är på engelska, eftersom modellen då följer dem mest exakt.",
     showText: "Visa texten",
+    hideText: "Dölj texten",
   },
   answerNotes: { searches: "Sökningar", nothing: "inga resultat", good: "Besökare: hjälpte", bad: "Besökare: hjälpte inte", ok: "Granskat: ok", poor: "Granskat: svagt" },
 };

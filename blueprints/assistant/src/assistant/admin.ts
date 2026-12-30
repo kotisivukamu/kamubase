@@ -1,5 +1,6 @@
-import { type App, type Context, html, LANG_LOCALES, type SiteLang, type User } from "@kamubase/core";
+import { type App, type Context, type Html, html, LANG_LOCALES, type SiteLang, type User } from "@kamubase/core";
 import { languageRule, type Outcome, systemPrompt } from "./engine.ts";
+import { DEFAULT_LLM_MODEL } from "./model.ts";
 import type { Service } from "./service.ts";
 import { assistantTexts } from "./text.ts";
 
@@ -12,10 +13,14 @@ import { assistantTexts } from "./text.ts";
 const PER_PAGE = 25;
 
 const dateTime = (lang: SiteLang) => new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+/** A calendar day (YYYY-MM-DD) in the same style, without the time. */
+const day = (lang: SiteLang, iso: string) => new Intl.DateTimeFormat(LANG_LOCALES[lang], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+/** A language's name in the page's language ("suomi" on a Finnish page). */
+const languageName = (lang: SiteLang, code: string) => new Intl.DisplayNames(LANG_LOCALES[lang], { type: "language" }).of(code) ?? code;
 const outcomeTone = (o: Outcome): "success" | "warning" | "neutral" => (o === "answered" ? "success" : o === "unanswered" || o === "fallback" ? "warning" : "neutral");
 
-/** An amount with two decimals, with the decimal comma outside English. */
-const moneyIn = (lang: string) => (n: number) => (lang === "en" ? n.toFixed(2) : n.toFixed(2).replace(".", ","));
+/** An amount in euros, in the page's locale. */
+const moneyIn = (lang: SiteLang) => (n: number) => new Intl.NumberFormat(LANG_LOCALES[lang], { style: "currency", currency: "EUR" }).format(n);
 
 export function addAdminPages(app: App, service: Service, deps: { requireManager: (c: Context) => Promise<User>; snippet: string }): void {
   const { db, ui, routes } = app;
@@ -49,18 +54,19 @@ export function addAdminPages(app: App, service: Service, deps: { requireManager
       failed > 0 ? ui.alert({ tone: "warning", text: t.pagesFailed(failed) }) : "",
     ];
     const status = ui.dl([
-      [t.model, mode === "provider" ? (live.config.model || app.secrets.find("ASSISTANT_LLM_MODEL") || app.env.ASSISTANT_LLM_MODEL || "") || "OpenAI" : mode === "preview" ? "preview" : "-"],
-      [t.status, live.published_at ? t.version(live.id, dateTime(lang).format(new Date(live.published_at))) : `#${live.id}`],
-      ["", draft ? t.draft(draft.id) : t.noDraft],
-      ["", t.content(store.documents(live.id).length, pages.length)],
+      [t.live, live.published_at ? t.version(live.id, dateTime(lang).format(new Date(live.published_at))) : t.unpublished(live.id)],
+      [t.draftLabel, draft ? t.draft(draft.id) : t.noDraft],
+      [t.contentLabel, t.content(store.documents(live.id).length, pages.length)],
+      [t.model, mode === "provider" ? live.config.model || app.secrets.find("ASSISTANT_LLM_MODEL") || app.env.ASSISTANT_LLM_MODEL || DEFAULT_LLM_MODEL : mode === "preview" ? t.modelPreviewName : t.modelMissing],
     ]);
     const figures = ui.stats([
       { label: t.conversations, value: String(stats.conversations) },
       { label: t.answered, value: String(stats.outcomes.answered ?? 0), tone: "success" },
-      { label: t.unanswered, value: String(stats.outcomes.unanswered ?? 0), tone: (stats.outcomes.unanswered ?? 0) > 0 ? "danger" : "neutral" },
+      // The period's count, and what is still open whenever it was asked.
+      { label: t.unanswered, value: String(stats.outcomes.unanswered ?? 0), delta: t.openNow(stats.unanswered_open), tone: stats.unanswered_open > 0 ? "danger" : "neutral" },
       { label: t.contacts, value: String(stats.contacts) },
       { label: t.clicks, value: String(stats.clicks.reduce((a, b) => a + b.n, 0)) },
-      { label: t.speed, value: stats.first_text_ms_median === null ? "-" : t.speedValue(stats.first_text_ms_median) },
+      { label: t.speed, value: stats.first_text_ms_median === null ? t.notYet : t.speedValue(stats.first_text_ms_median) },
     ]);
     const thisMonth = ui.dl([
       [t.answers, t.monthAnswers(month.answers, month.answers_limit)],
@@ -69,11 +75,11 @@ export function addAdminPages(app: App, service: Service, deps: { requireManager
     const main = html`<div class="kb-settings">
 ${alerts}
 ${ui.card({ title: t.status, body: status })}
-${ui.card({ title: t.last30, body: figures })}
+${ui.card({ title: t.last30, body: html`<div class="ka-admin-stats">${figures}</div>` })}
 ${ui.card({ title: t.month, body: thisMonth })}
 ${ui.card({ title: t.agentTitle, description: t.agentText })}
 </div>`;
-    return app.renderAppPage(c, { title: assistantTexts(lang).places.overview.title, description: t.description, main });
+    return app.renderAppPage(c, { title: assistantTexts(lang).places.overview.title, description: t.description, main, styles: ["/assistant-admin.css"] });
   });
 
   // ---------- Unanswered questions ----------
@@ -83,6 +89,7 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     const lang = app.lang(c);
     const t = assistantTexts(lang).unanswered;
     const showAll = c.req.query("show") === "all";
+    const counts = db.prepare("SELECT count(*) AS total, count(*) FILTER (WHERE resolved_at IS NULL) AS open FROM assistant_unanswered").get() as { total: number; open: number };
     const where = showAll ? "" : "WHERE resolved_at IS NULL";
     const total = count(`SELECT count(*) AS n FROM assistant_unanswered ${where}`);
     const { page, pages, offset } = paging(c, total);
@@ -94,8 +101,8 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     const href = (n: number) => `/admin/assistant/unanswered?${new URLSearchParams({ ...(showAll ? { show: "all" } : {}), ...(n > 1 ? { page: String(n) } : {}) })}`;
     const tabs = ui.tabs(
       [
-        { label: t.openOnly, href: "/admin/assistant/unanswered", current: !showAll },
-        { label: t.all, href: "/admin/assistant/unanswered?show=all", current: showAll },
+        { label: t.openOnly, href: "/admin/assistant/unanswered", current: !showAll, count: counts.open },
+        { label: t.all, href: "/admin/assistant/unanswered?show=all", current: showAll, count: counts.total },
       ],
       assistantTexts(lang).places.unanswered.title,
     );
@@ -138,11 +145,11 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     );
     const table = ui.table({
       caption: assistantTexts(lang).places.conversations.title,
-      columns: [{ label: t.visitor, primary: true }, { label: t.page }, { label: t.language }, { label: t.messages, numeric: true }, { label: t.started }, { label: "", actions: true }],
+      columns: [{ label: t.firstQuestion, primary: true }, { label: t.page }, { label: t.language }, { label: t.messages, numeric: true }, { label: t.started }, { label: "", actions: true }],
       rows: rows.map((r) => [
         (r.first ?? "").length > 120 ? `${(r.first ?? "").slice(0, 120)}…` : (r.first ?? ""),
         html`<span class="font-mono">${r.page}</span>`,
-        r.lang,
+        languageName(lang, r.lang),
         String(r.messages),
         time(lang, r.created_at),
         ui.button({ label: t.open, size: "sm", variant: "ghost", iconEnd: "chevron-right", href: `/admin/assistant/conversations/${r.id}` }),
@@ -157,7 +164,7 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     await requireManager(c);
     const lang = app.lang(c);
     const t = assistantTexts(lang).conversations;
-    const title = assistantTexts(lang).places.conversations.title;
+    const title = t.title;
     const conversation = db.prepare("SELECT id, page, lang, created_at FROM assistant_conversations WHERE id = ?").get(c.req.param("id")) as { id: string; page: string; lang: string; created_at: string } | undefined;
     if (!conversation) return app.renderAppPage(c, { title, status: 404, main: ui.empty({ icon: "message", title: t.notFound }) });
     const notes = assistantTexts(lang).answerNotes;
@@ -179,7 +186,7 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     });
     return app.renderAppPage(c, {
       title,
-      description: html`<span class="font-mono">${conversation.page}</span> · ${conversation.lang}`,
+      description: html`${t.page} <span class="font-mono">${conversation.page}</span>, ${languageName(lang, conversation.lang)}`,
       breadcrumbs: [{ label: t.back, href: "/admin/assistant/conversations" }, { label: dateTime(lang).format(new Date(conversation.created_at)) }],
       width: "narrow",
       main: html`<div class="kb-settings">${log}</div>`,
@@ -204,8 +211,8 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
       caption: assistantTexts(lang).places.contacts.title,
       columns: [{ label: t.from, primary: true }, { label: t.message }, { label: t.received }, { label: "", actions: true }],
       rows: rows.map((r) => [
-        html`${r.name ? html`${r.name}<br>` : ""}<a href="mailto:${r.email}">${r.email}</a>`,
-        html`<p class="ka-admin-text">${r.message}</p>${r.conversation_id ? html`<a href="/admin/assistant/conversations/${r.conversation_id}">${t.conversation}</a>` : ""}`,
+        html`${r.name ? html`${r.name}<br>` : ""}<a class="ka-admin-link" href="mailto:${r.email}">${r.email}</a>`,
+        html`<p class="ka-admin-text ka-admin-message">${r.message}</p>${r.conversation_id ? html`<p class="ka-admin-more"><a class="ka-admin-link" href="/admin/assistant/conversations/${r.conversation_id}">${t.conversation}</a></p>` : ""}`,
         time(lang, r.created_at),
         r.status === "handled" ? ui.badge(t.handled, "success") : html`${ui.badge(t.isNew, "warning")} ${postButton(`/admin/assistant/contacts/${r.id}/handle`, t.handle)}`,
       ]),
@@ -234,21 +241,25 @@ ${ui.card({ title: t.agentTitle, description: t.agentText })}
     const draft = store.draft();
     const version = c.req.query("version") === "draft" && draft ? draft : store.live();
     const today = new Date().toISOString().slice(0, 10);
-    const text = (body: string, open = false) => html`<details class="ka-admin-doc"${open ? html` open` : ""}><summary>${t.showText}</summary><div class="ka-admin-text">${body}</div></details>`;
+    // The summary says what a press does: one label shows while folded, the other while open (admin.css).
+    const fold = (inner: Html, open: boolean) =>
+      html`<details class="ka-admin-doc"${open ? html` open` : ""}><summary>${ui.icon("chevron-right")}<span class="ka-admin-show">${t.showText}</span><span class="ka-admin-hide">${t.hideText}</span></summary>${inner}</details>`;
+    const text = (body: string, open = false) => fold(html`<div class="ka-admin-text">${body}</div>`, open);
+    const markdown = (body: string, open = false) => fold(html`<div class="ka-admin-md">${markdownBlocks(body)}</div>`, open);
     const documents = store.documents(version.id).map((d) => {
       const doc = store.document(version.id, d.slug)!;
       const expired = doc.valid_until !== null && doc.valid_until < today;
       return ui.card({
-        title: html`${doc.title} ${expired ? ui.badge(t.expired(doc.valid_until!), "warning") : doc.valid_until ? ui.badge(t.until(doc.valid_until), "neutral") : ""}`,
+        title: html`${doc.title} ${expired ? ui.badge(t.expired(day(lang, doc.valid_until!)), "warning") : doc.valid_until ? ui.badge(t.until(day(lang, doc.valid_until)), "neutral") : ""}`,
         description: html`<span class="font-mono">${doc.slug}</span> · ${t.updated} ${time(lang, doc.updated_at)}${doc.source_url ? html` · ${t.source}: <a href="${doc.source_url}" rel="noopener noreferrer">${doc.source_url}</a>` : ""}`,
-        body: text(doc.body, true),
+        body: markdown(doc.body, true),
       });
     });
     const pages = all<{ url: string; title: string; body: string; status: string; ok_at: string | null }>("SELECT url, title, body, status, ok_at FROM assistant_pages ORDER BY url").map((p) =>
       ui.card({
         title: html`${p.title || p.url} ${p.status === "failed" ? ui.badge(t.failed, "warning") : ""}`,
         description: html`<a href="${p.url}" rel="noopener noreferrer">${p.url}</a>${p.ok_at ? html` · ${t.fetched} ${time(lang, p.ok_at)}` : ""}`,
-        body: p.body ? text(p.body) : "",
+        body: p.body ? markdown(p.body) : "",
       }),
     );
     const contentLang = version.config.languages[0]!;
@@ -276,7 +287,7 @@ ${ui.card({ description: t.rulesText, body: text(`${systemPrompt(version.config,
       ? html`<ul class="ka-admin-sites">${origins.map((o) => html`<li>${ui.icon("globe")}<span class="font-mono">${o}</span>${ui.badge(t.allowed, "success")}</li>`)}</ul>`
       : ui.alert({ tone: "warning", title: t.sitesNone, text: t.sitesHelp });
     const main = html`<div class="kb-settings">
-${ui.card({ title: t.snippetTitle, description: t.snippetText, body: ui.code(deps.snippet, { label: "HTML" }) })}
+${ui.card({ title: t.snippetTitle, description: t.snippetText, body: ui.code(deps.snippet, { label: "HTML", wrap: true }) })}
 ${ui.card({ title: t.sitesTitle, description: t.sitesText, body: sites, footer: origins.length ? { text: t.sitesHelp } : undefined })}
 ${ui.card({ title: t.previewTitle, description: t.previewText, body: ui.button({ label: t.previewOpen, href: "/admin/assistant/preview", iconEnd: "chevron-right" }) })}
 </div>`;
@@ -289,7 +300,42 @@ ${ui.card({ title: t.previewTitle, description: t.previewText, body: ui.button({
     await requireManager(c);
     const lang = app.lang(c);
     const t = assistantTexts(lang);
-    const main = html`<div class="kb-settings">${ui.alert({ title: store.draft() ? t.install.previewDraft : t.install.previewLive, text: t.previewPage.text })}</div>`;
-    return app.renderAppPage(c, { title: t.previewPage.title, width: "narrow", main, scripts: ["/assistant.js?preview=1&open=1"] });
+    // The alert stays left of the open widget (admin.css), which sits in the right corner.
+    const main = html`<div class="kb-settings ka-admin-preview">${ui.alert({ title: store.draft() ? t.install.previewDraft : t.install.previewLive, text: t.previewPage.text })}</div>`;
+    return app.renderAppPage(c, {
+      title: t.previewPage.title,
+      current: "/admin/assistant/install",
+      breadcrumbs: [{ label: t.places.install.title, href: "/admin/assistant/install" }, { label: t.previewPage.title }],
+      main,
+      styles: ["/assistant-admin.css"],
+      scripts: ["/assistant.js?preview=1&open=1"],
+    });
   });
+}
+
+/**
+ * A document's Markdown as the admin page shows it: "#" lines as headings,
+ * everything else as plain text with its line breaks. Built only from
+ * escaped text; nothing from the document passes through as markup.
+ */
+function markdownBlocks(body: string): Html[] {
+  const blocks: Html[] = [];
+  let lines: string[] = [];
+  const flush = () => {
+    const text = lines.join("\n").replace(/^\n+|\n+$/g, "");
+    if (text) blocks.push(html`<p class="ka-admin-text">${text}</p>`);
+    lines = [];
+  };
+  for (const line of body.split("\n")) {
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
+    if (!heading) {
+      lines.push(line);
+      continue;
+    }
+    flush();
+    const level = heading[1]!.length;
+    blocks.push(level === 1 ? html`<h3 class="ka-admin-md-h1">${heading[2]}</h3>` : level === 2 ? html`<h4 class="ka-admin-md-h2">${heading[2]}</h4>` : html`<h5 class="ka-admin-md-h3">${heading[2]}</h5>`);
+  }
+  flush();
+  return blocks;
 }

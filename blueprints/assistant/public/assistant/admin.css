@@ -1,7 +1,27 @@
 /* The assistant's admin views: visitors' and the assistant's words keep their line breaks. */
 .ka-admin-text {
   white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* A contact request's message: wide enough to read beside the sender (a long word still breaks, not the column).
+   Below 40rem the table's rows are cards (kamubase.css), where the cell takes the width it has. */
+@media (min-width: 40.0625rem) {
+  .ka-admin-message {
+    min-width: 16rem;
+  }
+}
+.ka-admin-more {
+  margin-top: 0.375rem;
+  font-size: 0.875rem;
+}
+:where(.kb) a.ka-admin-link {
+  color: var(--kb-primary-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
   overflow-wrap: anywhere;
+}
+:where(.kb) a.ka-admin-link:hover {
+  text-decoration-thickness: 2px;
 }
 .ka-admin-sources {
   margin-top: 0.5rem;
@@ -21,18 +41,91 @@
   gap: 0.5rem;
 }
 
+/* The overview's figures: two to a row on a phone, three on a wide screen (six tiles, no one left alone). */
+.ka-admin-stats .kb-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+@media (min-width: 48rem) {
+  .ka-admin-stats .kb-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+@media (max-width: 30rem) {
+  .ka-admin-stats .kb-stat {
+    padding: 0.75rem 1rem;
+  }
+}
+
 /* The content page: a document's or a page's whole text, folded. */
 .ka-admin-doc summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  list-style: none;
   cursor: pointer;
   font-size: 0.875rem;
-  color: var(--muted-foreground);
+  font-weight: 500;
+  color: var(--kb-primary-text);
 }
-.ka-admin-doc .ka-admin-text {
+.ka-admin-doc summary::-webkit-details-marker {
+  display: none;
+}
+.ka-admin-doc summary svg {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 120ms ease;
+}
+.ka-admin-doc[open] summary svg {
+  transform: rotate(90deg);
+}
+.ka-admin-doc .ka-admin-hide,
+.ka-admin-doc[open] .ka-admin-show {
+  display: none;
+}
+.ka-admin-doc[open] .ka-admin-hide {
+  display: inline;
+}
+.ka-admin-doc > .ka-admin-text,
+.ka-admin-md {
   margin-top: 0.5rem;
   font-size: 0.875rem;
+}
+.ka-admin-md > * + * {
+  margin-top: 0.5rem;
+}
+.ka-admin-md-h1 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.ka-admin-md-h2 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-top: 0.875rem;
+}
+.ka-admin-md-h3 {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+.ka-admin-md > :first-child {
+  margin-top: 0;
 }
 .ka-admin-heading {
   margin: 1rem 0 0;
   font-size: 1rem;
   font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ka-admin-doc summary svg {
+    transition: none;
+  }
+}
+
+/* The preview: the info stays clear of the open widget in the right corner (480px wide at most beside the page). */
+@media (min-width: 64rem) {
+  .ka-admin-preview {
+    max-width: calc(100% - 31rem);
+  }
 }
