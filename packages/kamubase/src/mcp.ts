@@ -54,7 +54,7 @@ export interface ToolArea {
 
 /** The library's areas, in the order the approval page shows them after the app's own. */
 export const CORE_AREAS: readonly ToolArea[] = [
-  { name: "data", title: { fi: "Tiedot", en: "Data", sv: "Data" } },
+  { name: "data", title: { fi: "Tietokanta", en: "Data", sv: "Databas" } },
   { name: "users", title: { fi: "Käyttäjät ja roolit", en: "Users and roles", sv: "Användare och roller" } },
   { name: "files", title: { fi: "Tiedostot", en: "Files", sv: "Filer" } },
   { name: "cron", title: { fi: "Ajastukset", en: "Scheduled jobs", sv: "Schemalagda jobb" } },
@@ -210,7 +210,7 @@ export interface PlatformAgentView {
   levels: AgentGrant;
   /** `full`: every area at its highest level (the default); `view`: every area read; `custom`; `off`. */
   access: "full" | "view" | "custom" | "off";
-  /** The access in words, in the request's language ("Kaikki oikeudet", "Tiedot: katsoo, muut: ei pääsyä"). */
+  /** The access in words, in the request's language ("Kaikki oikeudet", "Tietokanta: katsoo, muut: ei pääsyä"). */
   summary: string;
   /** The agent's name as its last token gave it ("Kotisivukamu Studio"). */
   agent: string;

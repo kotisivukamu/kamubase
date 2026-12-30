@@ -66,8 +66,10 @@ export interface UsageSeries {
 export interface SettingSource {
   name: string;
   value: string;
-  /** Where it is set: `env NAME`, the app's default, the library's default. */
-  source: string;
+  /** Where it is set: the env variable of the same name, the app's default (createApp), the library's default. */
+  source: "env" | "app" | "library";
+  /** What an empty value means, when it means more than "not set". */
+  unset?: "tcpPeer";
 }
 
 export interface CpDeps {
@@ -97,7 +99,8 @@ export interface CpDeps {
     uploadUrl(key: string, options: { contentType: string; contentLength: number; expiresIn: number }): Promise<string>;
     /** The largest upload the instance takes. */
     maxBytes: number;
-    where: string;
+    /** The bucket the files are in, or null for the volume's files/ directory. */
+    bucket: string | null;
   };
   /** The app's type (createApp's appType). */
   appType: string;
@@ -323,7 +326,14 @@ export function cpNav(t: CpTexts): NavItem[] {
 
 const messages = (t: CpTexts, ok: string) => raw(`data-ok="${html`${ok}`}" data-failed="${html`${t.failed}`}" data-too-many="${html`${t.tooMany}`}"`);
 const statusLine = raw('<p class="kb-status" role="status" aria-live="polite" hidden></p>');
-const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`);
+const sizeFormats = new Map<SiteLang, Intl.NumberFormat>();
+/** A size in the page's number format ("1,4 MiB" in Finnish), number and unit joined by a no-break space. */
+const bytes = (n: number, lang: SiteLang) => {
+  let f = sizeFormats.get(lang);
+  if (!f) sizeFormats.set(lang, (f = new Intl.NumberFormat(LANG_LOCALES[lang], { maximumFractionDigits: 1 })));
+  const [value, unit] = n < 1024 ? [n, "B"] : n < 1024 ** 2 ? [n / 1024, "KiB"] : n < 1024 ** 3 ? [n / 1024 ** 2, "MiB"] : [n / 1024 ** 3, "GiB"];
+  return `${f.format(value)}\u00a0${unit}`;
+};
 const shown = (v: unknown, max = 80): string => {
   if (v === null || v === undefined) return "NULL";
   if (v instanceof Uint8Array) return `<blob ${v.byteLength} B>`;
@@ -384,10 +394,10 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
     for (const [k, v] of Object.entries(body)) if (typeof v === "string") out[k] = v;
     return out;
   };
-  const reauthCard = (next: string) =>
+  const reauthCard = (next: string, text = t.reauthText) =>
     ui.alert({
       tone: "warning",
-      text: t.reauthText,
+      text,
       actions: html`<form method="post" action="/_/reauth"><input type="hidden" name="next" value="${next}">${ui.button({ label: t.reauthButton, type: "submit", size: "sm" })}</form>`,
     });
   const page = (c: Context, s: SuperadminIdentity, p: ShellPageOptions) => d.renderShell(c, s, p);
@@ -515,7 +525,7 @@ ${panelFoot()}
       { label: t.stat.activeToday, value: String(o.activeToday), delta: t.stat.signInsToday(o.signInsToday) },
       { label: t.stat.requestsToday, value: String(o.requestsToday), delta: t.stat.in30(o.requests30) },
       { label: t.stat.errorsToday, value: String(o.errorsToday), tone: o.errorsToday > 0 ? ("danger" as const) : ("neutral" as const), delta: t.stat.in30(o.errors30) },
-      { label: t.stat.database, value: bytes(o.databaseBytes) },
+      { label: t.stat.database, value: bytes(o.databaseBytes, lang()) },
     ]);
     const steps = o.setup;
     const todo = steps.filter((x) => !x.done);
@@ -737,7 +747,7 @@ ${panelFoot()}
       description: t.account.description,
       width: "narrow",
       current: "/_/account",
-      main: html`${flash(c)}${!ok ? reauthCard("/_/account") : ""}<div class="kb-settings">${identity}${twoFactor}${password}${agents}${sessions}</div>`,
+      main: html`${flash(c)}${!ok ? reauthCard("/_/account", t.reauthAccount) : ""}<div class="kb-settings">${identity}${twoFactor}${password}${agents}${sessions}</div>`,
     });
   });
 
@@ -958,7 +968,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as { sql: string } | undefined)?.sql ?? "";
       const colTable = ui.table({
         caption: t.data.columns,
-        columns: [{ label: t.data.column, primary: true }, { label: t.data.type }, { label: t.data.flags }, { label: t.data.default }, { label: t.data.definedIn }],
+        columns: [{ label: t.data.column, primary: true }, { label: t.data.type }, { label: t.data.flags }, { label: t.data.defaultColumn }, { label: t.data.definedIn }],
         rows: cols.map((col) => [
           html`<span class="font-mono">${col.name}</span>`,
           html`<span class="font-mono">${col.type || "ANY"}</span>`,
@@ -1078,12 +1088,12 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     });
   });
 
-  const rowForm = (table: TableInfo, values: Record<string, unknown> | null, action: string, formId: string) => {
+  const rowForm = (table: TableInfo, values: Record<string, unknown> | null, action: string, formId: string, saveLabel = t.save) => {
     const types = new Map((db.prepare(`SELECT name, dflt_value AS def FROM pragma_table_info(?)`).all(table.name) as { name: string; def: string | null }[]).map((r) => [r.name, r.def]));
     const fields = table.columns.map((col) => {
       const v = values ? values[col.name] : undefined;
       const blob = v instanceof Uint8Array;
-      const hint = html`<span class="font-mono">${col.type || "ANY"}</span>${col.primaryKey ? ` · ${t.data.pk}` : ""}${col.notNull ? " · NOT NULL" : ""}${values === null && types.get(col.name) ? ` · ${t.data.default}: ${types.get(col.name)}` : ""}${values !== null && v === null ? ` · NULL` : ""}`;
+      const hint = html`<span class="font-mono">${col.type || "ANY"}</span>${col.primaryKey ? ` · ${t.data.pk}` : ""}${col.notNull ? " · NOT NULL" : ""}${values === null && types.get(col.name) ? ` · ${t.data.default}: ${types.get(col.name)}` : ""}${values !== null && v === null ? ` · ${t.data.nowNull}` : ""}`;
       const value = v === null || v === undefined ? "" : blob ? "" : String(v);
       const long = typeof v === "string" && (v.length > 80 || v.includes("\n"));
       return long
@@ -1091,7 +1101,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         : ui.input({ label: col.name, name: `c:${col.name}`, value, hint, mono: true, full: true, disabled: blob });
     });
     // One column of full-width fields: values and their hints are raw data, cut short in half a column.
-    return html`<form id="${formId}" method="post" action="${action}">${ui.formSection({ title: t.data.values, description: values === null ? t.data.newHint : t.data.editHint, body: fields })}${ui.saveBar({ form: formId, actions: ui.button({ label: t.save, type: "submit", variant: "primary" }) })}</form>`;
+    return html`<form id="${formId}" method="post" action="${action}">${ui.formSection({ title: t.data.values, description: values === null ? t.data.newHint : t.data.editHint, body: fields })}${ui.saveBar({ form: formId, actions: ui.button({ label: saveLabel, type: "submit", variant: "primary" }) })}</form>`;
   };
   const columnsFrom = (table: TableInfo, input: Record<string, string>, isNew: boolean): { columns: string[]; values: SQLInputValue[] } => {
     const columns: string[] = [];
@@ -1111,7 +1121,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const s = await d.requireSuperadmin(c);
     const table = tableOf(c.req.param("table"));
     if (!table.editable) throw new HTTPException(409, { message: "Table is read-only here" });
-    return page(c, s, { title: t.data.newRow, breadcrumbs: tableCrumbs(table.name, t.data.newRow), width: "narrow", main: html`${flash(c)}${rowForm(table, null, `/_/data/${encodeURIComponent(table.name)}/new`, "kb-row-form")}` });
+    return page(c, s, { title: t.data.newRowTitle(table.name), breadcrumbs: tableCrumbs(table.name, t.data.newRow), width: "narrow", main: html`${flash(c)}${rowForm(table, null, `/_/data/${encodeURIComponent(table.name)}/new`, "kb-row-form", t.data.addRow)}` });
   });
 
   root.post("/_/data/:table/new", async (c) => {
@@ -1298,7 +1308,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         html`<span class="kb-cell-user">${ui.avatar({ name: u.name || u.email, size: "sm" })}<span><a class="kb-cell-title" href="/_/users/${encodeURIComponent(u.id)}">${u.name || u.email}</a><span class="kb-cell-sub">${u.email}</span></span></span>`,
         html`${roleBadges(u.roles ? u.roles.split(" ") : [])}${u.disabled ? ui.badge(t.users.disabled, "danger") : ""}`,
         u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : ui.badge(t.users.no, "warning"),
-        time(u.last),
+        u.last ? time(u.last) : html`<span class="text-muted-foreground">${t.users.never}</span>`,
         ui.button({ label: t.data.open, size: "sm", variant: "ghost", icon: "chevron-right", iconOnly: true, href: `/_/users/${encodeURIComponent(u.id)}` }),
       ]),
       empty: ui.empty({ icon: "users", title: q ? t.data.noMatch : t.users.none, bare: true }),
@@ -1406,7 +1416,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         [t.users.name, u.name],
         [t.users.verified, u.emailVerified === 1 ? ui.badge(t.users.yes, "success") : html`${ui.badge(t.users.no, "warning")} <span class="text-sm text-muted-foreground">${t.users.unverifiedText}</span>`],
         [t.users.created, when(u.createdAt)],
-        [t.users.lastSignIn, when(u.last) || "—"],
+        [t.users.lastSignIn, when(u.last) || t.users.never],
         [t.users.password, hasPassword ? t.users.yes : t.users.no],
         [t.users.sessions, String(sessions)],
         [t.users.status, u.disabled ? ui.badge(t.users.disabled, "danger") : ui.badge(t.users.active, "success")],
@@ -1532,7 +1542,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       scripts: ["/_kamubase/sql.js"],
       status,
       aside,
-      main: html`<div class="kb-sql" data-kb-sql-copied="${t.sql.copied}">${editor}${ui.region("sql-result", result ?? "")}</div>${sheet}`,
+      main: html`<div class="kb-sql" data-kb-sql-copied="${t.sql.copied}">${editor}${ui.region("sql-result", result ?? html`<p class="kb-sql-hint">${t.sql.empty}</p>`)}</div>${sheet}`,
     });
   };
   /** A cell of the result, in the data table's look: NULL in muted italics, long values cut with the whole in the title. */
@@ -1603,8 +1613,14 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
 
   const actorPool = (pool_: AuditPool, actor: string) =>
     pool_ === "platform" ? t.actors.platform : pool_ === "system" ? t.actors.system : actor === "self" ? t.actors.self : actor;
-  const auditLabel = (action: string): string => (d.auditLabels[action] !== undefined ? textOf(d.auditLabels[action], lang()) : (t.actions[action] ?? action));
-  const detailText = (detail: string) => detail.split(" ").map((w) => t.detailWords[w] ?? w).join(" ");
+  const auditLabel = (action: string): string => (d.auditLabels[action] !== undefined ? textOf(d.auditLabels[action], lang()) : ((t.actions as Record<string, string>)[action] ?? action));
+  /** An IP address in a detail (a sign-in's), named as one. */
+  const isIp = (w: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(w) || (/:.*:/.test(w) && /^[0-9a-f:.]+$/i.test(w));
+  const detailText = (detail: string) =>
+    detail
+      .split(" ")
+      .map((w) => (isIp(w) ? `· IP ${w}` : ((t.detailWords as Record<string, string>)[w] ?? w)))
+      .join(" ");
   function auditTable(rows: ReturnType<Audit["recent"]>) {
     return ui.table({
       caption: t.nav.audit,
@@ -1617,6 +1633,9 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       empty: ui.empty({ title: t.audit.empty, bare: true }),
     });
   }
+  /** A day filter with its label in sight: the two date fields look the same without one. */
+  const dateFilter = (label: string, name: string, value: string | undefined) =>
+    html`<label class="kb-inline-field"><span>${label}</span><input class="input" type="date" name="${name}" value="${value ?? ""}"></label>`;
   root.get("/_/audit", async (c) => {
     const s = await d.requireSuperadmin(c);
     const q = c.req.query();
@@ -1626,13 +1645,13 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     const { total, rows } = audit.query(filter, PER_PAGE, (pageNo - 1) * PER_PAGE);
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     const actions = audit.actions();
-    const filters = html`${ui.select({ label: t.audit.what, name: "what", value: filter.action ?? "", options: [{ value: "", label: t.audit.allActions }, ...actions.map((a) => ({ value: a, label: auditLabel(a) }))] })}${ui.input({ label: t.audit.from, name: "from", type: "date", value: filter.from ?? "" })}${ui.input({ label: t.audit.to, name: "to", type: "date", value: filter.to ?? "" })}${ui.button({ label: t.audit.apply, type: "submit", size: "sm" })}`;
+    const filters = html`${ui.select({ label: t.audit.what, name: "what", value: filter.action ?? "", options: [{ value: "", label: t.audit.allActions }, ...actions.map((a) => ({ value: a, label: auditLabel(a) }))] })}${dateFilter(t.audit.from, "from", filter.from)}${dateFilter(t.audit.to, "to", filter.to)}${ui.button({ label: t.audit.apply, type: "submit", size: "sm" })}`;
     const href = (n: number) => `/_/audit?${new URLSearchParams(Object.fromEntries(Object.entries({ ...q, page: String(n) }).filter(([, v]) => v)))}`;
     return page(c, s, {
       title: t.nav.audit,
       description: t.audit.description,
       width: "full",
-      main: html`${ui.toolbar({ action: "/_/audit", search: { name: "who", value: filter.actor ?? "", placeholder: t.audit.who, label: t.audit.who }, filters })}${auditTable(rows)}${total > PER_PAGE ? ui.pagination({ page: pageNo, pages, total, perPage: PER_PAGE, href }) : ""}`,
+      main: html`${ui.toolbar({ action: "/_/audit", search: { name: "who", value: filter.actor ?? "", placeholder: t.audit.search, label: t.audit.search }, filters })}${auditTable(rows)}${total > PER_PAGE ? ui.pagination({ page: pageNo, pages, total, perPage: PER_PAGE, href }) : ""}`,
     });
   });
 
@@ -1658,15 +1677,16 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     const sum = (k: (typeof METRICS)[number]) => days.reduce((a, x) => a + x.metrics[k], 0);
     const peakActive = Math.max(...days.map((x) => x.active));
     const stats = ui.stats([
-      { label: t.usage.requests30, value: String(sum("requests")) },
-      { label: t.usage.errors30, value: String(sum("errors")), tone: sum("errors") ? ("danger" as const) : ("neutral" as const) },
-      { label: t.usage.signUps30, value: String(sum("sign_ups")) },
-      { label: t.usage.peakActive, value: String(peakActive) },
-      { label: t.usage.storage, value: bytes(u.databaseBytes + (u.filesBytes ?? 0)), delta: t.usage.storageSplit(bytes(u.databaseBytes), u.filesBytes === null ? "?" : bytes(u.filesBytes)) },
+      { label: t.usage.requests, value: String(sum("requests")), delta: t.usage.last30 },
+      { label: t.usage.errors, value: String(sum("errors")), tone: sum("errors") ? ("danger" as const) : ("neutral" as const), delta: t.usage.last30 },
+      { label: t.usage.signUps, value: String(sum("sign_ups")), delta: t.usage.last30 },
+      { label: t.usage.peakActive, value: String(peakActive), delta: t.usage.peakActiveWhen },
+      { label: t.usage.storage, value: bytes(u.databaseBytes + (u.filesBytes ?? 0), lang()), delta: t.usage.storageSplit(bytes(u.databaseBytes, lang()), u.filesBytes === null ? "?" : bytes(u.filesBytes, lang())) },
     ]);
     const maxReq = Math.max(1, ...days.map((x) => x.metrics.requests));
     const table = ui.table({
       caption: t.usage.perDay,
+      class: "kb-table-data",
       columns: [
         { label: t.usage.day, primary: true },
         { label: t.usage.requests, numeric: true },
@@ -1740,14 +1760,16 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
           columns: [{ label: t.files.key, primary: true }, { label: t.files.size, numeric: true }, { label: t.files.modified }, { label: "", actions: true }],
           rows: list.map((f) => [
             html`<span class="font-mono">${f.key}</span>`,
-            bytes(f.size),
+            bytes(f.size, lang()),
             time(f.modified),
             html`<form method="post" action="/_/files/delete"><input type="hidden" name="key" value="${f.key}">${ui.button({ label: t.files.delete, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, confirm: { text: t.files.confirmDelete(f.key), confirmLabel: t.files.delete, danger: true } })}</form>`,
           ]),
           empty: ui.empty({ icon: "file", title: t.files.empty, bare: true }),
         })
       : ui.alert({ tone: "danger", text: problem, role: "alert" });
-    return page(c, s, { title: t.nav.files, description: t.files.description(d.files.where, list?.length ?? 0, bytes(total)), width: "full", main: html`${flash(c)}${table}` });
+    const where = d.files.bucket === null ? t.files.onVolume : t.files.inBucket(d.files.bucket);
+    const description = list?.length ? `${t.files.count(list.length, bytes(total, lang()))} ${where}` : where;
+    return page(c, s, { title: t.nav.files, description, width: "full", main: html`${flash(c)}${table}` });
   });
   const deleteFile = async (actor: CpActor, key: string) => {
     await d.files.delete(key);
@@ -1781,9 +1803,9 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
         html`<span class="kb-nowrap">${describeSchedule(j.schedule, lang(), { zone: oneZone === null })}</span>`,
         j.nextDue === null ? "—" : time(new Date(j.nextDue).toISOString()),
         j.running
-          ? ui.badge(t.cron.status.running!, "accent")
+          ? ui.badge(t.cron.status.running, "accent")
           : j.last
-            ? html`${ui.badge(t.cron.status[j.last.status] ?? j.last.status, cronTone(j.last.status))} ${time(j.last.startedAt)}`
+            ? html`${ui.badge((t.cron.status as Record<string, string>)[j.last.status] ?? j.last.status, cronTone(j.last.status))} ${time(j.last.startedAt)}`
             : t.cron.never,
         runButton(j.name),
       ]),
@@ -1806,8 +1828,8 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       caption: t.cron.history,
       columns: [{ label: t.cron.started, primary: true }, { label: t.cron.result }, { label: t.cron.duration, numeric: true }, { label: t.cron.error }],
       rows: runs.map((r) => [
-        html`${time(r.startedAt)} <span class="text-muted-foreground">${t.cron.trigger[r.trigger] ?? r.trigger}</span>`,
-        ui.badge(t.cron.status[r.status] ?? r.status, cronTone(r.status)),
+        html`${time(r.startedAt)} <span class="text-muted-foreground">${(t.cron.trigger as Record<string, string>)[r.trigger] ?? r.trigger}</span>`,
+        ui.badge((t.cron.status as Record<string, string>)[r.status] ?? r.status, cronTone(r.status)),
         seconds(r.durationMs) || "—",
         r.error ? html`<span class="font-mono">${r.error}</span>` : "—",
       ]),
@@ -1859,7 +1881,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       form: { method: "post", action: "/_/backup/snapshot" },
       footer: {
         // The database with its write-ahead log, the figure the overview shows.
-        text: html`<span class="font-mono">app.db</span> · ${bytes(dbBytes())}`,
+        text: html`<span class="font-mono">app.db</span> · ${bytes(dbBytes(), lang())}`,
         actions: ui.button({ label: t.backup.download, icon: "download", size: "sm", variant: "primary", type: "submit", disabled: !ok }),
       },
     });
@@ -1875,7 +1897,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       // The preview (a browser host) has no platform replicating it: it says so instead.
       description: host().name === "browser" ? notInPreviewTexts(lang(), "replication").text : t.backup.description,
       width: "narrow",
-      main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup")}<div class="kb-settings">${snapshot}<section class="kb-settings-group" aria-labelledby="kb-exports-title"><h2 class="kb-section-title" id="kb-exports-title">${t.backup.exports}</h2>${exports}</section></div>`,
+      main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup", t.reauthBackup)}<div class="kb-settings">${snapshot}<section class="kb-settings-group" aria-labelledby="kb-exports-title"><h2 class="kb-section-title" id="kb-exports-title">${t.backup.exports}</h2>${exports}</section></div>`,
     });
   });
 
@@ -1916,7 +1938,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       void copy.done.finally(() => {
         snapshotting = false;
       });
-      sa("superadmin", s.email, "backup.download", null, bytes(copy.size));
+      sa("superadmin", s.email, "backup.download", null, bytes(copy.size, "en"));
       return new Response(copy.body, {
         status: 200,
         headers: {
@@ -1972,7 +1994,11 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       body: ui.table({
         caption: t.settings.site,
         columns: [{ label: t.settings.name, primary: true }, { label: t.settings.value }, { label: t.settings.source }],
-        rows: d.settings().map((x) => [html`<span class="font-mono">${x.name}</span>`, x.value || html`<span class="text-muted-foreground">—</span>`, html`<span class="font-mono text-muted-foreground">${x.source}</span>`]),
+        rows: d.settings().map((x) => [
+          html`<span class="font-mono">${x.name}</span>`,
+          x.value || html`<span class="text-muted-foreground">${x.unset === "tcpPeer" ? t.settings.tcpPeer : "—"}</span>`,
+          html`<span class="text-muted-foreground">${t.settings.sources[x.source]}</span>`,
+        ]),
       }),
     });
     // Kotisivukamu Studio's agent, with the platform's key set configured: its access now and the way to change it.
@@ -2245,7 +2271,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     usage: (days) => usageOf(days),
     logs: (limit, onlyErrors) => usage.recentRequests(limit, onlyErrors),
     files: {
-      list: async () => ({ where: d.files.where, files: await d.files.list() }),
+      list: async () => ({ where: d.files.bucket === null ? "volume (files/)" : `bucket ${d.files.bucket}`, files: await d.files.list() }),
       remove: deleteFile,
       async uploadUrl(actor, key, contentType, size, replace) {
         if (!Number.isSafeInteger(size) || size < 1 || size > d.files.maxBytes) throw new HTTPException(400, { message: `size must be 1 to ${d.files.maxBytes} bytes` });

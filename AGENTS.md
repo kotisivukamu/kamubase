@@ -560,7 +560,7 @@ address, and `/admin` stays the role-holders' area on the regular side.
   `/_/export/<id>.csv` (audited `data.export`).
 - **Settings** (`/_/settings`): site and instance settings (with
   `KAMUBASE_CLIENT_IP_HEADER`, the client address header in use) with their value
-  and where each is set (`env NAME`, the app's default, the library's), the
+  and where each is set (the env variable, the app's default, the library's), the
   NAMES of secrets and the env variable of each (never a value), superadmins (add with a fresh sign-in;
   remove; the platform's and the last protected; who has two-step sign-in
   on, with a recommendation for one who has not, and turning it off for
@@ -581,7 +581,7 @@ address, and `/admin` stays the role-holders' area on the regular side.
 - **For agents**: `GET /_/api/describe` (a superadmin session) answers in
   one call what the app has: tables with columns, foreign keys and defining
   migration, the hidden tables' names and the rule, roles (with crossSite
-  and holder counts), places, routes, settings (names, set or not, source),
+  and holder counts), places, routes, settings (names, set or not, source: `env`, `app` or `library`),
   secret names, exports, migrations, scheduled jobs (schedule, timeout,
   next run, last status).
 
@@ -1145,7 +1145,7 @@ it: it reports the access). An approval grants each area a level:
 | `write` | Toimii | all of the area's tools, destructive ones included |
 
 An area without write tools offers only none and read. The library's
-areas (`CORE_AREAS`, `src/mcp.ts`): `data` "Tiedot" (`db_*`,
+areas (`CORE_AREAS`, `src/mcp.ts`): `data` "Tietokanta" (`db_*`,
 `export_list`, `export_rows`), `users` "Käyttäjät ja roolit" (`users_find`,
 `user_*`, `role_*`), `files` "Tiedostot" (`files_*`), `cron` "Ajastukset"
 (`cron_*`), `monitoring` "Seuranta" (`overview`, `logs_recent`,
@@ -2412,11 +2412,23 @@ app; the courses set it for their page shell) and middleware (`use`).
 
 **`kamubase.json`** at the root of a customer repo records what it was made
 from: `{"blueprints": [{"name": "comments", "from": "0.3.0"}]}`, where
-`from` is the `@kamubase/core` version the blueprint was copied at
-(blueprints have no versions of their own: they ship with each core
-release). The empty app has `{"blueprints": []}`. Nothing reads it yet; a
-later `npx kamubase update <name>` may use it to merge a blueprint's
-upstream changes into the repo's copy.
+`from` is the `@kamubase/core` release the blueprint copy was last brought
+up to: the release it was copied at, then the release whose changes were
+last imported (blueprints have no versions of their own: they ship with
+each core release). The empty app has `{"blueprints": []}`.
+
+**A blueprint's later changes reach a repo by a diff of two releases.**
+A core update moves only the library; the blueprint's code in the repo
+stays as it is. Each release carries the whole repo template of every
+app (`<app>.json`), so what changed in a blueprint between two releases
+is the difference of two templates. A platform's coding agent reads that
+difference (the notes from this CHANGELOG, the changed files, each
+file's diff, and whether the repo's own copy still equals the old
+release), applies what fits, keeps the repo's own edits, and sets `from`
+to the release it imported. The repo's core is updated to that release
+first: the code is type-checked against the repo's own core. This is why
+**every change to a blueprint gets a changeset**, even a small one: the
+notes are how the importing agent learns what a diff is for.
 
 **In this repo**, `blueprints/<name>/` is laid out as the files it adds to
 a repo, so the copy is a plain overlay: `src/<name>/` (the code and its
@@ -2644,8 +2656,8 @@ Up to 0.2.0 four packages were released (in lockstep until 0.2.0); from
   release's notes are that section verbatim.
 - **Tags and assets** (what a platform reads): one GitHub release per core
   version, tag and title `@kamubase/core@<version>`, created by the
-  workflow at the released commit, with all four templates attached
-  (`talk.json`, `lms.json`, `news.json`, `base.json`), each depending on
+  workflow at the released commit, with all five templates attached
+  (`talk.json`, `lms.json`, `news.json`, `chat.json`, `base.json`), each depending on
   that version, and `kamubase-browser.tar.gz`, the browser runtime of
   that version (see "The host seam and the browser runtime"), and the
   type bundles `kamubase-types-<platform>.tar.gz` (linux-x64 and

@@ -20,8 +20,13 @@ with its own SQLite database. Read `README.md` first.
   copies. Never copy core code into the repo to change it.
 - **`kamubase.json`** records which blueprints the repo was made from and
   the core version each was copied at (`{"blueprints": [{"name":
-  "comments", "from": "0.3.0"}]}`). Keep it; a later tool may use it to
-  offer a blueprint's upstream changes. Never edit it by hand.
+  "comments", "from": "0.3.0"}]}`). `from` is the core release the copy
+  was last brought up to. A later release may have improved the
+  blueprint; those changes are not in this repo until they are imported:
+  compare the blueprint's files in the two releases' repo templates
+  (`<app>.json` on the GitHub release `@kamubase/core@<version>`), apply
+  what fits this repo's own code, and only then set `from` to the release
+  imported. Update the core first. Do not change `from` otherwise.
 
 ## How the app is put together
 

@@ -71,7 +71,7 @@ test("users and roles: list with roles and verified state, invite, revoke, end s
   // Ending a user's sessions signs them out; deleting removes the account and its comments.
   const annaId = (app.db.prepare("SELECT id FROM user WHERE email = 'anna@example.fi'").get() as { id: string }).id;
   await call("/api/comments", { cookie: anna, json: { page: "/a", body: "hei" }, origin: SITE });
-  assert.match(await (await call(`/_/users/${annaId}`, { cookie: sa })).text(), /Salasanalla luotu tunnus/);
+  assert.match(await (await call(`/_/users/${annaId}`, { cookie: sa })).text(), /Salasanalla rekisteröitynyt käyttäjä/);
   await call(`/_/users/${annaId}/sessions/end`, { cookie: sa, form: {} });
   assert.equal(((await (await call("/api/comments/me", { cookie: anna })).json()) as any).user, null);
   assert.equal((await call(`/_/users/${annaId}/delete`, { cookie: sa, form: {} })).headers.get("location"), "/_/users?done=userDeleted");
@@ -126,7 +126,7 @@ test("files: what the app stored, with sizes; a delete is audited", async () => 
   const put = await app.fetch(new Request(url, { method: "PUT", body: "hello", headers: { host: new URL(BASE).host, "content-type": "text/plain" } }));
   assert.equal(put.status, 200);
   const page = await (await call("/_/files", { cookie: sa })).text();
-  assert.match(page, /docs\/hello\.txt[\s\S]*?5 B/);
+  assert.match(page, /docs\/hello\.txt[\s\S]*?5 B/);
   assert.equal((await call("/_/files/delete", { cookie: sa, form: { key: "docs/hello.txt" } })).headers.get("location"), "/_/files?done=fileDeleted");
   assert.deepEqual(await app.storage.list(), []);
   assert.ok(app.db.prepare("SELECT 1 FROM _kamubase_audit WHERE action = 'file.delete' AND target = 'docs/hello.txt'").get());
@@ -136,8 +136,8 @@ test("files: what the app stored, with sizes; a delete is audited", async () => 
 test("settings: where each setting comes from, secret names never values, migrations, a test mail", async () => {
   const { app, mail, call, sa } = await setup();
   const page = await (await call("/_/settings", { cookie: sa })).text();
-  assert.match(page, /KAMUBASE_SITE_NAME[\s\S]*?Keskustelu[\s\S]*?env KAMUBASE_SITE_NAME/);
-  assert.match(page, /KAMUBASE_SITE_INTRO[\s\S]*?app default/);
+  assert.match(page, /KAMUBASE_SITE_NAME[\s\S]*?Keskustelu[\s\S]*?Ympäristömuuttuja/);
+  assert.match(page, /KAMUBASE_SITE_INTRO[\s\S]*?Sovelluksen oletus/);
   assert.match(page, /STRIPE_KEY[\s\S]*?KB_SECRET_STRIPE_KEY/);
   assert.doesNotMatch(page, /sk_live_hidden/);
   assert.match(page, /001_comments\.sql/);

@@ -1524,12 +1524,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   });
 
   const settings = (): SettingSource[] => {
-    const from = (name: string, fallback: string) => (env[name] !== undefined ? `env ${name}` : fallback);
-    const out: SettingSource[] = [{ name: "KAMUBASE_URL", value: config.baseUrl, source: from("KAMUBASE_URL", "default") }];
+    const from = (name: string, fallback: "app" | "library"): SettingSource["source"] => (env[name] !== undefined ? "env" : fallback);
+    const out: SettingSource[] = [{ name: "KAMUBASE_URL", value: config.baseUrl, source: from("KAMUBASE_URL", "library") }];
     for (const [key, name] of SITE_SETTINGS) {
       const value = key === "langs" ? site.langs.join(",") : String(site[key] ?? "");
       const appDefault = options.site?.[key] !== undefined || (key === "intro" && !loaded.intro && options.defaultIntro?.[site.lang]);
-      out.push({ name, value, source: from(name, appDefault ? "app default (createApp)" : "library default") });
+      out.push({ name, value, source: from(name, appDefault ? "app" : "library") });
     }
     const listed: [string, string][] = [
       ["KAMUBASE_TRUSTED_ORIGINS", config.trustedOrigins.join(", ")],
@@ -1540,11 +1540,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       ["AWS_ENDPOINT_URL_S3", config.s3?.endpoint ?? ""],
       ["KAMUBASE_INSTANCE_ID", config.instanceId],
       ["KAMUBASE_MAIL_ALLOW_PRIVATE", config.mailAllowPrivate ? "1" : ""],
-      ["KAMUBASE_CLIENT_IP_HEADER", config.clientIpHeader ?? "none (TCP peer)"],
+      ["KAMUBASE_CLIENT_IP_HEADER", config.clientIpHeader ?? ""],
       ["KAMUBASE_PLATFORM_JWKS_URL", config.platformJwksUrl ?? ""],
       ["KAMUBASE_PLATFORM_ISSUER", config.platformIssuer ?? ""],
     ];
-    for (const [name, value] of listed) out.push({ name, value, source: from(name, "default") });
+    for (const [name, value] of listed) out.push({ name, value, source: from(name, "library"), ...(name === "KAMUBASE_CLIENT_IP_HEADER" && !value ? { unset: "tcpPeer" as const } : {}) });
     return out;
   };
   const cpOps = mountControlPlane(root, {
@@ -1583,7 +1583,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       delete: (key) => storage.delete(key),
       uploadUrl: (key, o) => storage.uploadUrl(key, o),
       maxBytes: config.maxUploadBytes ?? DEFAULT_MAX_UPLOAD_BYTES,
-      where: s3 ? `bucket ${s3.bucket}` : "volume (files/)",
+      bucket: s3 ? s3.bucket : null,
     },
     appType: options.appType ?? "base",
     backupStatus: backup,

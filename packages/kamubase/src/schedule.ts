@@ -108,10 +108,17 @@ export function nextDue(s: Schedule, after: number): number {
 export const scheduleKey = (s: Schedule): string => JSON.stringify(s);
 
 
+/** The days as a recurring "when": "maanantaisin", "Mondays", "måndagar". */
 const DAY_NAMES: Record<SiteLang, Record<Weekday, string>> = {
-  fi: { mon: "ma", tue: "ti", wed: "ke", thu: "to", fri: "pe", sat: "la", sun: "su" },
-  en: { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" },
-  sv: { mon: "mån", tue: "tis", wed: "ons", thu: "tors", fri: "fre", sat: "lör", sun: "sön" },
+  fi: { mon: "maanantaisin", tue: "tiistaisin", wed: "keskiviikkoisin", thu: "torstaisin", fri: "perjantaisin", sat: "lauantaisin", sun: "sunnuntaisin" },
+  en: { mon: "Mondays", tue: "Tuesdays", wed: "Wednesdays", thu: "Thursdays", fri: "Fridays", sat: "Saturdays", sun: "Sundays" },
+  sv: { mon: "måndagar", tue: "tisdagar", wed: "onsdagar", thu: "torsdagar", fri: "fredagar", sat: "lördagar", sun: "söndagar" },
+};
+const AND: Record<SiteLang, string> = { fi: "ja", en: "and", sv: "och" };
+/** "a, b and c", the first letter capitalised. */
+const dayList = (names: string[], lang: SiteLang) => {
+  const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${AND[lang]} ${names.at(-1)}`;
+  return list[0]!.toUpperCase() + list.slice(1);
 };
 
 /** The schedule in words, for the control plane; `zone: false` leaves out the time zone (a list that names it once). */
@@ -129,7 +136,8 @@ export function describeSchedule(s: Schedule, lang: SiteLang, options: { zone?: 
     return { fi: fi[0]!.toUpperCase() + fi.slice(1), en: `Every ${words}${anchor}`, sv: `Var ${words}${anchor}` }[lang];
   }
   const times = s.times.map((t) => (lang === "en" ? t : t.replace(":", "."))).join(", ");
-  const days = s.days ? s.days.map((d) => DAY_NAMES[lang][d]).join(", ") : null;
+  const workdays = s.days?.join() === "mon,tue,wed,thu,fri";
+  const days = !s.days ? null : workdays ? { fi: "Arkipäivisin", en: "Weekdays", sv: "Vardagar" }[lang] : dayList(s.days.map((d) => DAY_NAMES[lang][d]), lang);
   const when = {
     fi: `${days ?? "Joka päivä"} klo ${times}`,
     en: `${days ?? "Every day"} at ${times}`,

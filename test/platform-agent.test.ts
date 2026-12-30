@@ -198,7 +198,7 @@ test("the setting: limited access filters the tools as an approval does, off ref
   assert.equal(who.result.access, "custom");
   const audit = app.db.prepare("SELECT actor, detail FROM _kamubase_audit WHERE action = 'platform_agent.access' ORDER BY id DESC").get() as any;
   assert.equal(audit.actor, OWNER);
-  assert.match(audit.detail, /Data|Tiedot/);
+  assert.match(audit.detail, /Data|Tietokanta/);
   // An area the app declares after the setting was limited is none: nothing opens by itself.
   app.toolArea({ name: "later", title: { fi: "Myöhempi", en: "Later" } });
   app.tool({ name: "later_do", area: "later", title: "Do", description: "Does.", scope: "write", handler: () => ({ ok: true }) });

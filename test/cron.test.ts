@@ -119,7 +119,8 @@ test("schedule forms: intervals anchored to the epoch in UTC, wall-clock times i
   assert.equal(describeSchedule(every15, "fi"), "15 minuutin välein");
   assert.equal(describeSchedule(parseSchedule({ every: "1h" }, "j"), "en"), "Every hour");
   assert.equal(describeSchedule(parseSchedule({ every: "1d" }, "j"), "en"), "Every day (at 00:00 UTC)");
-  assert.equal(describeSchedule(weekly, "fi"), "ma, to klo 07.30, 18.00 (Europe/Helsinki)");
+  assert.equal(describeSchedule(weekly, "fi"), "Maanantaisin ja torstaisin klo 07.30, 18.00 (Europe/Helsinki)");
+  assert.equal(describeSchedule(weekly, "en"), "Mondays and Thursdays at 07:30, 18:00 (Europe/Helsinki)");
   assert.equal(describeSchedule(helsinki, "sv"), "Varje dag kl. 03.00 (Europe/Helsinki)");
 });
 

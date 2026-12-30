@@ -239,7 +239,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
   await mod.close();
 
   // ---------- Data: tables, rows, a row, structure, a new row ----------
-  await page.locator(".kb-sidebar").getByRole("link", { name: "Tiedot" }).click();
+  await page.locator(".kb-sidebar").getByRole("link", { name: "Tietokanta" }).click();
   await page.waitForURL(`${base}/_/data`);
   await page.getByRole("link", { name: "comments", exact: true }).waitFor();
   await shoot(page, "cp-data");
@@ -351,7 +351,7 @@ test("the control plane: every section in a real browser", { timeout: 180_000 },
     await page.getByRole("heading", { level: 1, name: heading }).waitFor();
     await shoot(page, shot);
   }
-  await page.getByText("env KAMUBASE_SITE_NAME").waitFor();
+  await page.locator("tr", { hasText: "KAMUBASE_SITE_NAME" }).first().getByText("Ympäristömuuttuja").waitFor();
   // A scheduled job: its page, run now (confirmed), its result in the history.
   await page.locator(".kb-sidebar").getByRole("link", { name: "Ajastukset" }).click();
   await page.waitForURL(`${base}/_/cron`);
@@ -682,12 +682,12 @@ test("an agent: a superadmin connects it in the browser (the control panel's sig
     const comments = page.getByRole("group", { name: "Kommentit" });
     await page.getByLabel("Vain katselu").check();
     assert.equal(await comments.getByLabel("Katsoo").isChecked(), true);
-    assert.equal(await page.getByRole("group", { name: "Tiedot" }).getByLabel("Katsoo").isChecked(), true);
+    assert.equal(await page.getByRole("group", { name: "Tietokanta" }).getByLabel("Katsoo").isChecked(), true);
     await comments.getByLabel("Toimii").check();
     assert.equal(await page.getByLabel("Vain katselu").isChecked(), false);
     assert.equal(await page.getByLabel("Kaikki oikeudet").isChecked(), false);
     await page.getByLabel("Kaikki oikeudet").check();
-    assert.equal(await page.getByRole("group", { name: "Tiedot" }).getByLabel("Toimii").isChecked(), true);
+    assert.equal(await page.getByRole("group", { name: "Tietokanta" }).getByLabel("Toimii").isChecked(), true);
     assert.equal(await page.getByRole("group", { name: "Seuranta" }).getByLabel("Katsoo").isChecked(), true);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 860 });
