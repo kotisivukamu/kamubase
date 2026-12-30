@@ -432,6 +432,13 @@ test("the role's holders see the conversations, mark things handled and preview 
   assert.ok(content.includes('<details class="ka-admin-doc" open>'), "a document's text is open, the rest folded");
   const front = await (await call("/", { headers: { accept: "text/html" } })).text();
   assert.ok(front.includes("Näin se toimii") && front.includes('data-kamu-assistant="open"') && front.includes('<script src="/assistant.js" defer>'), "the front page says how the assistant works and has the widget in its corner");
+  // The front page is static: the name, colour and suggested questions set at run time stay in the chat.
+  live.config({ name: "Kampaamo Esimerkin avustaja", suggestions: { fi: ["Mitä hiustenleikkaus maksaa?"], en: [], sv: [] }, appearance: { color: "#0f766e", textColor: "#ffffff", logo: "", position: "right" } });
+  const after = await (await call("/", { headers: { accept: "text/html" } })).text();
+  assert.equal(after, front, "the same page whatever the settings");
+  assert.ok(!after.includes("Kampaamo") && !after.includes("hiustenleikkaus maksaa?"), "nothing of the settings on it");
+  const frontCss = await (await call("/assistant-front.css")).text();
+  assert.ok(!frontCss.includes("0f766e"), "nor in its styles");
 
   // The preview answers from the draft, for the role only, and stays out of the figures and the unanswered list.
   const draft = store.startDraft("test");

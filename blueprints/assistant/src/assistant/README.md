@@ -207,6 +207,14 @@ is and how it works, and has the widget in its corner as a customer's site
 does. It is a link the business can share, and where the assistant is
 tried. Signing in is at `/sign-in`.
 
+**The front page is static.** Nothing on it comes from the database: its
+texts are `front` in `text.ts` and its look is the site's theme, so it is
+changed in the code and is the same in the editor's preview (which runs on
+test data) as on the live app. What the business sets at run time (the
+assistant's name, greeting, colour, suggested questions) shows in the chat.
+Keep it that way: a heading or a colour read from the settings would make
+the preview show another business than the live app does.
+
 The widget opens to a home view: the assistant's name and the greeting on
 the business's colour, and under them a button into the chat, the suggested
 questions as buttons of their own, and a link for leaving the staff a

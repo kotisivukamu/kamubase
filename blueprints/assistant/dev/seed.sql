@@ -34,6 +34,8 @@ INSERT INTO _kamubase_user_state (user_id, lang) VALUES
 INSERT INTO _kamubase_roles (user_id, role) VALUES ('seed-aino', 'assistant');
 
 -- The live version (the migration made it, empty): the salon's settings.
+-- The look is left at its default on purpose: the chat button sits on the
+-- front page, and the preview should look like a new live app does.
 UPDATE assistant_versions SET note = 'Testidata', created_by = 'dev-seed', published_by = 'dev-seed', config = '{
   "name": "Kampaamo Esimerkin avustaja",
   "business": "Kampaamo Esimerkki on kampaamo Tampereen keskustassa. Palvelut: hiustenleikkaus, värjäys ja juhlakampaukset. Ajan voi varata verkossa.",
@@ -56,7 +58,6 @@ UPDATE assistant_versions SET note = 'Testidata', created_by = 'dev-seed', publi
     { "id": "varaa-aika", "label": { "fi": "Varaa aika", "en": "Book an appointment", "sv": "Boka tid" }, "url": "https://example.fi/ajanvaraus", "when": "The visitor wants to book an appointment." },
     { "id": "lahjakortti", "label": { "fi": "Osta lahjakortti", "en": "Buy a gift card", "sv": "Köp presentkort" }, "url": "https://example.fi/lahjakortti", "when": "The visitor asks about gift cards." }
   ],
-  "appearance": { "color": "#0f766e", "textColor": "#ffffff", "logo": "", "position": "right" },
   "privacyUrl": "https://example.fi/tietosuoja"
 }' WHERE id = 1;
 

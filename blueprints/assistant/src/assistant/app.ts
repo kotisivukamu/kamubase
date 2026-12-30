@@ -112,39 +112,28 @@ export async function installAssistant(app: App, options: AssistantOptions = {})
   // in its corner, as a customer's site does: a link the business can share,
   // and the place to try the assistant. It answers before the repo's default
   // front page (src/site/front.ts); signing in stays at /sign-in.
-  // The page's own button takes the assistant's colour, so the page and the chat look like one thing.
-  routes.get("/assistant-front.css", (c) => {
-    const { color, textColor } = store.live().config.appearance;
-    return styled(c, `${files.text("front.css")}\n.ka-front{--primary:${color};--color-primary:${color};--primary-foreground:${textColor};--color-primary-foreground:${textColor}}\n`);
-  });
+  //
+  // The page is static: nothing on it comes from the database. Its texts are
+  // in text.ts (`front`) and its look is the site's theme, so the editor's
+  // preview, which runs on test data, shows the very page that is live. What
+  // the business sets at run time (the assistant's name, greeting, colour,
+  // suggested questions) shows in the chat, not here.
+  routes.get("/assistant-front.css", (c) => files.response("front.css", undefined, c.req.raw)!);
   app.pages.get("/", (c) => {
-    const config = store.live().config;
-    const lang = app.lang(c);
-    const t = assistantTexts(lang).front;
-    const chat = config.languages.includes(lang) ? lang : config.languages[0]!;
-    const how = [t.ask, t.missing, config.handoff.form ? t.contact : "", signInTools ? t.signIn : "", t.ai].filter(Boolean);
-    const examples = config.suggestions[chat] ?? [];
+    const t = assistantTexts(app.lang(c)).front;
     const main = html`<article class="ka-front">
       <header class="kb-hero">
-        <h1>${config.name}</h1>
+        <h1>${t.title}</h1>
         <div class="kb-intro"><p>${t.lead}</p></div>
       </header>
       <p class="ka-front-open"><button type="button" class="btn" data-variant="primary" data-size="lg" data-kamu-assistant="open">${t.open}</button><span>${t.where}</span></p>
       <section class="card kb-card-plain">
         <h2 class="kb-card-title">${t.howTitle}</h2>
         <ul class="ka-front-how">
-          ${how.map((line) => html`<li>${line}</li>`)}
+          ${[t.ask, t.missing, t.ai].map((line) => html`<li>${line}</li>`)}
         </ul>
       </section>
-      ${
-        examples.length
-          ? html`<section>
-              <h2 class="ka-front-label">${t.examples}</h2>
-              <p class="ka-front-examples">${examples.map((q) => html`<button type="button" class="btn" data-variant="outline" data-kamu-assistant-ask="${q}">${q}</button>`)}</p>
-            </section>`
-          : ""
-      }
-      ${config.privacyUrl ? html`<p class="ka-front-privacy"><a href="${config.privacyUrl}">${t.privacy}</a></p>` : ""}
+      <p class="ka-front-privacy"><a href="/privacy">${t.privacy}</a></p>
     </article>`;
     return app.renderPage(c, {
       main,

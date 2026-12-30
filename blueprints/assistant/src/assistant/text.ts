@@ -15,7 +15,7 @@ type Pair = { title: string; text: string };
 export interface AssistantTexts {
   intro: string;
   /** The instance's own front page: what the assistant is, in a few lines, with the chat in the corner. */
-  front: { lead: string; open: string; where: string; howTitle: string; ask: string; missing: string; contact: string; signIn: string; ai: string; examples: string; privacy: string };
+  front: { title: string; lead: string; open: string; where: string; howTitle: string; ask: string; missing: string; ai: string; privacy: string };
 
   fixed: {
     /** The model is unavailable or a limit is reached: the contact details follow. */
@@ -155,16 +155,14 @@ export interface AssistantTexts {
 const FI: AssistantTexts = {
   intro: "Verkkosivuston tekoälyavustaja. Vastaa kävijöiden kysymyksiin yrityksen omasta sisällöstä.",
   front: {
+    title: "Avustaja",
     lead: "Tekoälyavustaja vastaa kysymyksiin yrityksen omien tietojen pohjalta.",
     open: "Avaa keskustelu",
     where: "Keskustelu avautuu sivun alakulmaan.",
     howTitle: "Näin se toimii",
     ask: "Kysy omin sanoin. Avustaja hakee vastauksen yrityksen sivuilta ja ohjeista ja näyttää, mistä tieto on peräisin.",
     missing: "Jos tietoa ei löydy, avustaja sanoo sen ja kertoo, miten henkilökunnan tavoittaa.",
-    contact: "Voit jättää keskustelussa viestin henkilökunnalle. Viestin käsittelee ihminen.",
-    signIn: "Omia tietojasi pääset katsomaan kirjautumalla sähköpostiisi lähetettävällä koodilla. Muutos tehdään vasta, kun vahvistat sen itse.",
     ai: "Vastaukset tuottaa tekoäly. Tarkista tärkeät tiedot.",
-    examples: "Voit kysyä esimerkiksi",
     privacy: "Tietosuoja",
   },
 
@@ -348,16 +346,14 @@ const FI: AssistantTexts = {
 const EN: AssistantTexts = {
   intro: "An AI assistant for the website. It answers visitors' questions from the business's own content.",
   front: {
+    title: "Assistant",
     lead: "An AI assistant that answers questions from the business's own information.",
     open: "Open the chat",
     where: "The chat opens in the corner of the page.",
     howTitle: "How it works",
     ask: "Ask in your own words. The assistant finds the answer in the business's pages and guides and shows where it came from.",
     missing: "If the information is not there, the assistant says so and tells you how to reach the staff.",
-    contact: "You can leave a message for the staff in the chat. A person handles it.",
-    signIn: "To see your own records, sign in with a code sent to your email. A change is made only when you confirm it yourself.",
     ai: "The answers are written by AI. Check anything important.",
-    examples: "You can ask, for example",
     privacy: "Privacy",
   },
 
@@ -541,16 +537,14 @@ const EN: AssistantTexts = {
 const SV: AssistantTexts = {
   intro: "En AI-assistent för webbplatsen. Den svarar på besökarnas frågor utifrån företagets eget innehåll.",
   front: {
+    title: "Assistent",
     lead: "En AI-assistent som svarar på frågor utifrån företagets egen information.",
     open: "Öppna chatten",
     where: "Chatten öppnas i sidans hörn.",
     howTitle: "Så fungerar det",
     ask: "Fråga med egna ord. Assistenten hittar svaret på företagets sidor och i dess anvisningar och visar varifrån uppgiften kommer.",
     missing: "Om uppgiften saknas säger assistenten det och berättar hur du når personalen.",
-    contact: "Du kan lämna ett meddelande till personalen i chatten. Meddelandet hanteras av en människa.",
-    signIn: "Dina egna uppgifter ser du genom att logga in med en kod som skickas till din e-post. En ändring görs först när du själv bekräftar den.",
     ai: "Svaren skrivs av AI. Kontrollera viktiga uppgifter.",
-    examples: "Du kan till exempel fråga",
     privacy: "Dataskydd",
   },
 
