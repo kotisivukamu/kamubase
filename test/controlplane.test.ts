@@ -147,6 +147,33 @@ test("settings: where each setting comes from, secret names never values, migrat
   app.close();
 });
 
+test("settings: superadmins' remove and add are forms of their own, never one inside another", async () => {
+  const { app, call, sa } = await setup();
+  /** The deepest a form is opened inside another (a browser drops the inner form tag, so its button posts to the outer one). */
+  const formDepth = (html: string) => {
+    let depth = 0;
+    let max = 0;
+    for (const m of html.matchAll(/<(\/?)form\b/gi)) {
+      depth += m[1] ? -1 : 1;
+      max = Math.max(max, depth);
+    }
+    return max;
+  };
+  const removeForm = /<form method="post" action="\/_\/settings\/superadmins\/remove">/g;
+  // The platform's superadmin alone: no remove button (named by the platform, and the last one).
+  let page = await (await call("/_/settings", { cookie: sa })).text();
+  assert.equal(formDepth(page), 1);
+  assert.equal(page.match(removeForm)?.length ?? 0, 0);
+  assert.match(page, /<form id="kb-superadmin-add" class="kb-form-grid" method="post" action="\/_\/settings\/superadmins\/add">/);
+  assert.match(page, /<button[^>]*form="kb-superadmin-add"/);
+  assert.equal((await call("/_/settings/superadmins/add", { cookie: sa, form: { email: "toinen@example.fi" } })).headers.get("location"), "/_/settings?done=added");
+  page = await (await call("/_/settings", { cookie: sa })).text();
+  assert.equal(formDepth(page), 1);
+  assert.equal(page.match(removeForm)?.length, 1);
+  assert.match(page, /name="email" value="toinen@example.fi"/);
+  app.close();
+});
+
 test("the agent's description: tables with columns and defining migration, roles, places, routes, setting and secret names, in one call", async () => {
   const { app, call, sa } = await setup();
   const res = await call("/_/api/describe", { cookie: sa });

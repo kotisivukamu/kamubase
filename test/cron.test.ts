@@ -553,7 +553,9 @@ test("Ajastukset: jobs, schedule in words, next and last run, history; run now i
   const list = await (await call("/_/cron", { cookie: sa, headers: { accept: "text/html" } })).text();
   assert.match(list, /href="\/_\/cron" aria-current="page"><svg[^]*?<span>Ajastukset<\/span>/);
   assert.match(list, /Siivous[\s\S]*?15 minuutin välein[\s\S]*?Ei vielä ajettu/);
-  assert.match(list, /Joka päivä klo 03\.00 \(Europe\/Helsinki\)/);
+  // One time zone for every job: named once in the description, the rows say the time alone.
+  assert.match(list, /Kellonajat aikavyöhykkeellä Europe\/Helsinki\./);
+  assert.match(list, /<span class="kb-nowrap">Joka päivä klo 03\.00<\/span>/);
   assert.doesNotMatch(list, /\sstyle=|<script>|\son[a-z]+=/i);
   // Run now: a POST from the page, audited; the next scheduled time stays.
   const run = await call("/_/cron/fails/run", { cookie: sa, form: {} });

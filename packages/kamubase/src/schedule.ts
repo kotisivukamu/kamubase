@@ -114,8 +114,8 @@ const DAY_NAMES: Record<SiteLang, Record<Weekday, string>> = {
   sv: { mon: "mån", tue: "tis", wed: "ons", thu: "tors", fri: "fre", sat: "lör", sun: "sön" },
 };
 
-/** The schedule in words, for the control plane. */
-export function describeSchedule(s: Schedule, lang: SiteLang): string {
+/** The schedule in words, for the control plane; `zone: false` leaves out the time zone (a list that names it once). */
+export function describeSchedule(s: Schedule, lang: SiteLang, options: { zone?: boolean } = {}): string {
   if (s.kind === "every") {
     const m = s.minutes;
     const [n, unit] = m % 1440 === 0 ? [m / 1440, "d"] : m % 60 === 0 ? [m / 60, "h"] : [m, "m"];
@@ -135,7 +135,7 @@ export function describeSchedule(s: Schedule, lang: SiteLang): string {
     en: `${days ?? "Every day"} at ${times}`,
     sv: `${days ?? "Varje dag"} kl. ${times}`,
   }[lang];
-  return `${when} (${s.timeZone})`;
+  return options.zone === false ? when : `${when} (${s.timeZone})`;
 }
 
 // ---------- Wall clocks in a time zone (Intl, no dependency) ----------

@@ -228,7 +228,7 @@ const EN = {
     failed: (message: string) => `Query failed: ${message}`,
   },
   audit: {
-    description: "Who did what: superadmins here, role-holders in the app, the platform and the library. The latest 20 000 rows.",
+    description: "Who did what: superadmins here, role-holders in the app, the platform and the library. The latest 20\u00a0000 rows.",
     when: "When",
     who: "Who",
     what: "What",
@@ -337,6 +337,7 @@ const EN = {
     error: "Error",
     timeout: (s: number) => `At most ${s} s per run.`,
     historyEmpty: "No runs yet.",
+    timeZone: (zone: string) => `Times of day are in ${zone}.`,
   },
   backup: {
     description: "Your own copies. The platform also replicates the database continuously.",
@@ -347,7 +348,7 @@ const EN = {
     exports: "CSV exports",
     csv: "Download CSV",
     auditLabel: "Audit trail",
-    auditText: "Everything on the Audit page, the latest 20 000 rows.",
+    auditText: "Everything on the Audit page, the latest 20\u00a0000 rows.",
   },
   settings: {
     description: "What is set and where. Values change on the platform or in the code, not here.",
@@ -370,6 +371,7 @@ const EN = {
     migrationsText: "The schema is these files, in order. Add a new file to change it.",
     file: "File",
     applied: "Applied",
+    noMigrations: "No migrations applied yet.",
     mailTest: "Test mail",
     mailTestText: (email: string) => `Sends a short message to ${email} through the platform's mail service.`,
     sendTest: "Send test mail",
@@ -714,7 +716,7 @@ const FI: CpTexts = {
     failed: (message) => `Kysely epäonnistui: ${message}`,
   },
   audit: {
-    description: "Kuka teki mitä: pääkäyttäjät täällä, roolin haltijat sovelluksessa, alusta ja kirjasto. Uusimmat 20 000 riviä.",
+    description: "Kuka teki mitä: pääkäyttäjät täällä, roolin haltijat sovelluksessa, alusta ja kirjasto. Uusimmat 20\u00a0000 riviä.",
     when: "Aika",
     who: "Kuka",
     what: "Mitä",
@@ -823,6 +825,7 @@ const FI: CpTexts = {
     error: "Virhe",
     timeout: (s: number) => `Enintään ${s} s ajoa kohden.`,
     historyEmpty: "Ei vielä ajoja.",
+    timeZone: (zone) => `Kellonajat aikavyöhykkeellä ${zone}.`,
   },
   backup: {
     description: "Omat kopiosi. Alusta lisäksi kopioi tietokantaa jatkuvasti.",
@@ -833,7 +836,7 @@ const FI: CpTexts = {
     exports: "CSV-viennit",
     csv: "Lataa CSV",
     auditLabel: "Tapahtumaloki",
-    auditText: "Kaikki Tapahtumaloki-sivun rivit, uusimmat 20 000.",
+    auditText: "Kaikki Tapahtumaloki-sivun rivit, uusimmat 20\u00a0000.",
   },
   settings: {
     description: "Mitä on asetettu ja missä. Arvot muutetaan alustalla tai koodissa, ei täällä.",
@@ -856,6 +859,7 @@ const FI: CpTexts = {
     migrationsText: "Tietokannan rakenne on nämä tiedostot järjestyksessä. Muutos tehdään uudella tiedostolla.",
     file: "Tiedosto",
     applied: "Ajettu",
+    noMigrations: "Migraatioita ei ole vielä ajettu.",
     mailTest: "Testiviesti",
     mailTestText: (email) => `Lähettää lyhyen viestin osoitteeseen ${email} alustan sähköpostipalvelun kautta.`,
     sendTest: "Lähetä testiviesti",

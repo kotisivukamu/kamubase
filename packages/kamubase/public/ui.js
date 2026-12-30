@@ -17,6 +17,7 @@
 //   form|a[data-kb-target="name"] a partial update: sent in the background, the
 //                                named [data-kb-region]s of the answer replace this page's
 //                                (data-kb-done: what to say after a successful post)
+//   .kb-sidebar                  as a strip of tabs (phones): the current page scrolled into view at load
 //   links                        prefetched on hover (65 ms), touch and focus (body[data-kb-prefetch])
 //   loading                      a bar at the top while a page, a partial update or a form post is on
 //                                its way (shown after 120 ms); the clicked sidebar item and submit button
@@ -780,6 +781,17 @@ for (const type of ["pageswap", "pagereveal"]) {
       button?.removeAttribute("aria-disabled");
     });
   });
+
+  // The sidebar as a strip of tabs (phones): the current page scrolled into view, so later pages
+  // show where one is. The strip's own scroll only (scrollIntoView would move the page too), and
+  // only when it scrolls at all.
+  const strip = document.querySelector(".kb-sidebar");
+  const here = strip?.querySelector('.kb-nav-link[aria-current="page"]');
+  if (strip && here && strip.scrollWidth > strip.clientWidth) {
+    const s = strip.getBoundingClientRect();
+    const h = here.getBoundingClientRect();
+    strip.scrollLeft += h.left - s.left - (s.width - h.width) / 2;
+  }
 
   window.kb = { toast, toastAfterReload, confirm, openDialog, flushPrefetch, loading };
 })();

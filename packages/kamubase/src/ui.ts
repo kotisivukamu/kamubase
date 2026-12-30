@@ -317,6 +317,8 @@ export interface TableOptions {
   rowAttrs?: (index: number) => Attrs;
   /** The sort links update these regions in place (see `ui.partial`). */
   target?: Target;
+  /** More classes on the table's frame (`kb-table-data`: columns of raw values, the first one not wider than the others). */
+  class?: string;
 }
 
 export interface MenuItem {
@@ -651,7 +653,7 @@ ${o.error ? html`<p role="alert" id="${errorId}">${icon("x-circle")}<span>${o.er
       return raw(`<tr${attrs(o.rowAttrs?.(r))}>${render(tds)}</tr>`);
     });
     const caption = o.caption ? html`<caption class="sr-only">${o.caption}</caption>` : "";
-    return html`<div class="kb-table-wrap"><table class="${cx("table kb-table", o.stack !== false && "kb-table-stack")}">${caption}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    return html`<div class="${cx("kb-table-wrap", o.class)}"><table class="${cx("table kb-table", o.stack !== false && "kb-table-stack")}">${caption}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   };
 
   const badge = (label: Content, tone: Tone = "neutral", options: { dot?: boolean } = {}) =>

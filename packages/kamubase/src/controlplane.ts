@@ -349,7 +349,8 @@ export function mountControlPlane(root: Hono, d: CpDeps): CpOps {
   const fmt = { format: (d: Date) => (formats.get(lang()) ?? formats.get(site.lang)!).fmt.format(d) };
   const dayFmt = { format: (d: Date) => (formats.get(lang()) ?? formats.get(site.lang)!).dayFmt.format(d) };
   const when = (iso: string | null | undefined) => (iso ? fmt.format(new Date(iso.includes("T") || iso.includes(" ") ? iso.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? "" : "Z") : iso)) : "");
-  const time = (iso: string | null | undefined) => (iso ? html`<time datetime="${iso}">${when(iso)}</time>` : "");
+  /** A time for a table cell: a dash when there is none, so the cell is not empty. */
+  const time = (iso: string | null | undefined) => (iso ? html`<time datetime="${iso}">${when(iso)}</time>` : "—");
   const sa = (pool_: AuditPool, actor: string, action: string, target?: string | null, detail?: string | null) => audit.record(pool_, actor, action, target, detail);
   const act = (actor: CpActor, action: string, target?: string | null, detail?: string | null) => audit.record("superadmin", actor.email, action, target ?? null, detail ?? null, actor.via ?? null);
 
@@ -708,7 +709,8 @@ ${panelFoot()}
     const state = await pool.twoFactor.state(s.id);
     // Every change to two-step sign-in needs a fresh sign-in; with a password the plugin asks for it as well.
     const passwordField = (id: string) =>
-      hasPassword ? html`<div class="grid gap-4"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${ui.input({ label: tf.password, name: "password", id, type: "password", autocomplete: "current-password", required: true, hint: tf.passwordHint, disabled: !ok })}</div>` : "";
+      // Without a password there is nothing to ask: no body at all (an empty one is a padded gap).
+      hasPassword ? html`<div class="grid gap-4"><input type="email" name="username" autocomplete="username" value="${s.email}" hidden>${ui.input({ label: tf.password, name: "password", id, type: "password", autocomplete: "current-password", required: true, hint: tf.passwordHint, disabled: !ok })}</div>` : undefined;
     const twoFactor = state.enabled
       ? html`${ui.card({
           title: html`${tf.title} ${ui.badge(tf.on, "success")}`,
@@ -1028,6 +1030,7 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
     const shownCols = table.columns.slice(0, 8);
     const list = ui.table({
       caption: name,
+      class: "kb-table-data",
       columns: [
         ...shownCols.map((col, i) => ({
           label: col.name,
@@ -1042,7 +1045,9 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
         ...shownCols.map((col) => {
           const v = r[col.name];
           const fk = fkOf.get(col.name);
-          const text = html`<span class="${v === null ? "font-mono text-muted-foreground" : "font-mono"}">${shown(v)}</span>`;
+          // A long value gets a column wide enough to read (kb-table-data), not a sliver beside short ones.
+          const long = typeof v === "string" && v.length > 40;
+          const text = html`<span class="${v === null ? "font-mono text-muted-foreground" : long ? "font-mono kb-cell-long" : "font-mono"}">${shown(v)}</span>`;
           return fk && v !== null && v !== undefined
             ? html`<a href="/_/data/${encodeURIComponent(fk.ref)}?col=${encodeURIComponent(fk.refcol ?? "rowid")}&amp;val=${encodeURIComponent(String(v))}">${text}</a>`
             : text;
@@ -1083,9 +1088,10 @@ ${ui.code(setup.secret.replace(/(.{4})(?=.)/g, "$1 "), { label: tf.key, copy: tr
       const long = typeof v === "string" && (v.length > 80 || v.includes("\n"));
       return long
         ? ui.textarea({ label: col.name, name: `c:${col.name}`, value, rows: 6, hint, full: true, disabled: blob })
-        : ui.input({ label: col.name, name: `c:${col.name}`, value, hint, mono: true, disabled: blob });
+        : ui.input({ label: col.name, name: `c:${col.name}`, value, hint, mono: true, full: true, disabled: blob });
     });
-    return html`<form id="${formId}" method="post" action="${action}">${ui.formSection({ title: t.data.values, description: values === null ? t.data.newHint : t.data.editHint, body: html`<div class="kb-form-grid">${fields}</div>` })}${ui.saveBar({ form: formId, actions: ui.button({ label: t.save, type: "submit", variant: "primary" }) })}</form>`;
+    // One column of full-width fields: values and their hints are raw data, cut short in half a column.
+    return html`<form id="${formId}" method="post" action="${action}">${ui.formSection({ title: t.data.values, description: values === null ? t.data.newHint : t.data.editHint, body: fields })}${ui.saveBar({ form: formId, actions: ui.button({ label: t.save, type: "submit", variant: "primary" }) })}</form>`;
   };
   const columnsFrom = (table: TableInfo, input: Record<string, string>, isNew: boolean): { columns: string[]; values: SQLInputValue[] } => {
     const columns: string[] = [];
@@ -1675,7 +1681,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       rows: [...days].reverse().map((x) => [
         html`<time datetime="${x.day}">${dayFmt.format(new Date(`${x.day}T12:00:00Z`))}</time>`,
         String(x.metrics.requests),
-        html`<progress class="kb-usage-bar" value="${x.metrics.requests}" max="${maxReq}" aria-label="${t.usage.requests}"></progress>`,
+        x.metrics.requests ? html`<progress class="kb-usage-bar" value="${x.metrics.requests}" max="${maxReq}" aria-label="${t.usage.requests}"></progress>` : "",
         x.metrics.errors ? ui.badge(String(x.metrics.errors), "danger") : "0",
         String(x.metrics.slow),
         String(x.metrics.sign_ups),
@@ -1698,7 +1704,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
         html`<span class="font-mono">${r.method} ${r.path}</span>`,
         ui.badge(String(r.status), r.status >= 500 ? "danger" : r.status >= 400 ? "warning" : "neutral"),
         String(r.ms),
-        r.error ? html`<span class="font-mono">${r.error}</span>` : "",
+        r.error ? html`<span class="font-mono">${r.error}</span>` : "—",
       ]),
       empty: ui.empty({ icon: "check-circle", title: t.logs.empty, bare: true }),
     });
@@ -1758,19 +1764,22 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
   const cronTone = (status: CronStatus) => (status === "ok" ? "success" : status === "running" ? "accent" : status === "interrupted" ? "warning" : "danger");
   const cronTitle = (title: unknown, name: string): string =>
     typeof title === "string" ? title : title && typeof title === "object" ? ((title as Record<string, string>)[lang()] ?? (title as Record<string, string>).en ?? name) : name;
-  const seconds = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const seconds = (ms: number | null) => (ms === null ? "" : ms < 1000 ? `${ms}\u00a0ms` : `${(ms / 1000).toFixed(1)}\u00a0s`);
   const runButton = (name: string) =>
     html`<form method="post" action="/_/cron/${name}/run">${ui.button({ label: t.cron.runNow, type: "submit", size: "sm", icon: "clock", confirm: { text: t.cron.confirmRun(name), confirmLabel: t.cron.runNow } })}</form>`;
   root.get("/_/cron", async (c) => {
     const s = await d.requireSuperadmin(c);
     const jobs = d.cron.jobs();
+    // One time zone for every job's times of day: named once in the description, not in each row.
+    const zones = new Set(jobs.flatMap((j) => (j.schedule.kind === "at" ? [j.schedule.timeZone] : [])));
+    const oneZone = zones.size === 1 ? [...zones][0]! : null;
     const table = ui.table({
       caption: t.nav.cron,
       columns: [{ label: t.cron.job, primary: true }, { label: t.cron.schedule }, { label: t.cron.next }, { label: t.cron.last }, { label: "", actions: true }],
       rows: jobs.map((j) => [
         html`<a href="/_/cron/${j.name}">${cronTitle(j.title, j.name)}</a> <span class="font-mono">${j.name}</span>`,
-        describeSchedule(j.schedule, lang()),
-        j.nextDue === null ? "" : time(new Date(j.nextDue).toISOString()),
+        html`<span class="kb-nowrap">${describeSchedule(j.schedule, lang(), { zone: oneZone === null })}</span>`,
+        j.nextDue === null ? "—" : time(new Date(j.nextDue).toISOString()),
         j.running
           ? ui.badge(t.cron.status.running!, "accent")
           : j.last
@@ -1780,7 +1789,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       ]),
       empty: ui.empty({ icon: "clock", title: t.cron.empty, bare: true }),
     });
-    return page(c, s, { title: t.nav.cron, description: t.cron.description, width: "full", main: html`${flash(c)}${table}` });
+    return page(c, s, { title: t.nav.cron, description: oneZone ? `${t.cron.description} ${t.cron.timeZone(oneZone)}` : t.cron.description, width: "full", main: html`${flash(c)}${table}` });
   });
   root.get("/_/cron/:name", async (c) => {
     const s = await d.requireSuperadmin(c);
@@ -1788,8 +1797,9 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
     if (!job) throw new HTTPException(404, { message: "No such job" });
     const runs = d.cron.history(job.name);
     const facts = ui.dl([
+      [t.cron.job, html`<span class="font-mono">${job.name}</span>`],
       [t.cron.schedule, describeSchedule(job.schedule, lang())],
-      [t.cron.next, job.nextDue === null ? "" : time(new Date(job.nextDue).toISOString())],
+      [t.cron.next, job.nextDue === null ? "—" : time(new Date(job.nextDue).toISOString())],
       [t.cron.limit, t.cron.timeout(job.timeoutSeconds)],
     ]);
     const table = ui.table({
@@ -1798,18 +1808,18 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       rows: runs.map((r) => [
         html`${time(r.startedAt)} <span class="text-muted-foreground">${t.cron.trigger[r.trigger] ?? r.trigger}</span>`,
         ui.badge(t.cron.status[r.status] ?? r.status, cronTone(r.status)),
-        seconds(r.durationMs),
-        r.error ? html`<span class="font-mono">${r.error}</span>` : "",
+        seconds(r.durationMs) || "—",
+        r.error ? html`<span class="font-mono">${r.error}</span>` : "—",
       ]),
       empty: ui.empty({ icon: "clock", title: t.cron.historyEmpty, bare: true }),
     });
+    // The job's name is in the facts, so the header is the title alone and the run button sits level with it.
     return page(c, s, {
       title: cronTitle(job.title, job.name),
-      description: job.name,
       breadcrumbs: [{ label: t.nav.cron, href: "/_/cron" }, { label: job.name }],
       actions: runButton(job.name),
       width: "full",
-      main: html`${flash(c)}${ui.card({ body: facts })}${table}`,
+      main: html`${flash(c)}<div class="kb-settings">${ui.card({ body: facts })}${ui.card({ title: t.cron.history, flush: true, body: table })}</div>`,
     });
   });
   /** Run now: 404 for no such job; false while it runs already (one run at a time). */
@@ -1848,7 +1858,8 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       // A POST (so only this instance's own page can ask for one); the answer is an attachment, so the page stays.
       form: { method: "post", action: "/_/backup/snapshot" },
       footer: {
-        text: html`<span class="font-mono">app.db</span> · ${bytes(fileSize(joinPath(d.config.dataDir, "app.db")))}`,
+        // The database with its write-ahead log, the figure the overview shows.
+        text: html`<span class="font-mono">app.db</span> · ${bytes(dbBytes())}`,
         actions: ui.button({ label: t.backup.download, icon: "download", size: "sm", variant: "primary", type: "submit", disabled: !ok }),
       },
     });
@@ -1864,7 +1875,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       // The preview (a browser host) has no platform replicating it: it says so instead.
       description: host().name === "browser" ? notInPreviewTexts(lang(), "replication").text : t.backup.description,
       width: "narrow",
-      main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup")}<div class="kb-settings">${snapshot}<h2 class="kb-section-title">${t.backup.exports}</h2>${exports}</div>`,
+      main: html`${flash(c)}${ok ? "" : reauthCard("/_/backup")}<div class="kb-settings">${snapshot}<section class="kb-settings-group" aria-labelledby="kb-exports-title"><h2 class="kb-section-title" id="kb-exports-title">${t.backup.exports}</h2>${exports}</section></div>`,
     });
   });
 
@@ -1988,6 +1999,8 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
       }),
     });
     const members = pool.members();
+    // The platform's (named in env) and the last one cannot be removed: no button for them.
+    const removable = (m: (typeof members)[number]) => m.source !== "env" && members.length > 1;
     const withTwoFactor = pool.twoFactor.enabledEmails();
     // Another superadmin's two-step sign-in can be turned off here (lost phone and backup codes); one's own on the account page.
     const resetButton = (email: string) =>
@@ -2004,19 +2017,21 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
         html`<span class="kb-row-actions">${resetButton(m.email)}${
           m.source === "env"
             ? html`<span class="text-muted-foreground">${t.settings.platform}</span>`
-            : html`<form method="post" action="/_/settings/superadmins/remove"><input type="hidden" name="email" value="${m.email}">${ui.button({ label: t.settings.remove, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, disabled: !ok, confirm: { text: t.settings.confirmRemove(m.email), confirmLabel: t.settings.remove, danger: true } })}</form>`
+            : !removable(m)
+              ? ""
+              : html`<form method="post" action="/_/settings/superadmins/remove"><input type="hidden" name="email" value="${m.email}">${ui.button({ label: t.settings.remove, type: "submit", size: "sm", variant: "ghost", icon: "trash", iconOnly: true, disabled: !ok, confirm: { text: t.settings.confirmRemove(m.email), confirmLabel: t.settings.remove, danger: true } })}</form>`
         }</span>`,
       ]),
     });
     const recommend = withTwoFactor.has(s.email)
       ? ""
       : ui.alert({ tone: "warning", icon: "lock", title: tf.title, text: tf.recommend, actions: ui.button({ label: tf.recommendLink, href: "/_/account#two-factor", size: "sm" }) });
+    // The add form is its own, after the table (each row's remove and reset are forms of their own: a form inside a form is dropped by the browser); the footer's button submits it.
     const superadmins = ui.card({
       title: t.settings.superadmins,
       description: t.settings.superadminsText,
-      form: { method: "post", action: "/_/settings/superadmins/add" },
-      body: html`${memberTable}<div class="kb-form-grid">${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "off", required: true, disabled: !ok })}</div>`,
-      footer: { actions: ui.button({ label: t.settings.add, type: "submit", size: "sm", variant: "primary", icon: "plus", disabled: !ok }) },
+      body: html`<div class="grid gap-6">${memberTable}<form id="kb-superadmin-add" class="kb-form-grid" method="post" action="/_/settings/superadmins/add">${ui.input({ label: t.email, name: "email", type: "email", autocomplete: "off", required: true, disabled: !ok })}</form></div>`,
+      footer: { actions: ui.button({ label: t.settings.add, type: "submit", size: "sm", variant: "primary", icon: "plus", disabled: !ok, attrs: { form: "kb-superadmin-add" } }) },
     });
     const migrations = ui.card({
       title: t.settings.migrations,
@@ -2026,7 +2041,7 @@ ${ui.button({ label: t.sql.csv, type: "submit", size: "sm", variant: "secondary"
         caption: t.settings.migrations,
         columns: [{ label: t.settings.file, primary: true }, { label: t.settings.applied }],
         rows: listMigrations(db).map((m) => [html`<span class="font-mono">${m.name}</span>`, when(m.applied_at)]),
-        empty: ui.empty({ title: "—", bare: true }),
+        empty: ui.empty({ title: t.settings.noMigrations, bare: true }),
       }),
     });
     const servers = d.mailServers.list();
