@@ -679,3 +679,22 @@ test("the model's address and name can come as secrets, which win over the plain
   assert.equal(requests[0]!.model, "secret-model");
   assert.ok(llmUrls.length > 0 && llmUrls.every((u) => u.startsWith("https://gateway.test/v1/")), llmUrls.join(" "));
 });
+
+test("the provider's own request fields go with every request, and a value that is not a JSON object stops the start", async () => {
+  const { chat, requests, live } = await setup({
+    llm: searching(() => ({ text: "Naisten hiustenleikkaus maksaa 45 €." })),
+    env: { KB_SECRET_ASSISTANT_LLM_KEY: "sk-test-key", ASSISTANT_LLM_URL: "https://llm.test/v1", ASSISTANT_LLM_MODEL: "test-model", KB_SECRET_ASSISTANT_LLM_OPTIONS: '{"thinking":{"type":"disabled"},"model":"not-theirs-to-set","stream":false}' },
+  });
+  live.document("hinnat", "Hinnat", PRICES);
+  assert.equal((await chat("hinta?")).done!.outcome, "answered");
+  assert.ok(requests.length >= 2, "a tool round and the answer");
+  for (const request of requests as unknown as Record<string, unknown>[]) {
+    assert.deepEqual(request.thinking, { type: "disabled" });
+    // What the assistant sets itself stays its own.
+    assert.equal(request.model, "test-model");
+    assert.equal(request.stream, true);
+  }
+  for (const bad of ["{not json", "[1]", '"text"']) {
+    await assert.rejects(setup({ llm: () => ({ text: "x" }), env: { KB_SECRET_ASSISTANT_LLM_KEY: "sk-test-key", KB_SECRET_ASSISTANT_LLM_OPTIONS: bad } }), /ASSISTANT_LLM_OPTIONS/);
+  }
+});

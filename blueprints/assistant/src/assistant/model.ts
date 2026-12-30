@@ -8,6 +8,8 @@
 //   ASSISTANT_LLM_URL    the API's base address (default https://api.openai.com/v1)
 //   ASSISTANT_LLM_MODEL  the model's name there (the settings' `model` wins)
 //   ASSISTANT_LLM_KEY    the key: a secret (env KB_SECRET_ASSISTANT_LLM_KEY)
+//   ASSISTANT_LLM_OPTIONS  optional: a JSON object of the provider's own request fields, sent with
+//                        every request, e.g. {"thinking":{"type":"disabled"}} (see llmOptions)
 //
 // `previewModel` needs no key: it answers with the best passage the search
 // finds, word for word. It is what a local run and the editor's preview use
@@ -85,7 +87,26 @@ interface StreamChunk {
 /** A provider that sends nothing for this long is given up on: the visitor gets the fixed text and the contact details instead of waiting. */
 export const MODEL_QUIET_MS = 30_000;
 
-export function openaiModel(options: { url: string; key: string; model: string; fetch: typeof fetch; quietMs?: number }): Model {
+/**
+ * The provider's own request fields from ASSISTANT_LLM_OPTIONS. They exist for what the chat completions API
+ * leaves to each provider, above all switching a model's thinking off: a thinking model is slower and dearer
+ * than a visitor's question needs, and some providers refuse a tool round unless the thinking text is sent
+ * back, which this assistant does not keep. A value that is not a JSON object stops the start: an assistant
+ * that silently ran without it would fail later, at the provider, in front of a visitor.
+ */
+export function llmOptions(raw: string | undefined): Record<string, unknown> {
+  if (!raw?.trim()) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("ASSISTANT_LLM_OPTIONS is not JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("ASSISTANT_LLM_OPTIONS must be a JSON object");
+  return parsed as Record<string, unknown>;
+}
+
+export function openaiModel(options: { url: string; key: string; model: string; fetch: typeof fetch; quietMs?: number; extra?: Record<string, unknown> }): Model {
   const quietMs = options.quietMs ?? MODEL_QUIET_MS;
   const endpoint = `${options.url.replace(/\/+$/, "")}/chat/completions`;
   return {
@@ -119,6 +140,8 @@ export function openaiModel(options: { url: string; key: string; model: string; 
 
       async function call(): Promise<ModelResult> {
         const body = {
+          // The provider's own fields first: what this assistant sets itself is not theirs to change.
+          ...options.extra,
           model: options.model,
           stream: true,
           stream_options: { include_usage: true },

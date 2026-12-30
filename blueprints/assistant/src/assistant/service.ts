@@ -9,7 +9,7 @@ import { ASSUMED_PRICES, type AssistantConfig, pick } from "./config.ts";
 import { createCrawler } from "./crawl.ts";
 import { type Outcome, runTurn, type TurnEvent, type VisitorTools } from "./engine.ts";
 import { languageOf } from "./lang.ts";
-import { DEFAULT_LLM_MODEL, DEFAULT_LLM_URL, LLM_KEY_SECRET, type Model, openaiModel, previewModel } from "./model.ts";
+import { DEFAULT_LLM_MODEL, DEFAULT_LLM_URL, LLM_KEY_SECRET, llmOptions, type Model, openaiModel, previewModel } from "./model.ts";
 import { type Lang, LANGS } from "./search.ts";
 import { createStore, type Version } from "./store.ts";
 import { assistantTexts } from "./text.ts";
@@ -92,6 +92,8 @@ export function createService(app: App, options: AssistantOptions) {
 
   // ---------- The model and the limits ----------
 
+  // Read once, at start: a value that is not a JSON object stops the app there (see llmOptions).
+  const extra = llmOptions(app.secrets.find("ASSISTANT_LLM_OPTIONS") || app.env.ASSISTANT_LLM_OPTIONS);
   /**
    * The model for a version's settings: the provider when the key is set;
    * the preview model on a local run or in the editor's preview (test data,
@@ -103,7 +105,7 @@ export function createService(app: App, options: AssistantOptions) {
       // The address and the model's name may also come as secrets of the same names: a hosting platform
       // sets secrets, not plain variables, and where the key is sent is the key holder's to say.
       const setting = (name: string) => app.secrets.find(name) || app.env[name];
-      return { mode: "provider", model: openaiModel({ url: setting("ASSISTANT_LLM_URL") || DEFAULT_LLM_URL, key, model: config.model || setting("ASSISTANT_LLM_MODEL") || DEFAULT_LLM_MODEL, fetch: fetcher }) };
+      return { mode: "provider", model: openaiModel({ url: setting("ASSISTANT_LLM_URL") || DEFAULT_LLM_URL, key, model: config.model || setting("ASSISTANT_LLM_MODEL") || DEFAULT_LLM_MODEL, fetch: fetcher, extra }) };
     }
     if (app.env.KAMUBASE_DEV_SEED) return { mode: "preview", model: previewModel((lang) => assistantTexts(lang).fixed.noAnswer) };
     return { mode: "none", model: null };

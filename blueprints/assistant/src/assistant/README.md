@@ -38,6 +38,7 @@ streaming and tools. Three settings choose it:
 | `KB_SECRET_ASSISTANT_LLM_KEY` (the secret `ASSISTANT_LLM_KEY`) | The API key. | none |
 | `ASSISTANT_LLM_URL` (or the secret of the same name, which wins) | The API's base URL, up to and including `/v1`. On a hosting platform that sets only secrets, add it as a secret. | `https://api.openai.com/v1` |
 | `ASSISTANT_LLM_MODEL` (or the secret of the same name, which wins) | The model's name. `model` in the settings of a version wins over it. | see `DEFAULT_LLM_MODEL` in `model.ts` |
+| `ASSISTANT_LLM_OPTIONS` (or the secret of the same name, which wins) | A JSON object of the provider's own request fields, sent with every request. For a model that thinks by default, switch thinking off here: answers come faster and cost less, and some providers (DeepSeek) refuse a request with tools unless the thinking text is sent back, which the assistant does not do. DeepSeek: `{"thinking":{"type":"disabled"}}`. A value that is not a JSON object stops the app at start. | none |
 
 So the business brings its own key from a provider, or a key and a base
 URL of a gateway that speaks the same API. The key is read with
