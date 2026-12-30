@@ -1,5 +1,18 @@
 # @kamubase/core
 
+## 0.10.0
+
+### New
+
+- The control panel has an Agents page (`/_/agents`): every superadmin's connected agents with who approved each, a short guide to connecting Claude, ChatGPT or Claude Code, and the tools an agent can use by area. A superadmin can remove another superadmin's agent there (audited with whose it was); the account page now only links to it.
+
+### Fixes
+
+- The `chat` app's admin pages: contact messages get a readable column with the conversation link on its own line, the overview labels every status row, shows the cost in euros, the open unanswered questions and two figures to a row on a phone, and the unanswered list's tabs show counts. Documents show their headings and a fold that says show or hide, dates and language names follow the page's language, the install code wraps on a phone, and the preview marks Install in the sidebar and keeps its note clear of the widget.
+- `kamubase.json` in a repo now means the release a blueprint copy was last brought up to: a coding agent that imports a later release's blueprint changes into the repo sets `from` to that release. The repo's `AGENTS.md` says how.
+- Control panel fixes: removing a superadmin works again (the add form no longer wraps the table, and the last or platform-named superadmin shows no remove button), table cards on a phone keep each label beside its value without overlap, and the Users and Audit filters sit on one row. Also tidier tables and cards: a table's rows give the id column no more room than others, the backup page shows the same database size as the overview, empty cells and empty days show a dash or nothing instead of a full-looking bar, the schedules list names its time zone once, the phone's page strip scrolls to the current page, and links in tables look like links.
+- The control panel is now fully in Swedish, with clearer wording in all three languages and sizes shown in the page's number format.
+
 ## 0.9.3
 
 ### Fixes
